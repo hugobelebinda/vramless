@@ -75,3 +75,9 @@ brew uninstall vramless    # on Windows: scoop uninstall vramless
 On a team's stack, `--remove` and `--purge` delete it for everyone. To leave a team, run `vramless team leave`.
 
 Your settings and usage history are in `~/.vramless`. Delete that folder last if you don't want them.
+
+On Windows, Vramless also registers its name and icon for notifications. To remove that, in PowerShell:
+
+```powershell
+Remove-Item HKCU:\Software\Classes\AppUserModelId\Vramless.Gateway
+```

@@ -45,6 +45,7 @@ Why Vramless is built the way it is: each decision, the reason, and what was tur
 - [D37: Muse Glimmer 1.5 on the Team tier, and at 512K on Premium](#d37-muse-glimmer-15-on-the-team-tier-and-at-512k-on-premium)
 - [D38: Muse Glimmer 1.5 on the Budget tier, on Strata](#d38-muse-glimmer-15-on-the-budget-tier-on-strata)
 - [D39: Muse Glimmer 1.5 guesses less when a team is busy](#d39-muse-glimmer-15-guesses-less-when-a-team-is-busy)
+- [D40: Windows notifications through PowerShell](#d40-windows-notifications-through-powershell)
 
 ---
 
@@ -467,6 +468,16 @@ Why Vramless is built the way it is: each decision, the reason, and what was tur
 **Known limit.** The smaller steps were meant to keep the others answering while a teammate loads a huge conversation, and barely do: four people fell from 103.6 to 8.0 tokens/s while 489,575 tokens loaded. The two changes were tested together, not apart.
 
 **Turned down.** A 4-bit KV cache (`nvfp4_swa_fp8`): with 16 people the model stopped writing any text until it was restarted, while its health check still passed.
+
+## D40: Windows notifications through PowerShell
+
+**Decision.** On Windows the gateway shows its notifications as toasts, through a fixed Windows PowerShell script, under an identity of Vramless's own (`Vramless.Gateway`) that it registers for the current user (2026-12-27).
+
+**Why.** Windows shows a toast with the name and icon of a registered application. PowerShell is part of Windows 11 and reaches the notification API without CGO, a second program to sign or a new dependency. The identity is two values in the person's own part of the registry, so it needs no administrator, and without it the toast would carry another program's name. The text travels in environment variables, never in the script, so nothing in it can run as a command.
+
+**Known limits.** Security software can be wary of PowerShell started with an encoded script. If it blocks one, the gateway logs a warning and keeps answering. Uninstalling Vramless leaves the two registry values; docs/install.md says how to delete them.
+
+**Turned down.** A small helper program, as on macOS: one more binary to build and sign for two processors. Calling the notification API from Go: much more code for the same toast. Showing it under PowerShell's own identity, which needs no registration: it would say "Windows PowerShell".
 
 ---
 

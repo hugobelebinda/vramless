@@ -204,7 +204,7 @@ It is early software, tested on a real AWS account: the <a href="docs/live-check
 - [ ] [Faster cold starts](https://github.com/momoElbn/vramless/issues/64)
 - [ ] [Dashboards and traces](https://github.com/momoElbn/vramless/issues/65)
 - [ ] [Coding tests for each model](https://github.com/momoElbn/vramless/issues/66)
-- [ ] [Notifications on Windows](https://github.com/momoElbn/vramless/issues/68)
+- [x] Notifications on Windows
 
 Everything planned for v1.0.0 is in [its milestone](https://github.com/momoElbn/vramless/milestone/1).
 

@@ -74,7 +74,7 @@ type cloudEnv struct {
 	agentPort int
 	timing    timing
 	// notifyRun runs the platform's notification command; nil means
-	// service.Exec. Tests replace it to observe the notification.
+	// notify.Exec. Tests replace it to observe the notification.
 	notifyRun notify.RunFunc
 }
 

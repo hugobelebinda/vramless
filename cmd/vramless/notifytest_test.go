@@ -8,9 +8,11 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/momoElbn/vramless/internal/notify"
 )
 
-func runNotifyTest(t *testing.T, goos string, run func(ctx context.Context, name string, args ...string) ([]byte, error)) (string, error) {
+func runNotifyTest(t *testing.T, goos string, run notify.RunFunc) (string, error) {
 	t.Helper()
 	cmd := newNotifyTestCmd(cloudEnv{goos: goos, notifyRun: run})
 	// No arguments of its own: cobra would otherwise parse the test binary's
@@ -26,7 +28,7 @@ func runNotifyTest(t *testing.T, goos string, run func(ctx context.Context, name
 func TestNotifyTestShowsBothNotifications(t *testing.T) {
 	var mu sync.Mutex
 	var calls [][]string
-	out, err := runNotifyTest(t, "linux", func(_ context.Context, name string, args ...string) ([]byte, error) {
+	out, err := runNotifyTest(t, "linux", func(_ context.Context, _ []string, name string, args ...string) ([]byte, error) {
 		mu.Lock()
 		defer mu.Unlock()
 		calls = append(calls, append([]string{name}, args...))
@@ -49,7 +51,7 @@ func TestNotifyTestShowsBothNotifications(t *testing.T) {
 }
 
 func TestNotifyTestSaysWhatIsMissing(t *testing.T) {
-	out, err := runNotifyTest(t, "linux", func(context.Context, string, ...string) ([]byte, error) {
+	out, err := runNotifyTest(t, "linux", func(context.Context, []string, string, ...string) ([]byte, error) {
 		return nil, exec.ErrNotFound
 	})
 	if err == nil || !strings.Contains(out, "install notify-send") {
@@ -58,11 +60,39 @@ func TestNotifyTestSaysWhatIsMissing(t *testing.T) {
 }
 
 func TestNotifyTestShowsWhyANotificationFailed(t *testing.T) {
-	out, err := runNotifyTest(t, "linux", func(context.Context, string, ...string) ([]byte, error) {
+	out, err := runNotifyTest(t, "linux", func(context.Context, []string, string, ...string) ([]byte, error) {
 		return []byte("Vramless notification: not allowed"), errors.New("exit status 1")
 	})
 	if err == nil || !strings.Contains(out, "failed:") || !strings.Contains(out, "not allowed") {
 		t.Fatalf("err = %v, output:\n%s", err, out)
+	}
+}
+
+// What notify-test says on Windows: each toast shown, PowerShell missing, and a
+// toast that Windows refused.
+func TestNotifyTestOnWindowsGolden(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		out  string
+		err  error
+	}{
+		{name: "sent"},
+		{name: "unavailable", err: exec.ErrNotFound},
+		{
+			name: "failed",
+			out:  "Windows has notifications turned off for Vramless (DisabledForApplication): see Settings > System > Notifications\r\n",
+			err:  errors.New("exit status 1"),
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			out, err := runNotifyTest(t, "windows", func(context.Context, []string, string, ...string) ([]byte, error) {
+				return []byte(tc.out), tc.err
+			})
+			if (err != nil) != (tc.err != nil) {
+				t.Errorf("err = %v", err)
+			}
+			golden(t, "notify_test_windows_"+tc.name+".golden.txt", out)
+		})
 	}
 }
 

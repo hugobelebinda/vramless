@@ -46,7 +46,7 @@ func TestCommandNotification(t *testing.T) {
 		args []string
 	}
 	var calls []call
-	run := func(_ context.Context, name string, args ...string) ([]byte, error) {
+	run := func(_ context.Context, _ []string, name string, args ...string) ([]byte, error) {
 		calls = append(calls, call{name, args})
 		return nil, nil
 	}
@@ -78,13 +78,13 @@ func TestCommandNotification(t *testing.T) {
 	if got := calls[0].args[len(calls[0].args)-1]; got != "line one line two" {
 		t.Errorf("body = %q", got)
 	}
-	if err := notify.New("windows", run).Notify(t.Context(), "Vramless", "ready"); !errors.Is(err, notify.ErrUnavailable) {
-		t.Errorf("windows: %v", err)
+	if err := notify.New("freebsd", run).Notify(t.Context(), "Vramless", "ready"); !errors.Is(err, notify.ErrUnavailable) {
+		t.Errorf("freebsd: %v", err)
 	}
 }
 
 func TestCommandFailureAndTimeout(t *testing.T) {
-	failed := notify.New("darwin", func(context.Context, string, ...string) ([]byte, error) {
+	failed := notify.New("darwin", func(context.Context, []string, string, ...string) ([]byte, error) {
 		return []byte("not allowed"), errors.New("exit status 1")
 	})
 	err := failed.Notify(t.Context(), "t", "b")
@@ -93,7 +93,7 @@ func TestCommandFailureAndTimeout(t *testing.T) {
 	}
 
 	started := make(chan struct{})
-	slow := notify.New("darwin", func(ctx context.Context, _ string, _ ...string) ([]byte, error) {
+	slow := notify.New("darwin", func(ctx context.Context, _ []string, _ string, _ ...string) ([]byte, error) {
 		close(started)
 		<-ctx.Done()
 		return nil, ctx.Err()
