@@ -1309,7 +1309,7 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
 - [x] Tests on every OS with a fake runner: the PowerShell command line (the fixed script, the text only in the environment, a title or body full of quotes, `$(...)`, backticks and newlines arrives unchanged), a missing `powershell.exe` is "unavailable", a failing one is a returned error, and the Windows notifier is chosen for `goos == "windows"`.
 - [x] Tests that run on `windows-latest` in CI: the AppUserModelID registration writes and reads back the right keys under a test key, and the icon is written once and replaced by rename.
 - [x] `notify-test` golden output for the three cases (sent, unavailable, failed) on Windows.
-- [ ] `make lint test` passes, and the CI job `test-windows` runs the new tests.
+- [x] `make lint test` passes, and the CI job `test-windows` runs the new tests. (CI of pull request #80, 2026-12-27.)
 
 **🟠 Live checks**
 - [x] On a Windows 11 machine: `vramless notify-test` shows two toasts headed "Vramless" with the Vramless icon, and both stay in the Action Center (2026-12-27, on the person's PC, run by Claude; the person saw them: docs/live-checks.md).
