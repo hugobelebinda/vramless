@@ -9,7 +9,7 @@ This is the build plan. **One phase = one pull request**, always with CI tests. 
 
 ## Where things stand
 
-As of 2026-12-25, the latest release is **v0.5.7**. Live checks are the 🟠 boxes: tests on a real AWS account.
+As of 2026-12-27, the latest release is **v0.5.8**. Live checks are the 🟠 boxes: tests on a real AWS account.
 
 | Phase | What | Built | Live checks still open |
 |---|---|---|---|
@@ -544,8 +544,8 @@ No Bedrock request is needed for the default frontier model or its backups (D23)
 | **v0.1** | 2026-12-18 | Solo, hybrid and frontier-only modes on macOS and Linux; Homebrew; vramless.com | up to 11 |
 | **v0.2** | 2026-12-18 | Windows, with Scoop | 11C |
 | **v0.3** | 2026-12-19 | One stack on several computers; then the Premium tier, the tier picker, and desktop notifications on macOS and Linux (v0.3.2) | 11D, 12A, 10C |
-| **v0.5** | 2026-12-24 to 2026-12-25 | Team mode, Muse Glimmer 1.5 and one coding score (v0.5.0); the team questions (v0.5.1); a GPU of one's own (v0.5.2); US regions and `vramless scores` (v0.5.3); Kimi K2.5 and GLM 5 removed (v0.5.4); Muse Glimmer 1.5 on Team, and at 512K on Premium (v0.5.5); on Budget, and each model's measured speed (v0.5.6); a faster Glimmer for teams, and `init` asks for the region of any stack that isn't in AWS (v0.5.7). v0.4 was skipped | 12, 12B, 11B, 13 |
-| **v1.0** | planned | Scale mode with its benchmarks, faster cold starts, evals, docs generated from result files, dashboards, and the launch | 11E, 13A, 13B, 14–17 |
+| **v0.5** | 2026-12-24 to 2026-12-27 | Team mode, Muse Glimmer 1.5 and one coding score (v0.5.0); the team questions (v0.5.1); a GPU of one's own (v0.5.2); US regions and `vramless scores` (v0.5.3); Kimi K2.5 and GLM 5 removed (v0.5.4); Muse Glimmer 1.5 on Team, and at 512K on Premium (v0.5.5); on Budget, and each model's measured speed (v0.5.6); a faster Glimmer for teams, and `init` asks for the region of any stack that isn't in AWS (v0.5.7); notifications on Windows (v0.5.8). v0.4 was skipped | 12, 12B, 11B, 13, 11E |
+| **v1.0** | planned | Scale mode with its benchmarks, faster cold starts, evals, docs generated from result files, dashboards, and the launch | 13A, 13B, 14–17 |
 
 A release is a tag `vX.Y.Z` on `main`, pushed only when the person asks. `release.yml` tests, builds, publishes the archives and updates Homebrew, Scoop and the WinGet pull request. After it, check that the release has its 13 files, that `checksums.txt` matches, and that the program reports the version.
 
@@ -1293,6 +1293,8 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
 ---
 
 ### Phase 11E — Desktop notifications on Windows
+
+**Status:** built and released in v0.5.8 (2026-12-27, pull request #80). Two live checks are open: a real handover, and Do Not Disturb.
 
 **Goal:** the two gateway notifications (the GPU is ready; AWS reclaimed the GPU) appear on Windows 11 as toast notifications with Vramless's name and icon, as they do on macOS and Linux, and `vramless notify-test` works there.
 
