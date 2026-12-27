@@ -1,0 +1,9 @@
+Showing "GPU ready" ... Windows PowerShell (powershell.exe) isn't on your PATH, and Vramless needs it to show notifications
+Showing "AWS reclaimed the GPU" ... Windows PowerShell (powershell.exe) isn't on your PATH, and Vramless needs it to show notifications
+Error: a notification was not shown
+Usage:
+  notify-test [flags]
+
+Flags:
+  -h, --help   help for notify-test
+

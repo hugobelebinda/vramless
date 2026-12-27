@@ -1,0 +1,9 @@
+Showing "GPU ready" ... failed: powershell.exe: exit status 1: Windows has notifications turned off for Vramless (DisabledForApplication): see Settings > System > Notifications
+Showing "AWS reclaimed the GPU" ... failed: powershell.exe: exit status 1: Windows has notifications turned off for Vramless (DisabledForApplication): see Settings > System > Notifications
+Error: a notification was not shown
+Usage:
+  notify-test [flags]
+
+Flags:
+  -h, --help   help for notify-test
+

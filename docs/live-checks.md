@@ -442,3 +442,14 @@ Findings:
 Findings:
 - A teammate loading a huge conversation still slows the others to a few tokens/s.
 - A 4-bit KV cache was tried first and broke the model with 16 people: no text in any answer, with a healthy health check.
+
+## Phase 11E: notifications on Windows (2026-12-27)
+
+- Result: **pass** for `notify-test`. The handover from the Scheduled Task and the Do Not Disturb check are still open.
+- Run by: Claude Code, on momoElbn's Windows 11 PC (build 26300), with a build of the branch `phase-11e-windows-notifications`. Nothing ran on AWS.
+
+| Check | Result | Evidence |
+|---|---|---|
+| `vramless notify-test` shows both toasts, headed "Vramless" with its icon | pass | seen by momoElbn |
+| Both stay in the notification center | pass | after two runs, Windows' history for `Vramless.Gateway` listed four toasts, two of each |
+| No console window opens when the program has no console, like the gateway | pass | no new window while it ran; the same watch did see PowerShell started in a window of its own |

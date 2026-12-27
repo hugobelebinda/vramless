@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"os"
 	"os/exec"
 	"strings"
 	"sync"
@@ -38,17 +39,22 @@ type Notifier interface {
 }
 
 // RunFunc runs a program and returns its combined output; Exec in the
-// binary. It is a variable for tests.
-type RunFunc func(ctx context.Context, name string, args ...string) ([]byte, error)
+// binary. env is added to the environment the program inherits. It is a
+// variable for tests.
+type RunFunc func(ctx context.Context, env []string, name string, args ...string) ([]byte, error)
 
-// Exec runs the program with os/exec.
-func Exec(ctx context.Context, name string, args ...string) ([]byte, error) {
-	return exec.CommandContext(ctx, name, args...).CombinedOutput()
+// Exec runs the program with os/exec, without a console window on Windows.
+func Exec(ctx context.Context, env []string, name string, args ...string) ([]byte, error) {
+	cmd := exec.CommandContext(ctx, name, args...)
+	cmd.Env = append(os.Environ(), env...)
+	hideWindow(cmd)
+	return cmd.CombinedOutput()
 }
 
 // New returns the notifier of goos: macOS's Notification Center through
-// osascript, Linux's notify-send, or a no-op where there is no supported
-// notification path. run is nil in the binary only.
+// osascript, Linux's notify-send, a Windows toast through PowerShell, or a
+// no-op where there is no supported notification path. run is nil in the
+// binary only.
 func New(goos string, run RunFunc) Notifier {
 	switch goos {
 	case "darwin":
@@ -81,6 +87,8 @@ func New(goos string, run RunFunc) Notifier {
 		return command{run: run, name: "notify-send", args: func(title, body string) []string {
 			return []string{"--app-name=Vramless", oneLine(title), oneLine(body)}
 		}}
+	case "windows":
+		return windowsNotifier(run)
 	default:
 		return unavailable{}
 	}
@@ -90,12 +98,30 @@ type command struct {
 	run  RunFunc
 	name string
 	args func(title, body string) []string
+
+	// The rest is optional.
+	env     func(title, body string) []string
+	prepare func() error  // runs before the command
+	timeout time.Duration // zero means commandTimeout
 }
 
 func (c command) Notify(ctx context.Context, title, body string) error {
-	ctx, cancel := context.WithTimeout(ctx, commandTimeout)
+	if c.prepare != nil {
+		if err := c.prepare(); err != nil {
+			return err
+		}
+	}
+	timeout := c.timeout
+	if timeout == 0 {
+		timeout = commandTimeout
+	}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	out, err := c.run(ctx, c.name, c.args(title, body)...)
+	var env []string
+	if c.env != nil {
+		env = c.env(title, body)
+	}
+	out, err := c.run(ctx, env, c.name, c.args(title, body)...)
 	if errors.Is(err, exec.ErrNotFound) {
 		return ErrUnavailable
 	}

@@ -22,11 +22,19 @@ func newNotifyTestCmd(env cloudEnv) *cobra.Command {
 sends when AWS reclaims the GPU, the way the gateway shows them. On macOS the
 first one makes macOS ask whether Vramless may send notifications: allow it,
 or turn it on later in System Settings > Notifications. On Linux it needs
-notify-send (libnotify). Nothing is created or changed in AWS.`,
+notify-send (libnotify). On Windows it needs Windows PowerShell, and Settings >
+System > Notifications turns Vramless on or off. Nothing is created or changed in
+AWS.`,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			n := notify.New(env.goos, env.notifyRun)
 			out := cmd.OutOrStdout()
 			failed := false
+			unavailable := "this system can't show desktop notifications (on Linux, install notify-send)"
+			hint := "If you saw no banner, check Do Not Disturb and System Settings > Notifications."
+			if env.goos == "windows" {
+				unavailable = "Windows PowerShell (powershell.exe) isn't on your PATH, and Vramless needs it to show notifications"
+				hint = "If you saw no banner, check Do Not Disturb and Vramless in Settings > System > Notifications."
+			}
 			for _, m := range []struct{ name, title, body string }{
 				{"GPU ready", notify.GPUReadyTitle, notify.GPUReadyMessage},
 				{"AWS reclaimed the GPU", notify.ReclaimedTitle, notify.ReclaimedBody("Amazon Bedrock")},
@@ -37,7 +45,7 @@ notify-send (libnotify). Nothing is created or changed in AWS.`,
 				case err == nil:
 					fmt.Fprintln(out, "sent")
 				case errors.Is(err, notify.ErrUnavailable):
-					fmt.Fprintln(out, "this system can't show desktop notifications (on Linux, install notify-send)")
+					fmt.Fprintln(out, unavailable)
 					failed = true
 				default:
 					fmt.Fprintln(out, "failed:", err)
@@ -47,7 +55,7 @@ notify-send (libnotify). Nothing is created or changed in AWS.`,
 			if failed {
 				return errors.New("a notification was not shown")
 			}
-			fmt.Fprintln(out, "Both were handed to the desktop. If you saw no banner, check Do Not Disturb and System Settings > Notifications.")
+			fmt.Fprintln(out, "Both were handed to the desktop.", hint)
 			return nil
 		},
 	}

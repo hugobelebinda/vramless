@@ -236,7 +236,7 @@ func TestServeNotifiesWhenFallbackHandsOverToTheGPU(t *testing.T) {
 	var mu sync.Mutex
 	var notices []string
 	h.env.goos = "darwin"
-	h.env.notifyRun = func(_ context.Context, name string, args ...string) ([]byte, error) {
+	h.env.notifyRun = func(_ context.Context, _ []string, name string, args ...string) ([]byte, error) {
 		mu.Lock()
 		defer mu.Unlock()
 		notices = append(notices, name+" "+strings.Join(args, " "))
@@ -303,7 +303,7 @@ func TestServeNotifiesWhenSpotIsReclaimedAndReplaced(t *testing.T) {
 	var mu sync.Mutex
 	var notices []string
 	h.env.goos = "darwin"
-	h.env.notifyRun = func(_ context.Context, name string, args ...string) ([]byte, error) {
+	h.env.notifyRun = func(_ context.Context, _ []string, name string, args ...string) ([]byte, error) {
 		mu.Lock()
 		defer mu.Unlock()
 		notices = append(notices, name+" "+strings.Join(args, " "))
