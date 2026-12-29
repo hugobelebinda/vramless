@@ -1,0 +1,67 @@
+---
+title: The CLI · Vramless
+description: Three commands put your own GPU behind opencode, or behind any editor and tool that speaks the OpenAI API. For macOS, Linux and Windows 11.
+path: /cli/
+---
+<section class="hero wrap">
+  <p class="eyebrow">The CLI</p>
+  <h1>Your own GPU.<br><span class="blue">One command away.</span></h1>
+  <p class="lede">Stay in your terminal and your own editor. <strong><code>vramless up</code></strong> wakes a GPU in your AWS account and opens opencode in your project.</p>
+  <div class="actions">
+    <a class="btn" href="/install/">Get started</a>
+    <a class="btn ghost" href="/app/">See the app</a>
+  </div>
+  <div class="stage reveal">
+    <div class="tilt">
+      {{terminal up_cards_terminal.golden.txt|vramless up --tier budget --hybrid ergo --dry-run|The terminal output of vramless up --dry-run: the model, plan agent and fallback cards, what AWS bills, and the steps it would take}}
+    </div>
+  </div>
+</section>
+
+<section class="wrap reveal" id="commands">
+  <div class="section-head">
+    <h2>Three commands<br><span class="blue">for every day.</span></h2>
+    <p>Set it up once, start it when you code, and stop it when you're done.</p>
+  </div>
+  <div class="grid g3">
+    <div class="card"><div class="kicker">Once</div><h3><code>vramless init</code></h3><p>Checks your AWS account, says how to fix what's missing, and asks for a region, a GPU and a model.</p></div>
+    <div class="card"><div class="kicker">Each session</div><h3><code>vramless up</code></h3><p>Shows what AWS will bill, asks before it creates anything, wakes the GPU and opens opencode.</p></div>
+    <div class="card"><div class="kicker">When you're done</div><h3><code>vramless down</code></h3><p>Turns the GPU off now. If you forget, it turns itself off after 15 minutes without a request.</p></div>
+  </div>
+</section>
+
+<section class="band reveal" id="editor">
+  <div class="wrap">
+    <div class="section-head">
+      <h2>Works with<br><span class="blue">what you use.</span></h2>
+      <p>Vramless runs a small gateway on your laptop. Anything that can talk to an OpenAI-compatible API can use your GPU.</p>
+    </div>
+    <div class="grid g2">
+      <div class="card"><h3>opencode, ready to go.</h3><p><code>vramless up</code> adds your model to opencode's settings, after a backup, and gives it the key. Run it in the terminal of your editor and opencode opens there.</p></div>
+      <div class="card"><h3>Any other client.</h3><p><code>vramless up --no-code</code> starts the gateway only. Point your tool at <code>http://127.0.0.1:4141/v1</code>, with the key in <code>VRAMLESS_API_KEY</code>.</p></div>
+    </div>
+  </div>
+</section>
+
+<section class="wrap reveal" id="more">
+  <div class="section-head">
+    <h2>See what it costs.<br><span class="blue">See what it does.</span></h2>
+  </div>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th scope="col">Command</th><th scope="col">What it does</th></tr></thead>
+      <tbody>
+        <tr><th scope="row"><code>vramless status</code></th><td data-label="What it does">What is running, what today cost and what to fix</td></tr>
+        <tr><th scope="row"><code>vramless cost</code></th><td data-label="What it does">The cost of each session, day or model</td></tr>
+        <tr><th scope="row"><code>vramless models</code></th><td data-label="What it does">The models, with a coding score and today's prices</td></tr>
+        <tr><th scope="row"><code>vramless scores</code></th><td data-label="What it does">Your chance of getting each GPU, in each region, and its price</td></tr>
+        <tr><th scope="row"><code>vramless up --dry-run</code></th><td data-label="What it does">The whole plan, without changing anything</td></tr>
+        <tr><th scope="row"><code>vramless up --hybrid ergo</code></th><td data-label="What it does">A frontier model plans, your GPU writes the code</td></tr>
+        <tr><th scope="row"><code>vramless up --tier team</code></th><td data-label="What it does">One GPU for a whole team; the others join with the same command</td></tr>
+        <tr><th scope="row"><code>vramless down --remove</code></th><td data-label="What it does">Deletes what it created in AWS, and keeps the model's weights</td></tr>
+        <tr><th scope="row"><code>vramless app</code></th><td data-label="What it does"><a href="/app/">The app</a>, on the same GPU</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p class="source">Every question that <code>init</code> asks has a flag, for scripts. <code>vramless help --all</code> lists the rest.</p>
+</section>

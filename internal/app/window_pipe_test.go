@@ -273,6 +273,22 @@ func TestOpenProgramStderrError(t *testing.T) {
 	}
 }
 
+// A helper of the window that is still there, with the window's standard error,
+// doesn't keep the app from ending.
+func TestOpenProgramHelperStays(t *testing.T) {
+	program := filepath.Join(t.TempDir(), "window")
+	if err := os.WriteFile(program, []byte("#!/bin/sh\nsleep 20 >/dev/null </dev/null &\n"), 0o700); err != nil { //nolint:gosec // G306: a program
+		t.Fatal(err)
+	}
+	start := time.Now()
+	if err := NewWindow(WindowOptions{}).openProgram(t.Context(), program, window.Message{Open: testURL}); err != nil {
+		t.Errorf("openProgram = %v, want nil", err)
+	}
+	if d := time.Since(start); d > 10*time.Second {
+		t.Errorf("openProgram took %s: it waited for the helper", d)
+	}
+}
+
 // TestOpenProgramCtxDone: when ctx is done, the window's stdin closes and
 // it ends; Open returns ctx.Err().
 func TestOpenProgramCtxDone(t *testing.T) {

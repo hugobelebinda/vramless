@@ -4,11 +4,13 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/exec"
+	"syscall"
 	"testing"
 	"time"
 
@@ -61,6 +63,7 @@ func TestWindowShowsAPage(t *testing.T) {
 	cmd.Env = append(os.Environ(), asProgram+"=1")
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
+	cmd.WaitDelay = time.Second // WebKit's helpers have it too, and may outlive the window
 	in, err := cmd.StdinPipe()
 	if err != nil {
 		t.Fatal(err)
@@ -90,10 +93,13 @@ func TestWindowShowsAPage(t *testing.T) {
 	_ = in.Close()
 	select {
 	case err := <-ended:
-		if err != nil {
+		if err != nil && !errors.Is(err, exec.ErrWaitDelay) {
 			t.Errorf("the window ended with %v\n%s", err, stderr.String())
 		}
 	case <-time.After(10 * time.Second):
 		t.Error("the window stayed open after the app ended")
+		_ = cmd.Process.Signal(syscall.SIGQUIT) // Go then says what it was doing
+		_ = <-ended
+		t.Log(stderr.String())
 	}
 }

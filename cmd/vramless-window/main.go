@@ -18,6 +18,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"time"
 
 	"github.com/momoElbn/vramless/internal/app/window"
 )
@@ -69,6 +70,11 @@ func follow(conn *window.Conn, silent string) {
 	for {
 		m, err := conn.Receive()
 		if err != nil {
+			if silent == "" {
+				// The window goes with the app, also when the main thread is too
+				// busy with the page to get to what is posted.
+				time.AfterFunc(2*time.Second, func() { os.Exit(0) })
+			}
 			post(func() {
 				if silent != "" {
 					alert(silent)

@@ -12,7 +12,7 @@ const port = 4180;
 const base = `http://127.0.0.1:${port}`;
 const server = await serve(port);
 const browser = await chromium.launch(process.env.CHROME ? { channel: "chrome" } : {});
-const pages = ["/", "/product/", "/models/", "/how-it-works/", "/privacy/", "/install/", "/open-source/", "/404.html"];
+const pages = ["/", "/product/", "/models/", "/how-it-works/", "/privacy/", "/install/", "/app/", "/cli/", "/open-source/", "/404.html"];
 const viewports = { desktop: { width: 1280, height: 800 }, phone: { width: 390, height: 844 } };
 let failed = 0;
 const test = async (name, fn) => {

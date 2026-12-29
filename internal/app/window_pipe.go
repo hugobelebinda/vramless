@@ -115,6 +115,9 @@ func (w *Window) openProgram(ctx context.Context, program string, m window.Messa
 	}
 	var said tail
 	cmd.Stderr = &said
+	// WebKit's helper programs have the same standard error, and can outlive the
+	// window for a moment: its own end is what counts.
+	cmd.WaitDelay = time.Second
 	// A Ctrl-C in the terminal is for the app, which then ends the window.
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	if err := cmd.Start(); err != nil {
@@ -131,7 +134,9 @@ func (w *Window) openProgram(ctx context.Context, program string, m window.Messa
 		defer kill.Stop()
 		<-c.done
 	}
-	err = cmd.Wait()
+	if err = cmd.Wait(); errors.Is(err, exec.ErrWaitDelay) {
+		err = nil // the window ended well, and a helper is still there
+	}
 	switch text := strings.TrimSpace(said.String()); {
 	case ctx.Err() != nil:
 		return ctx.Err()
