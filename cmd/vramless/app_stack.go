@@ -217,7 +217,7 @@ func (g *stackGPU) signIn(ctx context.Context, err error) error {
 		}
 	}
 	slog.Warn("the AWS credentials don't work", slog.String("error", cerr.Error()))
-	return errors.New("You aren't signed in to AWS. In a terminal, run `aws sso login`, or `aws configure` the first time.") //nolint:staticcheck,revive // ST1005: a sentence on the screen
+	return errors.New("You aren't signed in to AWS. In a terminal, run aws sso login (the first time, aws configure).") //nolint:staticcheck,revive // ST1005: a sentence on the screen
 }
 
 // Save changes the stack's settings. Another GPU, region or model, and the

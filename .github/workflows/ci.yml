@@ -53,6 +53,7 @@ jobs:
   # Phase 11F: the desktop app opens on a real macOS, and on Linux with a virtual
   # screen. The pictures of its window are kept for a week.
   app-window:
+    name: app-window (${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
@@ -81,10 +82,12 @@ jobs:
       - name: The app's tests
         run: go test ./cmd/vramless ./internal/app/... ./internal/notify
       - name: The window shows a page
+        if: ${{ !cancelled() }}
         run: ${{ matrix.screen }} go test -count=1 -v ./cmd/vramless-window
         env:
           VRAMLESS_WINDOW_TEST: "1"
       - name: The app opens and closes
+        if: ${{ !cancelled() }}
         run: ${{ matrix.screen }} scripts/app-smoke.sh "$PWD/app-${{ runner.os }}.png"
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

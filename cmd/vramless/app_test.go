@@ -431,10 +431,21 @@ func TestAppNeedsOpencode(t *testing.T) {
 	}
 }
 
+// realTempDir is a temporary folder without links in its path: on macOS /var is
+// one, and windowProgram follows them.
+func realTempDir(t *testing.T) string {
+	t.Helper()
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
 // windowProgram: the program next to the CLI, through a symlink, the
 // environment's variable, missing, and Windows' own window.
 func TestWindowProgram(t *testing.T) {
-	dir := t.TempDir()
+	dir := realTempDir(t)
 	exe := filepath.Join(dir, "vramless")
 	if err := os.WriteFile(exe, []byte("binary"), 0o600); err != nil {
 		t.Fatal(err)
@@ -475,7 +486,7 @@ func TestWindowProgram(t *testing.T) {
 
 	// Through a symlink: the directory of the program it points at, as
 	// Homebrew's link does.
-	realDir := t.TempDir()
+	realDir := realTempDir(t)
 	realExe := filepath.Join(realDir, "vramless")
 	if err := os.WriteFile(realExe, []byte("binary"), 0o600); err != nil {
 		t.Fatal(err)
