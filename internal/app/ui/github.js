@@ -6,7 +6,7 @@
   // Merging asks once more, on the same button.
   VR.mergeButton = p => {
     const key = "merge-" + p.repo + p.n, sure = S.confirm === key, busy = S.busy === key;
-    return h("button", { class: "btn" + (sure ? " primary" : ""), disabled: !p.mergeable || busy, onclick: () => sure ? VR.merge(p, key) : VR.set({ confirm: key }) }, busy ? "Merging" : sure ? `Merge into ${p.into}?` : "Merge");
+    return h("button", { class: "btn primary", disabled: !p.mergeable || busy, onclick: () => sure ? VR.merge(p, key) : VR.set({ confirm: key }) }, busy ? "Merging" : sure ? `Merge into ${p.into}?` : "Merge");
   };
 
   // The one button that lets the app read GitHub again.

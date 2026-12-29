@@ -164,7 +164,7 @@
     });
     menu.addEventListener("click", (e) => e.target.closest("a") && set(false));
     // Turning the phone sideways must not leave the sheet open on a wide layout.
-    window.matchMedia("(min-width: 721px)").addEventListener("change", () => set(false));
+    window.matchMedia("(min-width: 821px)").addEventListener("change", () => set(false));
   }
 
   // The nav gets a hairline once the page scrolls, and a progress bar where the browser can't do it in CSS.

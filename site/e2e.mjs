@@ -70,12 +70,12 @@ await test("the phone menu closes on Escape and on a tap outside it", async () =
 });
 
 await test("the top bar stays on one line on a small tablet", async () => {
-  const ctx = await browser.newContext({ viewport: { width: 740, height: 900 } });
+  const ctx = await browser.newContext({ viewport: { width: 821, height: 900 } });
   const page = await ctx.newPage();
   await page.goto(base + "/models/");
   const bar = await page.locator("#menu").evaluate((el) => ({ height: el.querySelector("ul").offsetHeight, right: document.querySelector(".nav-end").getBoundingClientRect().right }));
   assert.ok(bar.height < 50, `the links wrap: ${bar.height}px high`);
-  assert.ok(bar.right <= 740, `the bar ends at ${bar.right}px`);
+  assert.ok(bar.right <= 821, `the bar ends at ${bar.right}px`);
   await ctx.close();
 });
 

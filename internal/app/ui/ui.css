@@ -66,3 +66,43 @@ button.who { max-width: 260px; } button.who:hover, button.who[aria-expanded="tru
 .update { display: flex; align-items: center; gap: 8px; flex: none; height: 32px; margin: 0 8px 6px; padding: 0 12px; border-radius: var(--r); font-size: var(--sm); color: var(--muted); }
 .update:hover { background: var(--hover); color: var(--ink); }
 .layer .mlogo { margin-top: 2px; }
+
+/* the light behind a conversation, as on vramless.com but fainter; the sidebar stays black */
+.glow { background: radial-gradient(62% 48% at 84% -8%, rgba(22,104,236,.28), transparent 72%), radial-gradient(50% 48% at 2% 4%, rgba(124,92,255,.12), transparent 70%), radial-gradient(56% 40% at 46% 108%, rgba(0,190,214,.09), transparent 70%); }
+
+/* the main buttons are the logo: its blue, its sheen, its light edge, its round corners */
+:root { --logo-1: #3f86f8; --logo-2: #0b4fc4; }
+.btn, .send, .pick-menu { border-radius: 8px; }
+.btn.primary, .send { border: 0; color: #fff; background: linear-gradient(rgba(255,255,255,.2), rgba(255,255,255,0) 50%), linear-gradient(var(--logo-1), var(--logo-2)); box-shadow: inset 0 0 0 1px rgba(255,255,255,.2), 0 1px 10px rgba(22,104,236,.28); }
+.btn.primary:hover:not(:disabled), .send:hover:not(:disabled) { background: linear-gradient(rgba(255,255,255,.26), rgba(255,255,255,0) 55%), linear-gradient(#5595ff, #1259d6); }
+.btn.primary:active:not(:disabled), .send:active:not(:disabled) { background: linear-gradient(#2f72e0, #0a45ad); }
+.send:disabled { box-shadow: inset 0 0 0 1px rgba(255,255,255,.2); }
+.send svg { stroke-width: 2.4; }
+.switch.on { background: linear-gradient(var(--logo-1), var(--logo-2)); } .switch.on::after { background: #fff; }
+.bar i { background: linear-gradient(90deg, var(--logo-2), var(--logo-1)); }
+.btn.primary .spin { border-color: rgba(255,255,255,.35); border-top-color: #fff; }
+
+/* what the agent thinks: one sentence, two lines at most, in the light of the tool calls */
+.thought { display: flex; align-items: flex-start; gap: 9px; min-height: 42px; font-size: var(--md); line-height: 21px; color: #d4d4d4; animation: thought .4s ease-out; }
+.thought.turned { animation-name: thought-2; }
+.thought > svg { margin-top: 3px; color: var(--muted); filter: drop-shadow(0 0 4px rgba(255,255,255,.35)); }
+.thought.working > svg { color: #d4d4d4; animation: pulse 2.2s ease-in-out infinite; }
+.thought .name { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; min-width: 0; filter: drop-shadow(0 0 6px rgba(255,255,255,.4)); }
+@keyframes thought { from { opacity: 0; } } @keyframes thought-2 { from { opacity: 0; } }
+
+/* the task at a glance: a row over the conversation, a box beside it where there is room */
+.chat { position: relative; container: chat / inline-size; }
+.glance { display: flex; align-items: center; gap: 4px; flex: none; padding: 5px 18px; border-bottom: 1px solid var(--line); font-size: var(--sm); }
+.glance .line { display: flex; align-items: center; gap: 9px; height: 28px; padding: 0 8px; min-width: 0; border-radius: var(--r); color: #c9c9c9; }
+.glance .line > svg { color: var(--faint); } .glance button.line:hover { background: rgba(255,255,255,.07); color: var(--ink); }
+.glance.none, .glance .line.one { display: none; } .glance .agents .top { white-space: nowrap; }
+@container chat (min-width: 900px) {
+  .glance { display: block; position: absolute; z-index: 5; top: 14px; right: 16px; width: 246px; padding: 5px; border: 1px solid rgba(255,255,255,.1); border-radius: 12px; background: rgba(12,14,19,.86); box-shadow: 0 10px 30px -10px #000; }
+  .glance.none { display: none; }
+  .glance .line { width: 100%; }
+  .glance .line.one { display: flex; padding-left: 31px; height: 26px; color: var(--muted); }
+  .glance .one .spin { width: 11px; height: 11px; margin: 0 1px; }
+  .glance .line + .agents { margin-top: 5px; padding-top: 5px; border-top: 1px solid rgba(255,255,255,.08); }
+  /* the conversation makes room, and stays in the middle once there is enough */
+  .glance:not(.none) ~ .flow > div, .glance:not(.none) ~ .dock { margin-left: max(0px, min((100% - 760px) / 2, 100% - 760px - 254px)); margin-right: 0; width: calc(100% - 254px); }
+}

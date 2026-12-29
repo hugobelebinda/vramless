@@ -35,6 +35,7 @@ VR.newState = () => ({
   gits: {},               // folder -> {branch, default, copy, add, del, copies}
   tasks: {},              // sessionID -> the task
   children: {},           // a subagent's sessionID -> the task it works for
+  working: {},            // a subagent's sessionID -> it works right now
   open: null,             // the sessionID on screen
   project: null,          // the folder a new task goes to
   newAgent: "build",      // the agent a new task starts with
@@ -117,6 +118,7 @@ VR.applyEvent = (state, e) => {
     state.children[d.sessionID] = state.children[d.parentID] || d.parentID;
     return state;
   }
+  if (!id && e.type.startsWith("session.execution.")) state.working[d.sessionID] = e.type === "session.execution.started";
   if (!id) return state; // a session we don't know: the session list will bring it
   switch (e.type) {
     case "session.created":
@@ -162,7 +164,7 @@ VR.applyEvent = (state, e) => {
       if (!stale(id, e)) part(assistant(id, d.assistantMessageID), "reasoning", d.ordinal);
       break;
     case "session.reasoning.delta":
-      if (!stale(id, e)) part(assistant(id, d.assistantMessageID), "reasoning", d.ordinal).text += d.delta || "";
+      if (!stale(id, e)) { const p = part(assistant(id, d.assistantMessageID), "reasoning", d.ordinal); p.text += d.delta || ""; p.open = true; }
       break;
     case "session.reasoning.ended": {
       if (stale(id, e)) break;
@@ -269,6 +271,29 @@ VR.liveCommand = t => {
     if (p.type === "tool" && SHELL.includes(p.name) && p.state.status === "running") return (p.state.input && p.state.input.command) || "";
   return "";
 };
+// What the agent is thinking: the last whole sentence of its reasoning since the person's last
+// message, without its markup. Code and crumbs ("Okay.") are passed over.
+const sentences = p => {
+  const fences = p.text.split("```"), text = fences.filter((_, i) => i % 2 === 0).join("\n").slice(-4000);
+  const all = text.replace(/\r/g, "").replace(/([^\n.!?:])\n(?=[a-z])/g, "$1 ") // a sentence that goes on after the line
+    .replace(/([.!?…]["'”’)\]*]*)\s+(?=[^a-z\s])/g, "$1\n").replace(/([。！？])/g, "$1\n").split("\n");
+  if (p.open && fences.length % 2) all.pop(); // still being written
+  return all.map(l => l.replace(/^\s*(?:[-*+>]|#{1,6}|\d+[.)])\s+/, "").replace(/\*\*|__|`/g, "").trim())
+    .filter(l => /[\p{L}]/u.test(l) && !/[{};]$/.test(l) && (l.length >= 12 || /[\u3040-\u9fff\uac00-\ud7af]{4}/.test(l)));
+};
+VR.thoughtOf = t => {
+  for (let i = t.msgs.length - 1; i >= 0 && t.msgs[i].kind !== "user"; i--) {
+    const parts = t.msgs[i].content.filter(p => p.type === "reasoning");
+    for (let j = parts.length - 1; j >= 0; j--) { const all = sentences(parts[j]); if (all.length) return all[all.length - 1]; }
+  }
+  return "";
+};
+// The subagents a task started: those that work first, then the latest. One can go on in the
+// background after its call has ended.
+VR.agentsOf = (state, t) => t.msgs.flatMap(m => m.content || []).filter(p => p.type === "tool" && p.name === "subagent").map(p => {
+  const input = p.state.input || {}, child = (p.state.metadata || {}).sessionID, called = ["streaming", "running"].includes(p.state.status);
+  return { id: p.id, name: input.description || input.agent || "Subagent", agent: input.agent || "", state: (called && t.running) || state.working[child] ? "running" : p.state.status === "completed" ? "done" : "failed" };
+}).reverse().sort((a, b) => (b.state === "running") - (a.state === "running"));
 // The lines a task's edits changed, when its folder isn't its own.
 VR.editsOf = t => {
   let a = 0, d = 0;
@@ -351,7 +376,7 @@ VR.toolTitle = (dir, t) => {
   if (SHELL.includes(t.name)) return { verb: running ? "Running" : failed ? "Didn't run" : "Ran", what: input.command || "" };
   if (t.name === "webfetch") return { verb: failed ? "Couldn't open" : "Opened", what: input.url || "" };
   if (t.name === "websearch") return { verb: "Searched the web for", what: input.query || "" };
-  if (t.name === "subagent") return { verb: running ? "A helper works on" : "A helper did", what: input.description || input.agent || "" };
+  if (t.name === "subagent") return { verb: running ? "A subagent works on" : failed ? "A subagent couldn't do" : "A subagent did", what: input.description || input.agent || "" };
   return { verb: "Used", what: t.name };
 };
 // The +a −d of an edit, from the files its metadata lists, or a new file's own lines.
@@ -369,6 +394,8 @@ VR.toolResult = (dir, t) => {
   if (st.status === "error") return { error: (st.error && st.error.message) || text };
   const files = st.metadata && st.metadata.files;
   if (files && files.length) return { files };
+  // A subagent in the background answers with notes for the model: what it was asked says more.
+  if (t.name === "subagent" && st.metadata && st.metadata.status === "running") return { out: String((st.input && st.input.prompt) || "").split("\n") };
   if (EDIT.includes(t.name) && st.input && st.input.content != null) return { lines: contentLines(t).map((text, i) => ({ k: created(t) ? "+" : " ", text, old: null, now: i + 1 })) };
   if (t.name === "read") {
     const lines = text.split("\n").map(l => l.match(/^(\d+): ?(.*)$/)).filter(Boolean).map(m => ({ k: " ", text: m[2], old: +m[1], now: +m[1] }));

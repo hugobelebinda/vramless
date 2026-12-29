@@ -3,7 +3,7 @@
 (() => {
   const S = VR.state, h = VR.h, I = VR.icon;
   const EDITS = ["edit", "write", "patch", "multiedit"];
-  const ICON = { read: "eye", edit: "edit", write: "edit", patch: "edit", multiedit: "edit", grep: "search", glob: "search", search: "search", code_search: "search", websearch: "search", webfetch: "external", shell: "terminal", bash: "terminal" };
+  const ICON = { read: "eye", edit: "edit", write: "edit", patch: "edit", multiedit: "edit", grep: "search", glob: "search", search: "search", code_search: "search", websearch: "search", webfetch: "external", shell: "terminal", bash: "terminal", subagent: "agents" };
 
   // ---- the agent's text: paragraphs, fenced code, inline code, bold, "- " lists.
   // DOM-built; links stay plain text. Server text only ever goes in as text nodes.
@@ -63,8 +63,9 @@
 
   // One line for each tool call or command. It opens to show the code, the change or the output.
   function toolRow(t, p) {
-    const dir = VR.dirOf(t), { verb, what } = VR.toolTitle(dir, p), r = VR.toolResult(dir, p), d = VR.toolDelta(p), open = !!S.toolOpen[p.id];
-    const running = ["streaming", "running"].includes(p.state.status);
+    const later = p.name === "subagent" && S.working[(p.state.metadata || {}).sessionID]; // it works on after its call has ended
+    const dir = VR.dirOf(t), { verb, what } = VR.toolTitle(dir, later ? { ...p, state: { ...p.state, status: "running" } } : p), r = VR.toolResult(dir, p), d = VR.toolDelta(p), open = !!S.toolOpen[p.id];
+    const running = later || ["streaming", "running"].includes(p.state.status);
     return h("div", { class: "call" + (running ? " running" : "") },
       h("button", { class: "tool", "data-key": "tool-" + p.id, "aria-expanded": String(open), onclick: () => VR.set({ toolOpen: { ...S.toolOpen, [p.id]: !open }, hold: true }) },
         I(r.error != null ? "x" : ICON[p.name] || "file", 14), h("span", { class: "name cut" }, verb, what && " ", what && h("code", {}, what)),
@@ -79,6 +80,18 @@
     : h("p", { class: "err" }, e.message || "The agent stopped with an error.");
   const total = list => [list.reduce((n, f) => n + (f.additions || 0), 0), list.reduce((n, f) => n + (f.deletions || 0), 0)];
 
+  // One sentence of what the agent thinks, under everything else. A sentence stays long enough
+  // to be read, however fast the model is.
+  const STAYS = 1800;
+  const seen = { task: null, text: "", at: 0, turn: false, timer: 0 };
+  function thought(t) {
+    const text = VR.thoughtOf(t), left = seen.at + STAYS - Date.now();
+    clearTimeout(seen.timer);
+    if (seen.task === t.id && seen.text && text && text !== seen.text && left > 0) seen.timer = setTimeout(() => VR.set({}), left);
+    else if (seen.task !== t.id || text !== seen.text) Object.assign(seen, { task: t.id, text, at: Date.now(), turn: !seen.turn });
+    return seen.text;
+  }
+
   // The conversation, oldest first. Consecutive tool lines are one group.
   function flow(t) {
     const out = [];
@@ -88,7 +101,7 @@
     for (const m of t.msgs) {
       if (m.kind === "user") { add(h("div", { class: "you" }, m.text)); continue; }
       for (const p of m.content) {
-        if (p.type === "reasoning" || (waits && p.id === waits.id)) continue; // reasoning stays hidden; the card shows what waits
+        if (p.type === "reasoning" || (waits && p.id === waits.id)) continue; // reasoning is one line at the end; the card shows what waits
         if (p.type === "text") { openText = openText || p.open; if (p.text.trim()) add(h("div", { class: "msg" }, renderText(p.text))); continue; }
         if (!tools) out.push(tools = h("div", { class: "tools" }));
         tools.append(toolRow(t, p));
@@ -97,12 +110,38 @@
     }
     const last = t.msgs[t.msgs.length - 1];
     if (t.error && !(last && last.error)) add(problem(t.error));
-    // Nothing else moving while the agent runs: the light moves over a word.
+    // While the agent runs: what it thinks. The light moves over it when nothing else moves.
     const movingTool = t.msgs.some(m => m.content && m.content.some(p => p.type === "tool" && ["streaming", "running"].includes(p.state.status)));
-    if (t.running && !t.asks.length && !movingTool && !openText) add(h("div", { class: "working" }, h("span", { class: "name" }, t.retry ? "Trying again: " + t.retry : "Working")));
+    if (t.running && !t.asks.length && !openText) {
+      const thinks = t.retry ? "" : thought(t);
+      if (thinks) add(h("div", { class: "thought" + (movingTool ? "" : " working") + (seen.turn ? " turned" : ""), title: thinks }, I("brain", 15), h("span", { class: "name" }, thinks)));
+      else if (!movingTool) add(h("div", { class: "working" }, h("span", { class: "name" }, t.retry ? "Trying again: " + t.retry : "Working")));
+    }
     if ((!t.running || t.asks.length) && S.changes.length) add(h("button", { class: "changed", onclick: () => VR.set({ panel: "changes" }) },
       h("span", { class: "grow" }, S.changes.length === 1 ? "1 file changed" : S.changes.length + " files changed"), VR.delta(...total(S.changes)), I("chevron-right", 14)));
     return h("div", { class: "flow", "data-scroll": "flow-" + t.id }, h("div", {}, out));
+  }
+
+  // ---- the task at a glance, at the top right while the side panel is closed: its branch, changes,
+  // pull request and subagents. Always there for the drawing, so that the conversation keeps its place.
+  const AGENTS = 3; // the rest is counted
+  function glance(t) {
+    const branch = VR.branchOf(S, t), p = VR.pullOf(S, t), n = S.changes.length, agents = VR.agentsOf(S, t), busy = agents.filter(a => a.state === "running").length;
+    if (S.panel || !(branch || p || n || agents.length)) return h("aside", { class: "glance none" });
+    const checks = p && p.state === "open" ? p.checks : [], failed = checks.filter(c => c.state === "fail").length, wait = checks.some(c => c.state !== "fail" && c.state !== "pass");
+    // A subagent's line leads to its call in the conversation, opened.
+    const show = a => { VR.set({ toolOpen: { ...S.toolOpen, [a.id]: true }, hold: true }); requestAnimationFrame(() => requestAnimationFrame(() => document.querySelector(`[data-key="tool-${CSS.escape(a.id)}"]`)?.scrollIntoView({ block: "center" }))); };
+    return h("aside", { class: "glance", "aria-label": "This task at a glance" },
+      branch && h("div", { class: "line", title: `${branch}, ` + (VR.within(VR.dirOf(t), S.info && S.info.copies) ? "in this task's own copy of the project" : "in the project's folder") }, I("git-branch", 14), h("span", { class: "grow cut" }, branch)),
+      n > 0 && h("button", { class: "line", title: "Show the changes", onclick: () => VR.set({ panel: "changes" }) }, I("file", 14), h("span", { class: "grow cut" }, n === 1 ? "1 file" : n + " files"), VR.delta(...total(S.changes))),
+      p && h("button", { class: "line", title: `${p.title}: ${p.draft && p.state === "open" ? "draft" : p.state}` + (failed ? `, ${failed} failed` : checks.length && !wait ? ", all checks passed" : checks.length ? ", checks running" : ""), onclick: () => VR.set({ panel: "pr", confirm: null }) },
+        h("span", { class: "pr " + p.state }, I("git-pull", 14)), h("span", { class: "grow cut" }, p.title), h("span", { class: "faint num" }, "#" + p.n),
+        checks.length > 0 && h("span", { class: failed ? "bad" : wait ? "faint" : "good" }, I(failed ? "x" : wait ? "clock" : "check", 13))),
+      agents.length > 0 && h("div", { class: "agents" },
+        h("div", { class: "line top" }, I("agents", 14), h("span", { class: "grow" }, "Subagents"), h("span", { class: "faint num" }, busy ? `${busy} working` : agents.length)),
+        agents.slice(0, AGENTS).map(a => h("button", { class: "line one", title: `${a.name}: ${{ running: "working", done: "done", failed: "didn't finish" }[a.state]}`, onclick: () => show(a) },
+          a.state === "running" ? h("span", { class: "spin" }) : h("span", { class: a.state === "done" ? "good" : "bad" }, I(a.state === "done" ? "check" : "x", 13)), h("span", { class: "grow cut" }, a.name))),
+        agents.length > AGENTS && h("div", { class: "line one faint" }, h("span", { style: "width:13px" }), `${agents.length - AGENTS} more`)));
   }
 
   // ---- the approval card, above the box, for the permission this task waits on.
@@ -186,9 +225,9 @@
     return {
       project: VR.base(VR.projectOf(S, t) || VR.dirOf(t)), title: VR.titleOf(t), mark: VR.prMark(VR.pullOf(S, t)),
       toggle: VR.iconBtn("panel-right", S.panel ? "Hide the changes" : "Show the changes", () => VR.set({ panel: S.panel ? null : "changes" }), !!S.panel),
-      body: h("div", { class: "chat" }, flow(t), h("div", { class: "dock" }, ask(t),
+      body: h("div", { class: "chat glow" }, glance(t), flow(t), h("div", { class: "dock" }, ask(t),
         box(t, t.id, "Ask for a change", v => VR.sendPrompt(t, v), [
-          branch && h("span", {}, I("git-branch", 13), h("span", { class: "cut", title: branch }, branch)), h("span", { class: "grow" }),
+          S.panel && branch && h("span", {}, I("git-branch", 13), h("span", { class: "cut", title: branch }, branch)), h("span", { class: "grow" }),
           h("button", { class: "num", title: u ? `${Math.round(u.minutes)} min of GPU` + (u.frontier == null ? "" : ` and ${VR.usd(u.frontier)} of frontier tokens`) : "What this task cost", onclick: () => VR.openUsage() }, cost == null ? "Usage" : VR.usd(cost))]))),
       panel: S.panel && h("aside", { class: "panel", "aria-label": "Changes and pull request" }, h("div", { class: "tabs" }, tab("changes", "Changes"), tab("pr", "Pull request"), h("span", { class: "grow" }),
         S.panel === "changes" && S.changes.length > 0 && h("span", { style: "padding-right:8px" }, VR.delta(...total(S.changes))), VR.iconBtn("x", "Close", () => VR.set({ panel: null }))),
@@ -197,7 +236,7 @@
   };
 
   VR.views.new = () => {
-    const h1 = h("h1", {}, "What should we work on?"), page = (...kids) => ({ title: "New task", body: h("div", { class: "body", "data-scroll": "new" }, h("div", { class: "start" }, h1, kids)) });
+    const h1 = h("h1", {}, "What should we work on?"), page = (...kids) => ({ title: "New task", body: h("div", { class: "body glow", "data-scroll": "new" }, h("div", { class: "start" }, h1, kids)) });
     if (!S.projects.length) return page(h("div", { style: "display:flex;justify-content:center" }, S.addProject.show ? VR.projectForm() : h("button", { class: "btn primary", onclick: () => VR.pickProject() }, "Add a project")));
     const folder = S.project || S.projects[0], home = S.info && S.info.home, gh = S.github;
     const issues = ((gh && !gh.problem && gh.issues) || []).filter(i => !VR.taskOfIssue(S, i)).slice(0, 3);

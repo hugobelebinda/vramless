@@ -222,3 +222,36 @@ test("the agent's question form is always off, and the access is still read back
     assert.equal(VR.accessOf(rules), a.id);
   }
 });
+
+test("what the agent thinks is its last whole sentence, without its markup", () => {
+  const say = (text, open) => ({ kind: "assistant", content: [{ type: "reasoning", ord: 0, text, open }] });
+  const of = (...msgs) => VR.thoughtOf({ msgs });
+  assert.equal(of(), "");
+  assert.equal(of(say("I need to look at the", true)), "", "nothing until a sentence is whole");
+  assert.equal(of(say("I need to look at `state.js` first. Then the te", true)), "I need to look at state.js first.");
+  assert.equal(of(say("I need to look at the file. Then the tests", false)), "Then the tests", "the end of a finished thought counts");
+  assert.equal(of(say("**Checking the tests**\n\nThey cover e.g. rounding. Okay. ", true)), "They cover e.g. rounding.");
+  assert.equal(of(say("1. Read the whole file\n2. Fix the total", false)), "Fix the total");
+  assert.equal(of(say("The total is wrong here:\n```js\nReturn the sum. Now.\nconst a = 1;", true)), "The total is wrong here:", "code isn't a thought");
+  assert.equal(of(say("我需要先检查测试文件。然后修", true)), "我需要先检查测试文件。");
+  assert.equal(of(say("The first step is done.", false), say("Now", true)), "The first step is done.", "the last one stays until there is a new one");
+  assert.equal(of(say("An old thought of before.", false), { kind: "user", text: "Go on" }), "", "a new message starts afresh");
+});
+
+test("the subagents of a task: at work first, and on in the background after their call", () => {
+  const { state, sid, task } = replay();
+  const send = (type, d) => VR.applyEvent(state, { type, data: d });
+  const call = (id, description, status, child) => ({ type: "tool", id, name: "subagent", state: { status, input: { description, agent: "explore" }, content: [], metadata: child ? { sessionID: child } : null } });
+  task.running = true;
+  task.msgs = [{ kind: "assistant", id: "m", content: [call("a", "First", "running"), call("b", "Second", "completed", "kid"), call("c", "Third", "error")] }];
+  const now = () => VR.agentsOf(state, task).map(a => a.name + " " + a.state).join(", ");
+  assert.equal(now(), "First running, Third failed, Second done");
+  send("session.created", { sessionID: "kid", parentID: sid });
+  send("session.execution.started", { sessionID: "kid" });
+  assert.equal(now(), "Second running, First running, Third failed");
+  send("session.execution.succeeded", { sessionID: "kid" });
+  task.running = false;
+  assert.equal(now(), "Third failed, Second done, First failed", "a call that never ended was stopped with its task");
+  const asked = { type: "tool", id: "d", name: "subagent", state: { status: "completed", input: { prompt: "Find them" }, content: [{ type: "text", text: "DO NOT poll" }], metadata: { sessionID: "kid", status: "running" } } };
+  same(VR.toolResult("", asked), { out: ["Find them"] }, "the notes for the model aren't shown");
+});

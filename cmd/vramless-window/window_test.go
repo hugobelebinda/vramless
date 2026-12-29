@@ -99,7 +99,6 @@ func TestWindowShowsAPage(t *testing.T) {
 	case <-time.After(10 * time.Second):
 		t.Error("the window stayed open after the app ended")
 		_ = cmd.Process.Signal(syscall.SIGQUIT) // Go then says what it was doing
-		_ = <-ended
-		t.Log(stderr.String())
+		t.Log(<-ended, stderr.String())
 	}
 }

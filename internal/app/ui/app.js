@@ -117,9 +117,9 @@
     const state = g.state === "not_deployed" ? "off" : ["unknown", "wait"].includes(g.state) ? "none" : g.state;
     const word = { none: "No GPU", off: "GPU off", starting: "Starting", ready: "GPU ready", stopping: "Turning off", not_deployed: "No GPU yet", unknown: g.sign_in ? "Not connected" : "Can't see your GPU", wait: "GPU" }[g.state] || g.state;
     const place = g.state === "none" ? (frontier ? frontier.name + " answers" : "") : g.state === "not_deployed" ? "Choose one to start" : g.sign_in ? g.problem : g.place || VR.placeName(s);
-    const button = (text, label, fn) => h("button", { class: "btn small", "aria-label": label, onclick: fn }, text);
-    const action = g.sign_in ? button("Sign in", "Sign in to AWS", () => VR.openConnect({ again: true })) : g.state === "none" ? button("Add", "Add a GPU", VR.openSetup) : g.state === "not_deployed" ? button("Set up", "Set up a GPU", VR.openSetup)
-      : g.state === "off" ? button("Start", "Start the GPU", () => VR.gpuAction("start")) : ["ready", "starting"].includes(g.state) && button("Stop", "Stop the GPU", () => VR.gpuAction("stop"));
+    const button = (text, label, fn, main) => h("button", { class: "btn small" + (main ? " primary" : ""), "aria-label": label, onclick: fn }, text);
+    const action = g.sign_in ? button("Sign in", "Sign in to AWS", () => VR.openConnect({ again: true }), true) : g.state === "none" ? button("Add", "Add a GPU", VR.openSetup) : g.state === "not_deployed" ? button("Set up", "Set up a GPU", VR.openSetup, true)
+      : g.state === "off" ? button("Start", "Start the GPU", () => VR.gpuAction("start"), true) : ["ready", "starting"].includes(g.state) && button("Stop", "Stop the GPU", () => VR.gpuAction("stop"));
     const counts = g.state === "ready" && g.idle_left != null;
     const note = g.state === "starting" ? (frontier ? frontier.name + " answers until then" : "Requests wait for it")
       : counts ? ["Off in ", h("span", { "data-left": true, class: "num" }, VR.clock(g.left)), " without a request"] : g.state === "ready" && g.note ? g.note[0].toUpperCase() + g.note.slice(1) : null;

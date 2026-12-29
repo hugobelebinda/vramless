@@ -29,6 +29,7 @@
   };
   const savePrefs = async patch => takePrefs(await api.savePrefs({ ...S.prefs, ...patch })); // the server's answer holds the cleaned paths
   VR.savePrefs = savePrefs;
+  let known; // the projects have been read once: tasks are looked for in them
   const loadPrefs = VR.loadPrefs = async () => { try { takePrefs(await api.prefs()); } catch (e) { fail(e); } };
   VR.loadSetup = async () => { try { S.setup = await api.setup(); S.setupError = null; } catch (e) { S.setupError = e.message; } VR.set({}); };
   VR.loadScores = async fresh => {
@@ -75,6 +76,7 @@
     try {
       const active = (await api.oc("/session/active")).data || {};
       for (const t of Object.values(S.tasks)) t.running = t.id in active;
+      S.working = Object.fromEntries(Object.keys(active).map(id => [id, true]));
     } catch { /* the events will tell us */ }
   };
 
@@ -96,6 +98,7 @@
     } catch { /* leave what the events said */ }
   };
   const loadAll = async () => {
+    await known;
     await Promise.all(S.projects.map(loadSessions));
     await loadActive();
     VR.set({});
@@ -364,8 +367,10 @@
       if (e.type === "vcs.branch.updated") loadGits();
       if (e.type === "model.updated" && here() && e.location && VR.sameFolder(e.location.directory, here())) loadModels(here());
       if (t && e.type === "session.tool.success") changesSoon(dirOf(t));
-      // Words of a hidden conversation, or of the reasoning, change nothing on screen.
-      if (e.type === "session.reasoning.delta" || (/\.delta$/.test(e.type) && !shown)) return;
+      // Words of a hidden conversation change nothing on screen, and those of the reasoning only
+      // once they make a sentence.
+      if (/\.delta$/.test(e.type) && !shown) return;
+      if (e.type === "session.reasoning.delta") { const now = VR.thoughtOf(t); if (now === t.thought) return; t.thought = now; }
       VR.set({});
     };
   };
@@ -383,8 +388,9 @@
 
   (async () => {
     VR.mount();
+    known = Promise.all([loadInfo(), loadPrefs()]);
     VR.pollPrograms();
-    await Promise.all([loadInfo(), loadPrefs(), VR.loadSetup()]);
+    await Promise.all([known, VR.loadSetup()]);
     if (S.view === "new") VR.openNew(); // or the person was faster
     if (S.view === "new" && S.setup && !S.setup.configured && !S.setup.deployed && !S.projects.length) firstTime();
     VR.startGpu();

@@ -52,6 +52,7 @@ Why Vramless is built the way it is: each decision, the reason, and what was tur
 - [D44: The desktop app is the main way to use Vramless](#d44-the-desktop-app-is-the-main-way-to-use-vramless)
 - [D45: The app installs opencode and gh itself](#d45-the-app-installs-opencode-and-gh-itself)
 - [D46: Signing in to AWS from the app](#d46-signing-in-to-aws-from-the-app)
+- [D47: What a task shows while the agent works](#d47-what-a-task-shows-while-the-agent-works)
 
 ---
 
@@ -550,6 +551,20 @@ Why Vramless is built the way it is: each decision, the reason, and what was tur
 **Turned down.** Asking for the AWS CLI first: one more download, for its sign-in alone. A CloudFormation link that makes a role for Vramless: there is no Vramless account that could use it.
 
 **Known limits.** The console sign-in needs what AWS's policy `SignInLocalDevelopmentAccess` allows, which an administrator's access includes. Sign-ins end after some hours, and the window asks for a new one.
+
+## D47: What a task shows while the agent works
+
+**Decision** (2026-12-29).
+
+- **What the agent thinks is one line.** Under the conversation, next to a small brain, stands the last whole sentence of the model's reasoning. The next one takes its place; it never takes more than two lines, and it goes when the agent is done. Each sentence stays 1.8 seconds at least, so that a fast model can be read.
+- **A task at a glance.** A box at the top right shows the branch, the changes, the pull request with its checks, and the subagents. Its lines open the panel, or the subagent's call. While the panel is open the box is away, and in a narrow window it is one row above the conversation.
+- **The app looks like Vramless.** A faint light in the website's colors lies behind a conversation and a new task, never behind the sidebar. The buttons that do something (Send, Stop, Allow, Start, Merge) have the logo's blue, its sheen and its round corners.
+
+**Why.** A person follows the agent step by step without a wall of text, and sees what a task is about without opening the panel. The mockup was gray on purpose, but nothing in it said which product it was.
+
+**Turned down.** The whole reasoning, folded: long, often in fragments, and it pushes the conversation away. Every word as it comes: it can't be read.
+
+**Known limits.** A model that doesn't send its reasoning shows "Working". opencode ends a subagent's call at once and lets it go on in the background, so its state comes from its own session.
 
 ---
 

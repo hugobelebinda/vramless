@@ -2,6 +2,8 @@
 
 A clickable mockup of a desktop app for Vramless, with opencode as the agent under it. Nothing behind it is real: no AWS, no GitHub, no agent. Open `index.html` in a browser.
 
+The real app has gone further since (D47 in `docs/decisions.md`): a faint light behind a conversation, the main buttons in the logo's blue, a line for what the agent thinks, and a box with the task at a glance.
+
 **The feel:** a professional tool. Everything is black, white and gray. **What makes it Vramless:** the GPU is always at the bottom left, `init` is one screen, `up` and `down` are one button, and `cost` is a chart.
 
 **Simple comes first.** One primary button per screen. No icon without a label or tooltip. If something doesn't help the person decide or act, leave it out.
