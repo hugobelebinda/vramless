@@ -12,7 +12,7 @@ brew install momoelbn/tap/vramless
 
 ## macOS and Linux, from an archive
 
-Each [release](https://github.com/momoElbn/vramless/releases) has archives for macOS and Linux, on arm64 and amd64. An archive holds `vramless` and a `linux-amd64` folder with the program it installs on the GPU machine: keep them together.
+Each [release](https://github.com/momoElbn/vramless/releases) has archives for macOS and Linux, on arm64 and amd64. An archive holds `vramless`, `vramless-window` (the desktop app's window) and a `linux-amd64` folder with the program it installs on the GPU machine: keep them together.
 
 ```sh
 P=linux_amd64      # or linux_arm64, darwin_arm64, darwin_amd64
@@ -71,6 +71,8 @@ vramless down --remove     # the stack and its keys; keeps the model weights
 vramless down --purge      # the same, and the weights too
 brew uninstall vramless    # on Windows: scoop uninstall vramless
 ```
+
+On a Mac, delete `~/Applications/Vramless.app` too if you opened the desktop app. On Linux, delete `~/.local/share/applications/vramless.desktop` and `~/.local/share/icons/hicolor/256x256/apps/vramless.png`.
 
 On a team's stack, `--remove` and `--purge` delete it for everyone. To leave a team, run `vramless team leave`.
 

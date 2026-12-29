@@ -1,0 +1,365 @@
+// Starting the app and everything that talks to the server: the loads, the event
+// stream, and the actions the views call.
+(() => {
+  const S = VR.state, h = VR.h, api = VR.api, dirOf = VR.dirOf;
+  const q = folder => api.dirQuery(folder);
+  // The folder on screen: answers for another one come too late and are dropped.
+  const here = () => S.view === "task" ? dirOf(S.tasks[S.open]) : S.project;
+
+  // An action failed: say so once. Only when the server or opencode itself is gone (502) does the whole app say so.
+  const fail = e => {
+    if (e instanceof TypeError || e.status === 502) S.ocDown = true;
+    VR.toast(e.message);
+    VR.set({});
+  };
+
+  VR.views.down = () => ({ title: "Vramless", body: h("div", { class: "body" }, h("div", { class: "start" },
+    h("h1", {}, "opencode doesn't answer"),
+    h("div", { style: "display:flex;justify-content:center;margin-top:18px" }, h("button", { class: "btn", onclick: () => VR.retry() }, "Retry")))) });
+
+  // ---- the loads of the app's own server
+  const loadInfo = async () => { try { S.info = await api.info(); } catch { /* not fatal */ } };
+  const takePrefs = p => {
+    S.prefs = p;
+    S.projects = p.projects || [];
+    if (!S.projects.includes(S.project)) S.project = S.projects[0] || null;
+  };
+  const savePrefs = async patch => takePrefs(await api.savePrefs({ ...S.prefs, ...patch })); // the server's answer holds the cleaned paths
+  const loadPrefs = async () => { try { takePrefs(await api.prefs()); } catch (e) { fail(e); } };
+  VR.loadSetup = async () => { try { S.setup = await api.setup(); S.setupError = null; } catch (e) { S.setupError = e.message; } VR.set({}); };
+  VR.loadScores = async fresh => {
+    VR.set({ scoresError: null, ...(fresh ? { scores: null } : {}) });
+    try { S.scores = await api.scores(fresh); VR.suggestRegion(); } catch (e) { S.scoresError = e.message; }
+    VR.set({});
+  };
+  const loadUsage = async () => { try { S.usage = await api.usage(30); S.usageError = null; } catch (e) { S.usageError = e.message; } VR.set({}); };
+  const loadAccount = async () => { try { S.account = await api.account(); } catch (e) { S.account = { account: "", profile: S.prefs.profile || "default", profiles: [S.prefs.profile || "default"], problem: e.message }; } VR.set({}); };
+  const loadGitHub = async fresh => { try { S.github = await api.github(fresh); } catch (e) { S.github = S.github || { repos: [], prs: [], issues: [], problem: e.message }; } VR.set({}); };
+  // The branches and changed lines of the projects and of the tasks' own copies.
+  const loadGits = async only => {
+    const copies = S.info && S.info.copies, mine = Object.values(S.tasks).sort((a, b) => b.updated - a.updated).map(dirOf).filter(d => VR.within(d, copies));
+    const dirs = only || [...new Set([...S.projects, ...mine])].slice(0, 100);
+    if (!dirs.length) return;
+    try { const g = await api.git(dirs); S.gits = only ? { ...S.gits, ...g } : g; } catch { /* no git: paths are shown */ }
+    VR.set({});
+  };
+
+  // ---- the loads of opencode
+  const takeSession = s => {
+    const t = S.tasks[s.id] || (S.tasks[s.id] = { id: s.id, msgs: [], asks: [], syncedAt: 0, running: false });
+    t.location = s.location;
+    t.title = s.title || null;
+    t.agent = s.agent || t.agent;
+    t.model = s.model || t.model;
+    t.permissions = s.permissions || [];
+    t.metadata = s.metadata || t.metadata || {};
+    t.cost = s.cost || 0;
+    t.updated = (s.time && s.time.updated) || t.updated || 0;
+    return t;
+  };
+  // A project's tasks: those in its folder, and those in the copies the app made of it, which
+  // opencode knows by the repository.
+  const loadSessions = async folder => {
+    const list = query => api.oc("/session", query + "&parentID=null&limit=50&order=desc").then(r => r.data.forEach(takeSession));
+    try {
+      const own = list(q(folder)), at = await api.oc("/location", q(folder)), id = at.project && at.project.id;
+      await Promise.all([own, id && id !== "global" && list("?project=" + encodeURIComponent(id))]);
+    } catch (e) { fail(e); }
+  };
+  const loadActive = async () => { // which sessions are working right now
+    try {
+      const active = (await api.oc("/session/active")).data || {};
+      for (const t of Object.values(S.tasks)) t.running = t.id in active;
+    } catch { /* the events will tell us */ }
+  };
+
+  // A subagent's session has a parent: its questions belong to the task on top.
+  const taskOf = async sessionID => {
+    let id = sessionID;
+    for (let i = 0; id && i < 8; i++) {
+      const known = S.tasks[id] ? id : S.children[id];
+      if (known) { if (known !== sessionID) S.children[sessionID] = known; return S.tasks[known]; }
+      id = (await api.oc("/session/" + id)).data.parentID;
+    }
+    return null;
+  };
+  const loadAsks = async folder => {
+    try {
+      const list = (await api.oc("/permission/request", q(folder))).data || [];
+      const owners = await Promise.all(list.map(r => taskOf(r.sessionID).catch(() => null)));
+      for (const t of Object.values(S.tasks)) if (VR.sameFolder(dirOf(t), folder)) t.asks = list.filter((_, i) => owners[i] === t);
+    } catch { /* leave what the events said */ }
+  };
+  const loadAll = async () => {
+    await Promise.all(S.projects.map(loadSessions));
+    await loadActive();
+    VR.set({});
+    const working = Object.values(S.tasks).filter(t => t.running).map(dirOf);
+    await Promise.all([loadGits(), ...[...new Set([...S.projects, ...working])].map(loadAsks)]);
+    VR.set({});
+    // The lines a task changed in a shared folder come from its messages: read those of the latest.
+    // Those of a working task say which command runs.
+    const unread = Object.values(S.tasks).filter(t => !t.syncedAt).sort((a, b) => b.updated - a.updated);
+    for (const t of [...unread.filter(t => t.running), ...unread.filter(t => !t.running && S.projects.some(f => VR.sameFolder(dirOf(t), f))).slice(0, 8)]) try { await loadMessages(t); } catch { /* the row shows no lines */ }
+    VR.set({});
+  };
+
+  const mapMsg = m => {
+    if (m.type === "user") return { kind: "user", id: m.id, text: m.text || "" };
+    if (m.type !== "assistant") return null; // idle and anything unknown: ignored
+    const count = { reasoning: 0, text: 0 };
+    const content = (m.content || []).map(p => {
+      if (p.type in count) return { type: p.type, ord: count[p.type]++, text: p.text || "", open: false };
+      if (p.type === "tool") return { type: "tool", id: p.id, name: p.name,
+        state: { status: p.state.status, input: p.state.input, content: p.state.content || [], metadata: p.state.metadata || null, error: p.state.error } };
+      return null;
+    }).filter(Boolean);
+    return { kind: "assistant", id: m.id, content, error: m.error || null };
+  };
+  const loadMessages = async t => {
+    const list = (await api.oc(`/session/${t.id}/message`, "?limit=200&order=desc")).data; // newest first
+    t.msgs = list.map(mapMsg).filter(Boolean).reverse();
+    t.syncedAt = Date.now(); // events older than this are already in the fetch
+  };
+
+  const loadModels = async folder => {
+    let models = [], standard = null;
+    try {
+      const [all, def] = await Promise.all([api.oc("/model", q(folder)), api.oc("/model/default", q(folder))]);
+      // The person's own GPU first, opencode's hosted models last.
+      const rank = m => m.providerID === "vramless" ? 0 : m.providerID === "opencode" ? 2 : 1;
+      models = (all.data || []).filter(m => m.enabled !== false).sort((a, b) => rank(a) - rank(b));
+      standard = def.data ? { providerID: def.data.providerID, id: def.data.id } : null;
+    } catch { return; /* what is known stays */ }
+    if (folder === here()) VR.set({ models, defaultModel: standard });
+  };
+  // A copy's changes are against the branch it left; a shared folder's are the uncommitted ones.
+  const loadChanges = async folder => {
+    let changes = [];
+    try { changes = (await api.oc("/vcs/diff", q(folder) + "&mode=" + (VR.within(folder, S.info && S.info.copies) ? "branch" : "working"))).data || []; } catch { /* not a repository */ }
+    if (folder === here()) VR.set({ changes });
+  };
+  let changesTimer; // several tools can finish at once
+  const changesSoon = folder => { clearTimeout(changesTimer); changesTimer = setTimeout(() => { loadGits([folder]); if (folder === here()) loadChanges(folder); }, 400); };
+
+  const refreshTask = async t => {
+    if (!t) return;
+    const folder = dirOf(t);
+    try { await loadMessages(t); } catch (e) { return fail(e); }
+    VR.set({});
+    await Promise.all([loadModels(folder), loadChanges(folder), loadAsks(folder), loadGits([folder])]);
+    VR.set({});
+  };
+
+  // ---- the screens
+  VR.openTask = (id, panel) => {
+    if (dirOf(S.tasks[id]) !== here()) S.changes = [];
+    VR.go("task", { open: id, project: VR.projectOf(S, S.tasks[id]) || S.project, panel: panel || null, confirm: null });
+    return refreshTask(S.tasks[id]);
+  };
+  VR.openNew = folder => {
+    const project = folder || S.project || S.projects[0] || null;
+    VR.go("new", { project, panel: null, newError: null, changes: [] });
+    if (project) loadModels(project);
+  };
+  VR.openGitHub = tab => { VR.go("github", { tab, confirm: null }); loadGitHub(); };
+  VR.openUsage = () => { VR.go("usage"); loadUsage(); };
+  VR.openSettings = () => { VR.go("settings"); if (!S.setup) VR.loadSetup(); if (!S.account || S.account.problem) loadAccount(); if (S.project && !S.models.length) loadModels(S.project); };
+  VR.openPage = url => api.openPage(url).catch(e => VR.toast(e.message));
+
+  // ---- tasks
+  const knownModel = m => m && S.models.find(x => x.providerID === m.providerID && x.id === m.id);
+  // The model a new task starts with: the remembered one while it still exists, else opencode's own default.
+  VR.newModel = () => VR.modelFor(S, knownModel(S.prefs.model) ? S.prefs.model : S.defaultModel, S.newAgent);
+  // A model with its effort, for a model that has that one.
+  const withEffort = (m, effort) => {
+    const known = knownModel(m), has = known && (known.variants || []).some(v => (v.id || v) === effort);
+    return m && { providerID: m.providerID, id: m.id, ...(has ? { variant: effort } : {}) };
+  };
+  // A message for the person's own GPU starts it when it's off.
+  const wake = model => {
+    if (!VR.answers(S, model).own || !S.gpu || S.gpu.state !== "off") return;
+    VR.toast("Starting your GPU");
+    VR.gpuAction("start");
+  };
+  let spare = null; // a copy made for a message that then failed, for the next try
+  VR.sendNewTask = async (text, folder, issue) => {
+    S.newError = null;
+    try {
+      // Sent as soon as the page was there: what it depends on may still be on its way.
+      await Promise.all([S.gits[folder] || loadGits([folder]), S.models.length || loadModels(folder)]);
+      const agent = S.newAgent, model = withEffort(VR.newModel(), S.prefs.effort), own = {};
+      let directory = folder;
+      if (!S.prefs.inplace && (S.gits[folder] || {}).branch) {
+        try {
+          const c = spare && spare.folder === folder ? spare : { folder, ...await api.copy(folder, issue ? `${issue.n} ${issue.title}` : text) };
+          spare = c; directory = c.directory; own.branch = c.branch;
+        } catch (e) { VR.toast("Working in the project's folder: " + e.message); }
+      }
+      if (issue) own.issue = issue.url;
+      // An issue's text is someone else's: a task that starts from one asks before it runs a command.
+      const access = issue && S.prefs.access === "full" ? "commands" : S.prefs.access;
+      const body = { location: { directory }, agent, permissions: VR.rulesOf(access), metadata: { vramless: own } };
+      if (model) body.model = model;
+      if (issue) body.title = issue.title;
+      const s = (await api.ocPost("/session", body)).data;
+      try { await api.ocPost(`/session/${s.id}/prompt`, { text }); }
+      catch (e) { api.ocDelete("/session/" + s.id).catch(() => {}); throw e; } // no empty task is left behind
+      spare = null;
+      const t = takeSession(s);
+      t.running = true;
+      wake(model);
+      await VR.openTask(s.id);
+    } catch (e) {
+      VR.set({ newError: e.message }); // the text goes back into the box, the error under it
+      throw e;
+    }
+  };
+  VR.fromIssue = async i => {
+    if (S.busy) return;
+    VR.set({ busy: "issue", project: i.folder });
+    try {
+      if (!S.models.length) await loadModels(i.folder);
+      await VR.sendNewTask(`Issue #${i.n}: ${i.title}\n\n${i.body || ""}`.trim(), i.folder, i);
+    } catch (e) { VR.toast(e.message); }
+    VR.set({ busy: null });
+  };
+  VR.sendPrompt = async (t, text) => {
+    t.error = null;
+    try { await api.ocPost(`/session/${t.id}/prompt`, { text }); } catch (e) { fail(e); throw e; }
+    wake(t.model || S.defaultModel);
+  };
+  VR.stopTask = async t => { try { await api.ocPost(`/session/${t.id}/interrupt`); } catch (e) { fail(e); } };
+  const useModel = async (t, model) => { await api.ocPost(`/session/${t.id}/model`, { model }); t.model = model; };
+  VR.setAgent = async (t, agent) => {
+    if (!t) return VR.set({ newAgent: agent });
+    try {
+      await api.ocPost(`/session/${t.id}/agent`, { agent });
+      t.agent = agent;
+      const now = t.model || S.defaultModel, model = VR.modelFor(S, now, agent);
+      if (model !== now) await useModel(t, withEffort(model, now.variant || S.prefs.effort));
+    } catch (e) { return fail(e); }
+    VR.set({});
+  };
+  VR.setModel = async (t, model) => {
+    try {
+      if (t) await useModel(t, withEffort(model, (t.model && t.model.variant) || S.prefs.effort));
+      await savePrefs({ model }); // remembered for new tasks
+    } catch (e) { return fail(e); }
+    VR.set({});
+  };
+  // In a task a choice is that task's alone: "Full access" given once must not follow to the next one.
+  VR.setEffort = async (t, effort) => {
+    try { if (t) await useModel(t, withEffort(t.model || S.defaultModel, effort)); else await savePrefs({ effort }); } catch (e) { return fail(e); }
+    VR.set({});
+  };
+  VR.setAccess = async (t, id) => {
+    try {
+      if (t) { const permissions = VR.rulesOf(id); await api.ocPatch("/session/" + t.id, { permissions }); t.permissions = permissions; }
+      else await savePrefs({ access: id });
+    } catch (e) { return fail(e); }
+    VR.set({});
+  };
+  VR.reply = async (t, req, decision, save) => {
+    try {
+      await api.ocPost(`/session/${req.sessionID}/permission/${req.id}/reply`, { decision });
+      t.asks = t.asks.filter(r => r.id !== req.id);
+      if (decision === "always") VR.toast("Won't ask again in this project for: " + save);
+    } catch (e) { fail(e); }
+    await loadAsks(dirOf(t)); // "always" can answer others too
+    VR.set({});
+  };
+
+  // ---- pull requests
+  VR.createPull = async (t, title, body) => {
+    VR.set({ busy: "pull" });
+    try {
+      const { n } = await api.createPull(dirOf(t), title, body);
+      const metadata = { ...t.metadata, vramless: { ...(t.metadata || {}).vramless, pr: n } };
+      t.metadata = metadata;
+      VR.toast(`Opened pull request #${n}`);
+      await Promise.all([api.ocPatch("/session/" + t.id, { metadata }), loadGitHub(true), loadGits([dirOf(t)])]);
+    } catch (e) { VR.toast(e.message); }
+    VR.set({ busy: null });
+  };
+  VR.merge = async (p, key) => {
+    VR.set({ busy: key });
+    try { await api.mergePull(p.folder, p.n); VR.toast(`Merged pull request #${p.n}`); await loadGitHub(true); } catch (e) { VR.toast(e.message); }
+    VR.set({ busy: null, confirm: null });
+  };
+
+  // ---- the settings
+  VR.setPref = async patch => { try { await savePrefs(patch); } catch (e) { return fail(e); } VR.set({}); };
+  VR.saveSetup = async patch => {
+    const before = S.setup;
+    VR.set({ setup: { ...before, ...patch } }); // at once; the server's answer follows
+    try { S.setup = await api.saveSetup({ ...VR.changeOf(S.setup), start: false }); VR.toast("Saved"); } catch (e) { S.setup = before; VR.toast(e.message); }
+    VR.set({});
+  };
+  VR.setProfile = async name => {
+    try { await savePrefs({ profile: name }); } catch (e) { return fail(e); }
+    VR.set({ account: null, scores: null });
+    VR.refreshGpu();
+    loadAccount();
+  };
+  VR.addProject = async path => {
+    const p = String(path || "").trim().replace(/^"(.*)"$/, "$1"); // Windows' "Copy as path" adds quotes
+    if (!p) return;
+    const before = S.projects;
+    try { await savePrefs({ projects: [...before, p] }); }
+    catch (e) { if (!S.addProject.show) VR.toast(e.message); return VR.set({ addProject: { ...S.addProject, path: p, error: e.message } }); }
+    const added = S.projects.find(f => !before.includes(f)) || S.projects.find(f => VR.sameFolder(f, p)) || p;
+    S.addProject = { show: false, path: "", error: null };
+    VR.openNew(added);
+    await Promise.all([loadSessions(added), loadGits(), loadGitHub(true)]);
+    VR.set({});
+  };
+  // The system's folder dialog; a form where there is none.
+  VR.pickProject = async () => {
+    try { const { folder } = await api.pickFolder(); if (folder) await VR.addProject(folder); }
+    catch (e) { if (e.status === 501) VR.set({ addProject: { show: true, path: "", error: null } }); else VR.toast(e.message); }
+  };
+  VR.removeProject = async folder => {
+    try { await savePrefs({ projects: S.projects.filter(f => f !== folder) }); } catch (e) { return fail(e); }
+    VR.set({});
+  };
+  VR.retry = () => { S.ocDown = false; loadAll(); if (S.view === "task") refreshTask(S.tasks[S.open]); else if (S.project) loadModels(S.project); };
+
+  // ---- the event stream. On (re)connect, everything on screen is fetched again.
+  const ENDS = ["session.execution.succeeded", "session.execution.failed", "session.execution.interrupted"];
+  const connect = () => {
+    const es = new EventSource("/api/oc/event");
+    es.onopen = () => VR.retry();
+    es.onerror = () => { if (es.readyState === EventSource.CLOSED) setTimeout(connect, 2000); }; // opencode starts again after a new setup
+    es.onmessage = m => {
+      let e;
+      try { e = JSON.parse(m.data); } catch { return; }
+      VR.applyEvent(S, e);
+      const id = e.data && e.data.sessionID;
+      const t = S.tasks[id], shown = t && S.view === "task" && S.open === t.id;
+      if (e.type === "permission.asked" && !t && !S.children[id]) taskOf(id).then(o => o && loadAsks(dirOf(o)).then(() => VR.set({})), () => {});
+      if (ENDS.includes(e.type)) { if (shown) refreshTask(t); else if (t) loadGits([dirOf(t)]); loadUsage(); } // the conversation and the changes come back whole
+      else if (shown && e.type === "session.step.ended") loadMessages(t).then(() => VR.set({}), () => {}); // heals an event lost during a fetch
+      if (e.type === "vcs.branch.updated") loadGits();
+      if (t && e.type === "session.tool.success") changesSoon(dirOf(t));
+      // Words of a hidden conversation, or of the reasoning, change nothing on screen.
+      if (e.type === "session.reasoning.delta" || (/\.delta$/.test(e.type) && !shown)) return;
+      VR.set({});
+    };
+  };
+
+  (async () => {
+    VR.mount();
+    await Promise.all([loadInfo(), loadPrefs(), VR.loadSetup()]);
+    VR.openNew();
+    if (S.setup && !S.setup.configured && !S.setup.deployed && !S.projects.length) VR.openSetup(); // the first time
+    VR.startGpu();
+    connect();
+    loadUsage();
+    loadGitHub();
+    // What changes outside the app: read again when the person comes back to it, and now and then.
+    const again = () => { if (!document.hidden) { loadGitHub(); loadGits(); if (S.view === "task") loadChanges(here()); } };
+    addEventListener("focus", again);
+    setInterval(again, 2 * 60 * 1000);
+  })();
+})();

@@ -1,0 +1,256 @@
+package app
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"testing/fstest"
+)
+
+// project is a repository with one commit on main and a bare origin beside it.
+func project(t *testing.T) string {
+	t.Helper()
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git isn't installed")
+	}
+	root := t.TempDir()
+	dir := filepath.Join(root, "shop")
+	for _, d := range []string{dir, filepath.Join(root, "origin.git")} {
+		if err := os.MkdirAll(d, 0o755); err != nil { //nolint:gosec // G301: a test's folder
+			t.Fatal(err)
+		}
+	}
+	gitIn(t, filepath.Join(root, "origin.git"), "init", "-q", "--bare", "-b", "main")
+	gitIn(t, dir, "init", "-q", "-b", "main")
+	for _, kv := range [][2]string{{"user.name", "Test"}, {"user.email", "test@example.com"}, {"commit.gpgsign", "false"}, {"core.autocrlf", "false"}} {
+		gitIn(t, dir, "config", kv[0], kv[1])
+	}
+	write(t, dir, "a.txt", "one\n")
+	gitIn(t, dir, "add", "-A")
+	gitIn(t, dir, "commit", "-q", "-m", "first")
+	gitIn(t, dir, "remote", "add", "origin", filepath.Join(root, "origin.git"))
+	gitIn(t, dir, "push", "-q", "-u", "origin", "main")
+	return dir
+}
+
+func gitIn(t *testing.T, dir string, args ...string) string {
+	t.Helper()
+	out, err := runProgram(t.Context(), dir, "git", args...)
+	if err != nil {
+		t.Fatalf("git %v: %v", args, err)
+	}
+	return strings.TrimSpace(out)
+}
+
+func write(t *testing.T, dir, name, text string) {
+	t.Helper()
+	if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// fakeGH answers gh from a map of its first two words, and runs the real git.
+type fakeGH struct {
+	mu      sync.Mutex
+	answers map[string]string
+	calls   [][]string
+}
+
+func (f *fakeGH) run(ctx context.Context, dir, name string, args ...string) (string, error) {
+	if name != "gh" {
+		return runProgram(ctx, dir, name, args...)
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.calls = append(f.calls, args)
+	if out, ok := f.answers[args[0]+" "+args[1]]; ok {
+		return out, nil
+	}
+	return "", errors.New("gh: no answer for " + strings.Join(args, " "))
+}
+
+func newGitServer(t *testing.T, folders ...string) (*server, *fakeGH) {
+	t.Helper()
+	f := &fakeGH{answers: map[string]string{
+		"auth status": "",
+		"repo view":   `{"nameWithOwner":"acme/shop","defaultBranchRef":{"name":"main"},"viewerDefaultMergeMethod":"SQUASH"}`,
+		"pr list": `[{"number":58,"title":"Retry","state":"OPEN","headRefName":"task/retry","baseRefName":"main","additions":3,"deletions":1,"reviewDecision":"REVIEW_REQUIRED","mergeStateStatus":"BLOCKED","updatedAt":"2026-12-28T10:00:00Z",
+			"statusCheckRollup":[{"name":"Tests","status":"COMPLETED","conclusion":"SUCCESS"},{"context":"lint","state":"FAILURE"},{"name":"Build","status":"IN_PROGRESS","conclusion":""}]},
+			{"number":31,"title":"Cache","state":"MERGED","headRefName":"task/cache","updatedAt":"2026-12-29T10:00:00Z"}]`,
+		"issue list": `[{"number":42,"title":"Wrong total","body":"It is wrong.","labels":[{"name":"bug"}],"updatedAt":"2026-12-28T10:00:00Z"}]`,
+		"pr create":  "https://github.com/acme/shop/pull/59\n",
+		"pr merge":   "",
+	}}
+	s := newServer(serverConfig{HostPort: testHostPort, Key: "k", Session: "s", OcURL: "http://127.0.0.1:1", PrefsDir: t.TempDir(), GPU: noopGPU{}, UI: fstest.MapFS{}, Run: f.run})
+	if err := s.prefs.set(Prefs{Projects: folders, Access: accessCommands}); err != nil {
+		t.Fatal(err)
+	}
+	return s, f
+}
+
+func ask(t *testing.T, s *server, method, path, body string) *httptest.ResponseRecorder {
+	t.Helper()
+	r := httptest.NewRequestWithContext(t.Context(), method, "http://"+testHostPort+path, strings.NewReader(body))
+	r.AddCookie(&http.Cookie{Name: s.cookieName, Value: "s"}) //nolint:gosec // G124: a cookie of a request
+	w := httptest.NewRecorder()
+	s.ServeHTTP(w, r)
+	return w
+}
+
+func body(t *testing.T, v any) string {
+	t.Helper()
+	b, err := json.Marshal(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+func TestACopyHasItsOwnBranchAndCount(t *testing.T) {
+	t.Parallel()
+	dir := project(t)
+	s, _ := newGitServer(t, dir)
+	var made [2]struct{ Directory, Branch string }
+	for i := range made {
+		w := ask(t, s, http.MethodPost, "/api/app/copy", body(t, map[string]string{"folder": dir, "name": "Fix the cart total, please: it's wrong"}))
+		if w.Code != http.StatusOK {
+			t.Fatalf("%d %s", w.Code, w.Body)
+		}
+		decodeJSON(t, w.Body.String(), &made[i])
+	}
+	if made[0].Branch != "task/fix-the-cart-total-please" || made[1].Branch != made[0].Branch+"-2" {
+		t.Errorf("branches %q and %q", made[0].Branch, made[1].Branch)
+	}
+	write(t, made[0].Directory, "a.txt", "one\ntwo\n")
+	write(t, made[0].Directory, "b.txt", "new\nfile")
+	gitIn(t, made[0].Directory, "add", "a.txt")
+	gitIn(t, made[0].Directory, "commit", "-q", "-m", "two")
+	w := ask(t, s, http.MethodGet, "/api/app/git?dir="+url.QueryEscape(dir)+"&dir="+url.QueryEscape(made[0].Directory)+"&dir="+url.QueryEscape(t.TempDir()), "")
+	var got map[string]folderGit
+	decodeJSON(t, w.Body.String(), &got)
+	if want := (folderGit{Branch: made[0].Branch, Default: "main", Copy: true, Add: 3}); got[made[0].Directory] != want {
+		t.Errorf("the copy: %+v, want %+v", got[made[0].Directory], want)
+	}
+	if want := (folderGit{Branch: "main", Default: "main", Copies: filepath.Dir(made[0].Directory)}); got[dir] != want {
+		t.Errorf("the project was changed: %+v", got[dir])
+	}
+	if len(got) != 2 {
+		t.Errorf("a folder that isn't a project was read: %v", got)
+	}
+}
+
+func TestGitHubView(t *testing.T) {
+	t.Parallel()
+	dir := project(t)
+	s, f := newGitServer(t, dir, t.TempDir())
+	var v ghView
+	decodeJSON(t, ask(t, s, http.MethodGet, "/api/app/github", "").Body.String(), &v)
+	if v.Problem != "" || len(v.Repos) != 1 || len(v.Pulls) != 2 || len(v.Issues) != 1 {
+		t.Fatalf("view = %+v", v)
+	}
+	p := v.Pulls[1] // the merged one is newer
+	if p.Number != 58 || p.State != "open" || p.Review != "Waiting for review" || p.Mergeable || !slices.Equal(p.Checks, []ghCheck{{"Tests", "pass"}, {"lint", "fail"}, {"Build", "pending"}}) {
+		t.Errorf("pull request = %+v", p)
+	}
+	calls := len(f.calls)
+	ask(t, s, http.MethodGet, "/api/app/github", "")
+	if len(f.calls) != calls {
+		t.Error("GitHub was asked again within a minute")
+	}
+	delete(f.answers, "auth status")
+	decodeJSON(t, ask(t, s, http.MethodGet, "/api/app/github?fresh=1", "").Body.String(), &v)
+	if !strings.Contains(v.Problem, "gh auth login") {
+		t.Errorf("signed out: %q", v.Problem)
+	}
+}
+
+func TestCreatePullCommitsPushesAndOpens(t *testing.T) {
+	t.Parallel()
+	dir := project(t)
+	s, f := newGitServer(t, dir)
+	write(t, dir, "a.txt", "one\ntwo\n")
+	write(t, dir, ".env", "TOKEN=x\n")
+	create := func() *httptest.ResponseRecorder {
+		return ask(t, s, http.MethodPost, "/api/app/github/pr", body(t, map[string]string{"folder": dir, "title": "Add two; rm -rf /", "body": "Closes #42."}))
+	}
+	if w := create(); w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), ".env") {
+		t.Fatalf("a secret would have been sent: %d %s", w.Code, w.Body)
+	}
+	if n := gitIn(t, dir, "rev-list", "--count", "HEAD"); n != "1" {
+		t.Errorf("it was committed: %s commits", n)
+	}
+	write(t, dir, ".gitignore", ".env\n")
+	w := create()
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"n":59`) {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+	branch := gitIn(t, dir, "symbolic-ref", "--short", "HEAD")
+	if branch != "task/add-two-rm-rf" {
+		t.Errorf("branch = %s", branch)
+	}
+	if files := gitIn(t, dir, "ls-tree", "--name-only", "-r", "origin/"+branch); files != ".gitignore\na.txt" {
+		t.Errorf("pushed %q", files)
+	}
+	last := f.calls[len(f.calls)-1]
+	if !slices.Contains(last, "Add two; rm -rf /") || !slices.Contains(last, branch) {
+		t.Errorf("gh got %q", last)
+	}
+	if w := ask(t, s, http.MethodPost, "/api/app/github/merge", body(t, map[string]any{"folder": dir, "n": 59})); w.Code != http.StatusNoContent {
+		t.Errorf("merge: %d %s", w.Code, w.Body)
+	}
+	if last := f.calls[len(f.calls)-1]; !slices.Contains(last, "--squash") {
+		t.Errorf("merged with %q, want the repository's own way", last)
+	}
+}
+
+func TestOnlyKnownFoldersAndPages(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	s, f := newGitServer(t, dir)
+	other := t.TempDir()
+	for _, folder := range []string{other, "", "shop", filepath.Join(s.copiesDir(), "..", "..", "x"), s.copiesDir(), dir + string(filepath.Separator) + ".."} {
+		for _, path := range []string{"/api/app/copy", "/api/app/github/pr", "/api/app/github/merge"} {
+			if w := ask(t, s, http.MethodPost, path, body(t, map[string]string{"folder": folder})); w.Code != http.StatusBadRequest {
+				t.Errorf("%s in %q: %d", path, folder, w.Code)
+			}
+		}
+	}
+	if len(f.calls) != 0 {
+		t.Errorf("gh ran: %q", f.calls)
+	}
+	var opened []string
+	s.openURL = func(u string) error { opened = append(opened, u); return nil }
+	for u, want := range map[string]int{
+		"https://github.com/acme/shop/pull/1": 204, "https://us-east-1.console.aws.amazon.com/servicequotas/home": 204,
+		"http://github.com/x": 400, "https://github.com.evil.example/x": 400, "file:///C:/Windows/System32/calc.exe": 400, "https://x@github.com/": 400, "calc.exe": 400,
+	} {
+		if w := ask(t, s, http.MethodPost, "/api/app/open", body(t, map[string]string{"url": u})); w.Code != want {
+			t.Errorf("open %s: %d, want %d", u, w.Code, want)
+		}
+	}
+	if len(opened) != 2 {
+		t.Errorf("opened %q", opened)
+	}
+	if w := ask(t, s, http.MethodGet, "/api/app/copy", ""); w.Code != http.StatusMethodNotAllowed {
+		t.Errorf("GET copy: %d", w.Code)
+	}
+}
+
+func TestSlug(t *testing.T) {
+	t.Parallel()
+	for in, want := range map[string]string{"Fix: the  Cart!": "fix-the-cart", "../../etc": "etc", "日本": "work", "": "work", "one two three four five six": "one-two-three-four-five", "--force": "force"} {
+		if got := slug(in); got != want {
+			t.Errorf("slug(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

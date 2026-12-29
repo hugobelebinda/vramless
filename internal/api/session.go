@@ -14,9 +14,13 @@ const DefaultSessionGap = 30 * time.Minute
 // maxSessionLen bounds a session ID sent by the client.
 const maxSessionLen = 64
 
+// headerOpencodeSession is the session opencode sends with every request: the
+// cost of a session is then the cost of an opencode task.
+const headerOpencodeSession = "X-Opencode-Session"
+
 // sessions names the coding session a request belongs to, for the
 // X-Vramless-Session header: the client's own X-Vramless-Session when it
-// sends a valid one, and otherwise the gateway's current session, which
+// sends a valid one, then opencode's, and otherwise the gateway's current session, which
 // starts anew after SessionGap without requests. The usage row of
 // each request keeps it.
 type sessions struct {
@@ -36,8 +40,10 @@ func newSessions(gap time.Duration) *sessions {
 }
 
 func (s *sessions) id(r *http.Request) string {
-	if h := r.Header.Get(HeaderSession); validSessionID(h) {
-		return h
+	for _, name := range []string{HeaderSession, headerOpencodeSession} {
+		if h := r.Header.Get(name); validSessionID(h) {
+			return h
+		}
 	}
 	now := s.now()
 	s.mu.Lock()

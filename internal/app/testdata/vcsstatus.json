@@ -1,0 +1,13 @@
+{
+ "location": {
+  "directory": "C:\\code\\shop"
+ },
+ "data": [
+  {
+   "file": "sum.js",
+   "additions": 1,
+   "deletions": 1,
+   "status": "modified"
+  }
+ ]
+}

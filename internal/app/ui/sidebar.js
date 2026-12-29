@@ -1,0 +1,52 @@
+// The sidebar: pull requests and issues, projects with their tasks under them, and the GPU.
+(() => {
+  const S = VR.state, h = VR.h, I = VR.icon;
+  const SHOW = [{ id: "all", name: "All tasks" }, { id: "needs-you", name: "Needs you" }, { id: "running", name: "Working" }];
+
+  VR.titleOf = t => t.title || "New task";
+  VR.prMark = p => p && h("span", { class: "pr " + p.state, title: `Pull request #${p.n}, ${p.state}` }, I("git-pull", 12), "#" + p.n);
+
+  function row(t) {
+    const on = S.view === "task" && S.open === t.id, status = VR.statusOf(t), branch = VR.branchOf(S, t), pr = VR.pullOf(S, t), live = VR.liveCommand(t), d = VR.deltaOf(S, t);
+    return h("button", { class: "task" + (on ? " on" : "") + (status === "needs-you" ? " unread" : ""), title: VR.titleOf(t), onclick: () => VR.openTask(t.id) },
+      h("span", { class: "l1" }, h("span", { class: "t cut" }, VR.titleOf(t)),
+        status === "needs-you" ? h("span", { class: "ask-tag" }, "Approve") : status === "running" ? h("span", { class: "spin", title: "Working" }) : h("span", { class: "when" }, VR.ago(t.updated))),
+      h("span", { class: "l2" }, I(branch ? "git-branch" : "folder", 12), h("span", { class: "grow cut" }, branch || VR.shortPath(VR.dirOf(t), S.info && S.info.home)),
+        live && h("span", { class: "live", title: "Running " + live }, I("terminal", 13)),
+        pr ? VR.prMark(pr) : d.a + d.d > 0 && VR.delta(d.a, d.d), VR.modelLogo(t.model, 14)));
+  }
+
+  // The folder's path by hand, where the system has no folder dialog.
+  VR.projectForm = () => h("div", { class: "add-form" },
+    h("input", { class: "field", "data-key": "addpath", placeholder: "Folder path", "aria-label": "Folder path",
+      value: S.addProject.path, oninput: e => { S.addProject.path = e.target.value; },
+      onkeydown: e => { if (e.key === "Enter") VR.addProject(e.target.value); } }),
+    h("button", { class: "btn", onclick: () => VR.addProject(S.addProject.path) }, "Add"),
+    S.addProject.error && h("p", { class: "err" }, S.addProject.error));
+
+  VR.sidebar = () => {
+    const q = S.query.trim().toLowerCase(), narrowed = q || S.show !== "all", gh = S.github;
+    const all = Object.values(S.tasks).map(t => [VR.projectOf(S, t), t]).filter(x => x[0]).sort((a, b) => (b[1].updated || 0) - (a[1].updated || 0));
+    const found = all.filter(([f, t]) => (S.show === "all" || VR.statusOf(t) === S.show) && (!q || VR.titleOf(t).toLowerCase().includes(q) || VR.base(f).toLowerCase().includes(q)));
+    const merged = t => (VR.pullOf(S, t) || {}).state === "merged";
+    const page = (icon, name, tab, n) => h("button", { class: "page-row" + (S.view === "github" && S.tab === tab ? " on" : ""), onclick: () => VR.openGitHub(tab) }, I(icon, 15), h("span", { class: "grow" }, name), n != null && h("span", { class: "when" }, n));
+    return h("aside", { class: "side" },
+      h("div", { class: "top" },
+        h("label", { class: "find", title: VR.keyName("K") }, I("search", 15), h("input", { "data-key": "search", placeholder: "Search", "aria-label": "Search tasks and projects", value: S.query, oninput: e => VR.set({ query: e.target.value }) })),
+        VR.menu({ key: "show", label: "Filter tasks", icon: "filter", iconOnly: true, value: S.show, options: SHOW, pick: v => VR.set({ show: v }) }),
+        VR.iconBtn("compose", "New task", () => VR.openNew(), S.view === "new")),
+      h("nav", { class: "pages", "aria-label": "GitHub" },
+        page("git-pull", "Pull requests", "prs", gh && !gh.problem ? gh.prs.filter(p => p.state === "open").length : null), page("issue", "Issues", "issues", gh && !gh.problem ? gh.issues.length : null)),
+      h("div", { class: "tasks", "data-scroll": "side" },
+        S.projects.map(p => {
+          const mine = found.filter(x => x[0] === p).map(x => x[1]), tasks = mine.filter(t => !merged(t)), done = mine.filter(merged), showDone = S.merged[p] || narrowed, folded = S.folded[p] && !narrowed;
+          return (mine.length > 0 || !narrowed) && [h("div", { class: "proj" },
+            h("button", { "aria-expanded": String(!folded), title: p, onclick: () => VR.set({ folded: { ...S.folded, [p]: !folded } }) }, h("span", { class: "turn" }, I("chevron-right", 15)), h("span", { class: "cut" }, VR.base(p)), folded && h("span", { class: "when num" }, tasks.length)),
+            VR.iconBtn("plus", "New task in " + VR.base(p), () => VR.openNew(p))),
+            !folded && mine.length > 0 && h("div", { class: "branch" }, tasks.map(row), done.length > 0 && !narrowed && h("button", { class: "merged-row", "aria-expanded": String(!!showDone), onclick: () => VR.set({ merged: { ...S.merged, [p]: !showDone } }) }, done.length + " merged", I("chevron-down", 12)), showDone && done.map(row))];
+        }),
+        !narrowed && (S.addProject.show ? VR.projectForm() : h("button", { class: "add-row", onclick: () => VR.pickProject() }, I("plus", 14), "Add a project")),
+        narrowed && !found.length && h("p", { class: "none-found" }, "Nothing found.")),
+      VR.gpuBox());
+  };
+})();

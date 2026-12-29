@@ -1,0 +1,420 @@
+// The one state object and the pure functions that turn opencode events into it.
+// No DOM and no timers here, so the test can replay events into it (state.test.mjs).
+globalThis.VR = globalThis.VR || {};
+
+VR.newState = () => ({
+  view: "new",            // "new" | "task" | "github" | "usage" | "settings" | "setup"
+  side: true,             // the sidebar is shown
+  panel: null,            // "changes" | "pr" | null
+  term: false,            // the terminal is shown
+  menu: null,             // the key of the open menu, if any
+  query: "",              // the sidebar search
+  show: "all",            // the sidebar filter: "all" | "needs-you" | "running"
+  folded: {},             // folder -> folded away
+  merged: {},             // folder -> its merged tasks are shown
+  projects: [],           // absolute folder paths, from the preferences
+  prefs: { projects: [], model: null, access: "commands", effort: "medium", inplace: false, profile: "" },
+  info: null,             // {version, opencode, home, copies}
+  gpu: null,              // the GPU status, plus left, full and at for the meter
+  setup: null,            // the stack's settings and the choices there are (app.Setup)
+  choice: null,           // the setup screen: what is chosen and not saved yet
+  saving: false,          // the setup is being saved
+  setupError: null,
+  scores: null,           // AWS's Spot scores and prices (app.Scores)
+  scoresError: null,
+  usage: null,            // {days, tasks, no_gpu} (app.Usage)
+  usageError: null,
+  account: null,          // {account, profile, profiles, problem}
+  github: null,           // {repos, prs, issues, problem}
+  gits: {},               // folder -> {branch, default, copy, add, del, copies}
+  tasks: {},              // sessionID -> the task
+  children: {},           // a subagent's sessionID -> the task it works for
+  open: null,             // the sessionID on screen
+  project: null,          // the folder a new task goes to
+  newAgent: "build",      // the agent a new task starts with
+  newError: null,         // the error of the last new-task send, shown under the box
+  drafts: {},             // box text, by key
+  models: [],             // the enabled models of the open folder
+  defaultModel: null,     // {providerID, id}
+  changes: [],            // the changes of the open folder
+  closed: {},             // file -> folded away in the changes panel
+  toolOpen: {},           // tool id -> opened
+  confirm: null,          // the button that asks once more
+  busy: null,             // the button whose work is under way
+  tab: "issues",          // the GitHub screen: "issues" | "prs"
+  repo: "",               // the repository it is narrowed to
+  pick: {},               // tab -> the one that is open
+  range: 14,              // the days of the usage screen
+  table: false,           // its table instead of its chart
+  ocDown: false,          // opencode doesn't answer
+  addProject: { show: false, path: "", error: null } // the inline form, where there is no folder dialog
+});
+
+// opencode's permissions, as three choices (mockup/data.js); the rules go to the session.
+VR.ACCESS = [
+  { id: "ask", name: "Ask for everything", sub: "Before each edit and command",
+    rules: [{ action: "shell", resource: "*", effect: "ask" }, { action: "edit", resource: "*", effect: "ask" }] },
+  { id: "commands", name: "Ask before commands", sub: "Edits files on its own",
+    rules: [{ action: "shell", resource: "*", effect: "ask" }, { action: "edit", resource: "*", effect: "allow" }] },
+  { id: "full", name: "Full access", sub: "Never asks",
+    rules: [{ action: "shell", resource: "*", effect: "allow" }, { action: "edit", resource: "*", effect: "allow" }] }
+];
+
+// The agent asks in its answer, not with opencode's question form, which this app doesn't show.
+VR.rulesOf = id => [...VR.accessById(id).rules, { action: "question", resource: "*", effect: "deny" }];
+VR.accessById = id => VR.ACCESS.find(a => a.id === id) || VR.ACCESS[1];
+// The choice a session's rules amount to, or null when they are none of the three.
+VR.accessOf = permissions => {
+  const effect = action => (permissions || []).filter(r => r.action === action && r.resource === "*").map(r => r.effect).pop();
+  const a = VR.ACCESS.find(x => x.rules.every(r => effect(r.action) === r.effect));
+  return a ? a.id : null;
+};
+
+// ---- the conversation, as events build it
+// A task's msgs are user messages and assistant messages; an assistant message holds
+// content parts: reasoning and text (by ordinal) and tools (by id), in the order they arrived.
+const findTask = (state, id) => state.tasks[id];
+// An event older than the last fetch of this task is already in the fetched messages: skip it.
+const stale = (task, e) => task.syncedAt && e.created && e.created <= task.syncedAt;
+
+function assistant(id, msgID) {
+  let m = id.msgs.find(x => x.id === msgID);
+  if (!m) id.msgs.push(m = { kind: "assistant", id: msgID, content: [] });
+  return m;
+}
+// The part of a message a reasoning or text event belongs to; made if the started event was missed.
+function part(m, type, ord) {
+  let p = m.content.find(x => x.type === type && x.ord === ord);
+  if (!p) m.content.push(p = { type, ord, text: "", open: true });
+  return p;
+}
+function tool(m, callID, name) {
+  let t = m.content.find(x => x.type === "tool" && x.id === callID);
+  if (!t) m.content.push(t = { type: "tool", id: callID, name: name || "?", state: { status: "streaming", input: null, content: [], metadata: null } });
+  return t;
+}
+const close = m => m.content.forEach(p => { p.open = false; });
+
+// The questions that wait for an answer, oldest first: tools and subagents can ask at the same time.
+function applyPermission(state, type, d) {
+  const t = findTask(state, d.sessionID) || findTask(state, state.children[d.sessionID]);
+  if (!t) return state;
+  if (type === "permission.asked" && !t.asks.some(r => r.id === d.id)) t.asks = [...t.asks, d];
+  if (type === "permission.replied") t.asks = t.asks.filter(r => r.id !== d.requestID);
+  return state;
+}
+
+VR.applyEvent = (state, e) => {
+  const d = e.data || {}, id = findTask(state, d.sessionID);
+  if (e.type.startsWith("permission.")) return applyPermission(state, e.type, d);
+  if (!id && e.type === "session.created" && d.parentID) { // a subagent: its questions go to the task on top
+    state.children[d.sessionID] = state.children[d.parentID] || d.parentID;
+    return state;
+  }
+  if (!id) return state; // a session we don't know: the session list will bring it
+  switch (e.type) {
+    case "session.created":
+      id.title = null; id.agent = d.agent || id.agent; id.model = d.model || id.model;
+      id.location = d.location || e.location || id.location;
+      break;
+    case "session.renamed":
+      id.title = d.title || null;
+      break;
+    case "session.execution.started":
+      id.running = true;
+      id.error = id.retry = null;
+      id.updated = e.created || id.updated;
+      break;
+    case "session.retry.scheduled": // the model didn't answer; opencode tries again
+      id.retry = (d.error && d.error.message) || null;
+      break;
+    case "session.step.failed":
+      if (!stale(id, e)) assistant(id, d.assistantMessageID).error = d.error || null;
+      break;
+    case "session.usage.updated":
+      if (d.cost != null) id.cost = d.cost;
+      break;
+    case "session.execution.succeeded":
+    case "session.execution.failed":
+    case "session.execution.interrupted":
+      id.running = false;
+      id.retry = null;
+      id.error = d.error || null;
+      break;
+    case "session.inbox.enqueued":
+      if (!stale(id, e) && d.item && d.item.type === "user" && !id.msgs.some(x => x.id === d.inboxID))
+        id.msgs.push({ kind: "user", id: d.inboxID, text: (d.item.payload && d.item.payload.text) || "" });
+      break;
+    case "session.step.started":
+      id.retry = null;
+      if (!stale(id, e)) assistant(id, d.assistantMessageID);
+      break;
+    case "session.step.ended":
+      if (!stale(id, e)) { const m = id.msgs.find(x => x.id === d.assistantMessageID); if (m) close(m); }
+      break;
+    case "session.reasoning.started":
+      if (!stale(id, e)) part(assistant(id, d.assistantMessageID), "reasoning", d.ordinal);
+      break;
+    case "session.reasoning.delta":
+      if (!stale(id, e)) part(assistant(id, d.assistantMessageID), "reasoning", d.ordinal).text += d.delta || "";
+      break;
+    case "session.reasoning.ended": {
+      if (stale(id, e)) break;
+      const p = part(assistant(id, d.assistantMessageID), "reasoning", d.ordinal);
+      if (d.text != null) p.text = d.text;
+      p.open = false;
+      break;
+    }
+    case "session.text.started":
+      if (!stale(id, e)) part(assistant(id, d.assistantMessageID), "text", d.ordinal);
+      break;
+    case "session.text.delta":
+      if (!stale(id, e)) part(assistant(id, d.assistantMessageID), "text", d.ordinal).text += d.delta || "";
+      break;
+    case "session.text.ended": {
+      if (stale(id, e)) break;
+      const p = part(assistant(id, d.assistantMessageID), "text", d.ordinal);
+      if (d.text != null) p.text = d.text;
+      p.open = false;
+      break;
+    }
+    case "session.tool.input.started":
+      if (!stale(id, e)) tool(assistant(id, d.assistantMessageID), d.id, d.name);
+      break;
+    case "session.tool.input.ended": {
+      // The input text is JSON; the called event carries it parsed, but this fills it in
+      // when that event was missed.
+      if (stale(id, e)) break;
+      const t = tool(assistant(id, d.assistantMessageID), d.id);
+      if (!t.state.input && d.text) try { t.state.input = JSON.parse(d.text); } catch { /* not JSON yet */ }
+      break;
+    }
+    case "session.tool.called": {
+      if (stale(id, e)) break;
+      const t = tool(assistant(id, d.assistantMessageID), d.id);
+      t.state.status = "running";
+      if (d.input) t.state.input = d.input;
+      break;
+    }
+    case "session.tool.progress": {
+      if (stale(id, e)) break;
+      const t = tool(assistant(id, d.assistantMessageID), d.id);
+      t.state.status = "running";
+      if (d.metadata) t.state.metadata = Object.assign({}, t.state.metadata, d.metadata);
+      break;
+    }
+    case "session.tool.success": {
+      if (stale(id, e)) break;
+      const t = tool(assistant(id, d.assistantMessageID), d.id);
+      t.state.status = "completed";
+      if (d.content) t.state.content = d.content;
+      if (d.metadata) t.state.metadata = d.metadata;
+      break;
+    }
+    case "session.tool.failed": {
+      if (stale(id, e)) break;
+      const t = tool(assistant(id, d.assistantMessageID), d.id);
+      t.state.status = "error";
+      if (d.content) t.state.content = d.content;
+      if (d.metadata) t.state.metadata = d.metadata;
+      if (d.error) t.state.error = d.error;
+      break;
+    }
+    default:
+      break; // every event we don't know changes nothing
+  }
+  return state;
+};
+
+// ---- small pure helpers the views use
+
+// A path shown relative to the project folder, with "/".
+VR.relPath = (p, dir) => {
+  if (!p) return "";
+  const full = String(p).replace(/\\/g, "/");
+  const base = String(dir || "").replace(/\\/g, "/").replace(/\/+$/, "");
+  if (base && full.toLowerCase().startsWith(base.toLowerCase() + "/")) return full.slice(base.length + 1);
+  return full;
+};
+
+// Two folders are the same one, whatever their slashes and, on Windows, their case.
+const plain = p => { const s = String(p || "").replace(/\\/g, "/").replace(/\/+$/, ""); return /^[a-z]:/i.test(s) ? s.toLowerCase() : s; };
+VR.sameFolder = (a, b) => plain(a) === plain(b);
+VR.within = (p, dir) => !!dir && plain(p).startsWith(plain(dir) + "/");
+// A folder as a person writes it: ~ for the home folder.
+VR.shortPath = (p, home) => { const s = String(p || "").replace(/\\/g, "/"); return VR.within(s, home) ? "~/" + s.slice(plain(home).length + 1) : s; };
+VR.dirOf = t => (t && t.location && t.location.directory) || "";
+// The project a task belongs to: it works in its folder, or in a copy the app made of it.
+VR.projectOf = (state, t) => state.projects.find(f => VR.sameFolder(VR.dirOf(t), f))
+  || state.projects.find(f => VR.within(VR.dirOf(t), (state.gits[f] || {}).copies)) || null;
+const ours = t => (t.metadata && t.metadata.vramless) || {};
+VR.branchOf = (state, t) => (state.gits[VR.dirOf(t)] || {}).branch || ours(t).branch || "";
+// Its pull request: the one of its own branch, or the one made from it.
+VR.pullOf = (state, t) => {
+  const all = (state.github && state.github.prs) || [], folder = VR.projectOf(state, t), copy = !VR.sameFolder(folder, VR.dirOf(t)), branch = VR.branchOf(state, t);
+  return all.find(p => VR.sameFolder(p.folder, folder) && (p.n === ours(t).pr || (copy && branch && p.branch === branch))) || null;
+};
+VR.taskOfIssue = (state, i) => Object.values(state.tasks).find(t => ours(t).issue === i.url) || null;
+VR.statusOf = t => t.asks.length ? "needs-you" : t.running ? "running" : "idle";
+// The command that runs now, if any.
+VR.liveCommand = t => {
+  if (!t.running || t.asks.length) return "";
+  for (const m of t.msgs.slice(-2)) for (const p of m.content || [])
+    if (p.type === "tool" && SHELL.includes(p.name) && p.state.status === "running") return (p.state.input && p.state.input.command) || "";
+  return "";
+};
+// The lines a task's edits changed, when its folder isn't its own.
+VR.editsOf = t => {
+  let a = 0, d = 0;
+  for (const m of t.msgs) for (const p of m.content || []) {
+    const x = p.type === "tool" && p.state.status === "completed" && VR.toolDelta(p);
+    if (x) { a += x.a; d += x.d; }
+  }
+  return { a, d };
+};
+VR.deltaOf = (state, t) => {
+  const g = state.gits[VR.dirOf(t)];
+  return g && g.copy ? { a: g.add, d: g.del } : t.edits || VR.editsOf(t);
+};
+
+// ---- who answers. The model of a task is one of opencode's; Vramless's own are the GPU's and the frontier ones.
+VR.frontierOf = (setup, id) => setup && setup.frontier.find(f => f.id === id) || null;
+const served = (list, m) => m && m.providerID === "vramless" ? (list || []).find(x => x.served === m.id || x.id === m.id) || null : null;
+VR.ownModel = (setup, m) => setup && setup.gpu ? served(setup.models, m) : null;
+VR.brand = id => /qwen/i.test(id || "") ? "qwen" : /muse/i.test(id || "") ? "muse" : null;
+// {text, logo, why, own}: own says that the person's GPU has to answer.
+VR.answers = (state, m) => {
+  const s = state.setup, gpu = state.gpu || {}, own = VR.ownModel(s, m), known = m && state.models.find(x => x.providerID === m.providerID && x.id === m.id);
+  if (!m) return { text: state.models.length ? "Choose a model" : "…", logo: null, why: "Choose who answers" };
+  if (!own) {
+    const f = s && (served(s.frontier, m) || (m.providerID === "vramless" && VR.frontierOf(s, s.fallback)));
+    return { text: f ? f.name : (known && known.name) || m.id, logo: f ? null : VR.brand(m.id), why: "Answers now" };
+  }
+  const mine = { text: own.family, logo: own.brand, own: true }, f = VR.frontierOf(s, s.fallback);
+  if (gpu.state === "ready") return { ...mine, why: "Answers now" };
+  return f ? { text: f.name, logo: null, own: true, why: "Answers until your GPU is ready" } : { ...mine, why: "Waits for your GPU" };
+};
+// The model for an agent: with hybrid on, a frontier model plans and the GPU does the rest.
+VR.modelFor = (state, m, agent) => {
+  const s = state.setup;
+  if (!s || !s.gpu || !m || m.providerID !== "vramless") return m;
+  const f = VR.frontierOf(s, s.hybrid), gpu = s.models.find(x => x.id === s.model);
+  if (f && agent === "plan" && VR.ownModel(s, m)) return { ...m, id: f.served };
+  if (f && gpu && agent !== "plan" && m.id === f.served) return { ...m, id: gpu.served };
+  return m;
+};
+
+// ---- the setup screen
+// Where a model finds a GPU in a region: its best scored type, then the cheapest.
+const better = (a, b) => b.score - a.score || (a.price || 1e9) - (b.price || 1e9);
+VR.place = (scores, m, region) => {
+  if (!scores || !m) return null;
+  return m.types.filter(t => scores.types[t] && scores.types[t][region]).map(type => ({ type, ...scores.types[type][region] })).sort(better)[0] || null;
+};
+VR.bestPlace = list => list.filter(x => x && x.score).sort(better)[0] || null;
+// "Budget in Oregon", as the setup says it.
+VR.placeName = s => {
+  const m = s && s.gpu && s.models.find(x => x.id === s.model), t = m && s.tiers.find(x => x.id === m.tier), r = s && s.regions.find(x => x.id === s.region);
+  return t && r ? `${t.name} in ${r.city}` : "";
+};
+VR.helpOf = s => { const f = s.fallback !== "off", h = s.hybrid !== "off"; return f && h ? "both" : f ? "fallback" : h ? "hybrid" : "none"; };
+
+const EDIT = ["edit", "write", "patch", "multiedit"];
+const SEARCH = ["grep", "glob", "search", "code_search"];
+const SHELL = ["shell", "bash"];
+const textOf = t => ((t.state && t.state.content) || []).map(c => c.text || "").join("\n");
+const created = t => t.name === "write" && /^Created file/.test(textOf(t));
+const many = (n, one, more) => n + " " + (n === 1 ? one : more || one + "s");
+// One line for a tool: what was done, and the file, command or pattern in its own font.
+// While it runs, edit says "Editing" and shell "Running".
+VR.toolTitle = (dir, t) => {
+  const input = (t.state && t.state.input) || {}, status = t.state && t.state.status;
+  const running = status === "streaming" || status === "running";
+  const failed = status === "error"; // refused, stopped or impossible: it didn't happen
+  const path = VR.relPath(input.path || input.filePath, dir);
+  if (t.name === "read") return { verb: failed ? "Couldn't read" : "Read", what: path };
+  if (EDIT.includes(t.name)) {
+    const files = t.state && t.state.metadata && t.state.metadata.files;
+    return { verb: running ? "Editing" : failed ? "Didn't edit" : created(t) || (files && files.length && files.every(f => f.status === "added")) ? "Added" : "Edited", what: path };
+  }
+  if (SEARCH.includes(t.name)) return { verb: "Searched for", what: input.pattern || input.query || input.glob || "" };
+  if (SHELL.includes(t.name)) return { verb: running ? "Running" : failed ? "Didn't run" : "Ran", what: input.command || "" };
+  if (t.name === "webfetch") return { verb: failed ? "Couldn't open" : "Opened", what: input.url || "" };
+  if (t.name === "websearch") return { verb: "Searched the web for", what: input.query || "" };
+  if (t.name === "subagent") return { verb: running ? "A helper works on" : "A helper did", what: input.description || input.agent || "" };
+  return { verb: "Used", what: t.name };
+};
+// The +a −d of an edit, from the files its metadata lists, or a new file's own lines.
+VR.toolDelta = t => {
+  const files = t.state && t.state.metadata && t.state.metadata.files;
+  if (files && files.length) return { a: files.reduce((n, f) => n + (f.additions || 0), 0), d: files.reduce((n, f) => n + (f.deletions || 0), 0) };
+  if (created(t)) return { a: contentLines(t).length, d: 0 };
+  return null;
+};
+const contentLines = t => { const l = String((t.state.input && t.state.input.content) || "").split("\n"); if (l[l.length - 1] === "") l.pop(); return l; };
+// What a tool gave, for the view that opens: {detail, lines} numbered lines of a file or a
+// change, {detail, out} plain output, {files} one change for each file.
+VR.toolResult = (dir, t) => {
+  const st = t.state || {}, text = textOf(t).replace(/\r/g, "").replace(/\u001b\[[0-9;?]*[ -/]*[@-~]|\u001b\][^\u0007]*\u0007/g, "");
+  if (st.status === "error") return { error: (st.error && st.error.message) || text };
+  const files = st.metadata && st.metadata.files;
+  if (files && files.length) return { files };
+  if (EDIT.includes(t.name) && st.input && st.input.content != null) return { lines: contentLines(t).map((text, i) => ({ k: created(t) ? "+" : " ", text, old: null, now: i + 1 })) };
+  if (t.name === "read") {
+    const lines = text.split("\n").map(l => l.match(/^(\d+): ?(.*)$/)).filter(Boolean).map(m => ({ k: " ", text: m[2], old: +m[1], now: +m[1] }));
+    if (lines.length) return { lines, detail: many(lines.length, "line") };
+    return { out: text.split("\n").slice(1) };
+  }
+  if (t.name === "grep") {
+    const out = []; let file = "", n = 0; const seen = new Set();
+    for (const l of text.split("\n")) {
+      const hit = l.match(/^ {2}Line (\d+): (.*)$/);
+      if (hit) { out.push(`${file}:${hit[1]}  ${hit[2].trim()}`); seen.add(file); n++; }
+      else if (/:$/.test(l) && !/^ /.test(l)) file = VR.relPath(l.slice(0, -1), dir);
+    }
+    if (n) return { out, detail: `${many((st.metadata && st.metadata.matches) || n, "result")} in ${many(seen.size, "file")}` };
+    return { out: text ? text.split("\n") : [], detail: st.status === "completed" ? "no results" : "" };
+  }
+  if (t.name === "glob") {
+    const out = text.split("\n").filter(Boolean).map(p => VR.relPath(p, dir)), n = st.metadata && st.metadata.count;
+    return { out, detail: st.status !== "completed" ? "" : n === 0 ? "no files" : n > 0 ? many(n, "file") : "" };
+  }
+  if (SHELL.includes(t.name)) {
+    const exit = st.metadata && st.metadata.exit;
+    // What a test runner counted, when it says so ("14 passed", "2 failed").
+    const count = word => { const all = text.match(new RegExp(`\\b[1-9]\\d* ${word}\\b`, "g")); return all && all[all.length - 1]; };
+    return { out: ["$ " + ((st.input && st.input.command) || ""), ...text.replace(/\n+$/, "").split("\n")], detail: exit ? count("failed") || "exit code " + exit : st.status === "completed" ? count("passed") || "" : "" };
+  }
+  return { out: text ? text.split("\n") : [] };
+};
+
+// A unified diff into numbered lines. Both header styles exist: "diff --git" (git) and
+// "Index:" (the patch opencode puts in a tool's metadata).
+VR.parsePatch = patch => {
+  const out = [];
+  let oldNo = 0, newNo = 0, oldLeft = 0, newLeft = 0; // a hunk says how many lines it has: "--- x" inside it is a deleted line, not a header
+  for (const raw of String(patch || "").split("\n")) {
+    const hunk = raw.match(/^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/);
+    if (hunk) { oldNo = +hunk[1]; newNo = +hunk[3]; oldLeft = +(hunk[2] || 1); newLeft = +(hunk[4] || 1); continue; }
+    if ((oldLeft <= 0 && newLeft <= 0) || raw[0] === "\\") continue; // headers and markers
+    const k = raw[0], text = raw.slice(1).replace(/\r$/, "");
+    if (k === "+") { out.push({ k: "+", text, old: null, now: newNo++ }); newLeft--; }
+    else if (k === "-") { out.push({ k: "-", text, old: oldNo++, now: null }); oldLeft--; }
+    else { out.push({ k: " ", text, old: oldNo++, now: newNo++ }); oldLeft--; newLeft--; }
+  }
+  return out;
+};
+
+// How long ago, for the sidebar.
+VR.ago = ts => {
+  if (!ts) return "";
+  const s = Math.max(0, Math.round((Date.now() - ts) / 1000));
+  if (s < 60) return "now";
+  const m = Math.floor(s / 60);
+  if (m < 60) return m + "m";
+  const h = Math.floor(m / 60);
+  return h < 24 ? h + "h" : Math.floor(h / 24) + "d";
+};
+
+// The one state object the app draws from.
+VR.state = VR.newState();

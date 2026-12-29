@@ -46,6 +46,9 @@ Why Vramless is built the way it is: each decision, the reason, and what was tur
 - [D38: Muse Glimmer 1.5 on the Budget tier, on Strata](#d38-muse-glimmer-15-on-the-budget-tier-on-strata)
 - [D39: Muse Glimmer 1.5 guesses less when a team is busy](#d39-muse-glimmer-15-guesses-less-when-a-team-is-busy)
 - [D40: Windows notifications through PowerShell](#d40-windows-notifications-through-powershell)
+- [D41: The desktop app is a window on a local server](#d41-the-desktop-app-is-a-window-on-a-local-server)
+- [D42: A task works in its own copy, and the app uses the person's own tools](#d42-a-task-works-in-its-own-copy-and-the-app-uses-the-persons-own-tools)
+- [D43: The window on macOS and Linux is a program next to the CLI](#d43-the-window-on-macos-and-linux-is-a-program-next-to-the-cli)
 
 ---
 
@@ -478,6 +481,38 @@ Why Vramless is built the way it is: each decision, the reason, and what was tur
 **Known limits.** Security software can be wary of PowerShell started with an encoded script. If it blocks one, the gateway logs a warning and keeps answering. Uninstalling Vramless leaves the two registry values; docs/install.md says how to delete them.
 
 **Turned down.** A small helper program, as on macOS: one more binary to build and sign for two processors. Calling the notification API from Go: much more code for the same toast. Showing it under PowerShell's own identity, which needs no registration: it would say "Windows PowerShell".
+
+## D41: The desktop app is a window on a local server
+
+**Decision.** `vramless app` serves the interface from the CLI's own binary on 127.0.0.1, runs a private opencode next to it, and shows it in a native window of its own, drawn by the system's web engine. It is part of the CLI's download and never opens a browser.
+
+**Why.** The CLI stays one static Go binary with no CGO, on three systems. opencode already has the sessions, the tools, the permissions and the diffs behind an HTTP API, so the app only shows them; an agent of our own would be a second product to maintain. `opencode serve --stdio` ends when its standard input closes, so closing the window leaves nothing running. On Windows the engine is WebView2, which Windows 11 has, and a pure Go library reaches it.
+
+**Turned down.** Electron, which adds a second toolchain and a browser to every download; Wails, which needs CGO on macOS and Linux; Edge or Chrome in app mode, which is still a browser, with its own icon and its own rules; opencode's own web interface, which knows nothing about the GPU.
+
+**Known limits.** A server that runs commands, on a port every program and web page of the computer can reach. So it needs a random key, checks `Host` and `Origin`, and lets through only the opencode calls the interface makes. On macOS and Linux the window is a program of its own (D43).
+
+## D42: A task works in its own copy, and the app uses the person's own tools
+
+**Decision.** In the desktop app a new task gets a git worktree of its own, under `~/.vramless/worktrees`, on a branch `task/<name>` (2026-12-29). GitHub is read and changed through the person's own `gh`, and the setup goes through the CLI's own `init` and `up`.
+
+**Why.** Two agents in one folder overwrite each other's work, and one that fails leaves the person's folder half changed. With a worktree each task has its own files, its own diff and its own pull request, and the folder the person has open doesn't move. `gh` is already signed in as the person, so the app holds no GitHub token. And a second way to set up AWS would drift from the first: `init` keeps every check it has.
+
+**Limits on purpose.** An issue's text can be written by anyone, so a task started from one always asks before it runs a command. A pull request isn't made when a new file looks like a secret. Merging asks once more, and is offered only when GitHub allows it.
+
+**Turned down.** opencode's own worktrees: 2.3.2 needs the branch to exist already. A GitHub app or a token in the settings: one more secret to keep. Containers for each task: they need Docker, and the person's own tools aren't in them.
+
+**Known limits.** What git ignores, such as `node_modules` or `.env`, isn't in a copy, so an agent may have to install packages first. Copies stay on the disk until the person deletes them with `git worktree remove`.
+
+## D43: The window on macOS and Linux is a program next to the CLI
+
+**Decision.** On macOS and Linux the desktop app's window is `vramless-window`, a second Go program in the same archive (2026-12-29). It reaches the system's own web engine without CGO, through `github.com/ebitengine/purego`: WKWebView on macOS, WebKitGTK on Linux. The CLI starts it and tells it over a pipe what to show. On macOS the CLI wraps it as `~/Applications/Vramless.app`.
+
+**Why.** The library loads the system's C libraries while the program runs, and on Linux that makes a program depend on glibc. In a program of its own the CLI stays static, and runs on a server or in Alpine as before. macOS takes an app's name, icon and Dock entry from its bundle, so the window needs to be one, and a bundle made on the person's own Mac needs only the ad hoc signature that `codesign` gives there: no Apple certificate, and nothing built or signed on a Mac beforehand, unlike the notification helper.
+
+**Turned down.** The window inside the CLI, as on Windows: it would cost Linux the static binary, and the Dock would show a program without a name. A helper in Objective-C and C: it must be built on each system, and checked in as a binary. GTK 4 with WebKitGTK 6.0: Ubuntu 22.04 doesn't have it, while 4.1 is on every current distribution.
+
+**Known limits.** On Linux the person installs WebKitGTK when the desktop doesn't have it. The macOS window needs macOS 12. `Vramless.app` remembers where the CLI is, so after a move of the CLI `vramless app` has to run once in a terminal.
 
 ---
 

@@ -1,0 +1,33 @@
+{
+ "data": {
+  "id": "ses_d3f5eff44ffeabdcMjd0XBijvs",
+  "projectID": "10480fdf4473f8328263f7c642dfe0fafda09e9b",
+  "agent": "build",
+  "model": {
+   "id": "qwen4",
+   "providerID": "local",
+   "variant": "default"
+  },
+  "cost": 0,
+  "tokens": {
+   "input": 151,
+   "output": 333,
+   "reasoning": 162,
+   "cache": {
+    "read": 39052,
+    "write": 0
+   }
+  },
+  "outcome": "succeeded",
+  "time": {
+   "created": 1798528106730,
+   "updated": 1798528110375,
+   "busy": 1798528106963,
+   "idle": 1798528110378
+  },
+  "title": "sum.js subtraction bug",
+  "location": {
+   "directory": "C:\\code\\shop"
+  }
+ }
+}

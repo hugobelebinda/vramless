@@ -1,0 +1,44 @@
+/* What the mockup's sheets don't cover: the pieces that only the real app has. */
+
+/* the GPU card */
+.gpu .prob { margin-top: 6px; overflow-wrap: anywhere; } .gpu .prob code { font-size: var(--xs); }
+.gpu.none .word { color: var(--ink); }
+/* while the GPU starts: light moving through the cells, since AWS says no percentage */
+.gpu .cells.moving { overflow: hidden; }
+.gpu .cells.moving i { width: 25%; animation: gpu-slide 1.4s ease-in-out infinite alternate; }
+@keyframes gpu-slide { from { transform: translateX(-60%); } to { transform: translateX(360%); } }
+
+/* who answers opens the models; a repository's name opens GitHub */
+button.who { max-width: 260px; } button.who:hover, button.who[aria-expanded="true"] { color: var(--ink); background: var(--active); }
+.quiet:hover { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
+.layer .note { padding: 6px 10px 8px; margin: 4px 0 0; border-top: 1px solid var(--line); font-size: var(--xs); width: 0; min-width: 100%; }
+.score.none { color: var(--faint); font-weight: 400; }
+.setup .err { flex-basis: auto; max-width: 440px; }
+.bottom .spin { border-color: #9a9a9a; border-top-color: var(--on-primary); }
+
+/* tools and commands */
+.call { min-width: 0; }
+.ask code { overflow-wrap: anywhere; white-space: pre-wrap; } .ask > .row { margin-left: auto; }
+
+/* the agent's text */
+.msg { min-width: 0; }
+.msg p { margin: 0 0 10px; }
+.msg p:last-child, .msg ul:last-child, .msg ol:last-child, .msg pre:last-child { margin-bottom: 0; }
+.msg pre { margin: 0 0 10px; padding: 9px 13px; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--raise); font: 12px/20px var(--mono); color: #c4c4c4; white-space: pre-wrap; overflow-wrap: anywhere; }
+.msg code { font-family: var(--mono); font-size: .9em; }
+.msg ul, .msg ol { margin: 0 0 10px; padding-left: 20px; }
+.msg b { font-weight: 600; }
+.you, .msg p { white-space: pre-wrap; overflow-wrap: anywhere; }
+.gh-text { font-size: var(--text); line-height: 1.6; max-width: 100%; }
+.err { color: var(--bad); font-size: var(--sm); margin: 0; flex-basis: 100%; }
+
+/* the add-a-project form, where the system has no folder dialog */
+.add-form { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 8px 10px 2px; }
+.add-form .field { flex: 1; min-width: 150px; background: var(--raise); }
+.start .err { margin-top: 10px; text-align: center; }
+
+/* the terminal is xterm.js */
+.term .out { overflow: hidden; padding: 0 8px 10px 18px; }
+.term .shell, .term .xterm { height: 100%; }
+.term .xterm-viewport { background: none !important; }
+.term textarea { padding: 0; }

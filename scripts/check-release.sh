@@ -5,9 +5,11 @@
 #
 # Every platform has its archive (a tar.gz, and a zip for Windows), each carries
 # the CLI, the agent for the instance (linux-amd64/vramless-agent, a linux/amd64
-# ELF) and the license, checksums.txt lists them all and matches their content,
-# the Scoop and WinGet manifests name the zips with the zips' checksums, and the
-# CLI of this machine reports the version it was built with.
+# ELF) and the license; the macOS and Linux archives also carry vramless-window,
+# the window program next to the CLI, and the Windows zips don't (Windows has its
+# window in the CLI itself). checksums.txt lists them all and matches their
+# content, the Scoop and WinGet manifests name the zips with the zips' checksums,
+# and the CLI of this machine reports the version it was built with.
 set -euo pipefail
 
 dist="${1:-dist-release}"
@@ -30,13 +32,14 @@ for p in "${platforms[@]}"; do
   archive=$(first "vramless_*_$p.tar.gz")
   [[ -n $archive ]] || fail "no archive for $p"
   listing=$(tar tzf "$archive")
-  for want in vramless linux-amd64/vramless-agent LICENSE README.md; do
+  for want in vramless vramless-window linux-amd64/vramless-agent LICENSE README.md; do
     grep -qx "$want" <<<"$listing" || fail "$archive has no $want"
   done
   grep -q " $archive\$" checksums.txt || fail "checksums.txt doesn't list $archive"
 done
 
 # Windows: a zip each, with vramless.exe, and the manifests that point at it.
+# The window is the CLI's own there: the zip holds no vramless-window.
 windows_platforms=(windows_amd64 windows_arm64)
 for p in "${windows_platforms[@]}"; do
   archive=$(first "vramless_*_$p.zip")
@@ -45,6 +48,9 @@ for p in "${windows_platforms[@]}"; do
   for want in vramless.exe linux-amd64/vramless-agent LICENSE README.md; do
     grep -qx "$want" <<<"$listing" || fail "$archive has no $want"
   done
+  if grep -qx "vramless-window" <<<"$listing"; then
+    fail "$archive has vramless-window; Windows has its window in the CLI"
+  fi
   grep -q " $archive\$" checksums.txt || fail "checksums.txt doesn't list $archive"
   sum=$(awk -v f="$archive" '$2 == f { print $1 }' checksums.txt)
   [[ -f scoop/bucket/vramless.json ]] || fail "no Scoop manifest (scoop/bucket/vramless.json)"
@@ -92,4 +98,4 @@ if [[ -n $run ]]; then
   [[ $("$tmp/vramless" version) == *vramless* ]] || fail "vramless version printed nothing"
 fi
 
-echo "release OK: $((${#platforms[@]} + ${#windows_platforms[@]})) archives, checksums, manifests, agent in each"
+echo "release OK: $((${#platforms[@]} + ${#windows_platforms[@]})) archives, checksums, manifests, agent in each, window in the macOS and Linux ones"

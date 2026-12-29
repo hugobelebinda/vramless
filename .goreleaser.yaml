@@ -5,6 +5,10 @@
 #   vramless-agent    the program on the GPU instance: linux/amd64 only. The CLI
 #                     uploads it to the models bucket, so every archive carries
 #                     it next to the CLI as linux-amd64/vramless-agent.
+#   vramless-window   the window on macOS and Linux (arm64 and amd64): the macOS
+#                     and Linux archives carry it next to the CLI, and the CLI
+#                     finds it there. Windows has its window in the CLI itself,
+#                     so the Windows zips hold one program.
 #
 # Every archive is listed in checksums.txt, has an SBOM, and the Homebrew tap,
 # the Scoop bucket and a WinGet manifest are made from the same files. Nothing
@@ -32,6 +36,17 @@ builds:
       - -s -w -X github.com/momoElbn/vramless/internal/version.Version={{ .Tag }}
     mod_timestamp: "{{ .CommitTimestamp }}"
 
+  - id: window
+    main: ./cmd/vramless-window
+    binary: vramless-window
+    env: [CGO_ENABLED=0]
+    goos: [darwin, linux]
+    goarch: [amd64, arm64]
+    flags: [-trimpath]
+    ldflags:
+      - -s -w -X github.com/momoElbn/vramless/internal/version.Version={{ .Tag }}
+    mod_timestamp: "{{ .CommitTimestamp }}"
+
   - id: agent
     main: ./cmd/vramless-agent
     binary: vramless-agent
@@ -45,7 +60,8 @@ builds:
 
 archives:
   - id: vramless
-    ids: [vramless] # the agent goes in as a file below, for every platform
+    ids: [vramless, window] # the agent goes in as a file below, for every platform
+    allow_different_binary_count: true # Windows has one program, the others two
     formats: [tar.gz]
     format_overrides:
       - goos: windows
@@ -112,6 +128,7 @@ homebrew_casks:
       post:
         install_steps: |
           run "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "{{ .StagedPath }}/vramless"]
+          run "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "{{ .StagedPath }}/vramless-window"]
           run "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "{{ .StagedPath }}/linux-amd64"]
 
 # scoop bucket add vramless https://github.com/momoElbn/scoop-bucket
@@ -132,6 +149,9 @@ scoops:
     description: "Big models, your cloud, zero idle cost: a scale-to-zero GPU endpoint in your own AWS account for coding agents"
     license: Apache-2.0
     skip_upload: auto # a pre-release tag (v0.1.0-rc1) doesn't update the bucket
+    # "Vramless" in the Start menu: the desktop app, without a console window.
+    shortcuts:
+      - ["vramless.exe", "Vramless", "app --background"]
 
 # winget install momoelbn.vramless
 #

@@ -31,6 +31,12 @@ linters:
     presets:
       - common-false-positives
       - std-error-handling
+    rules:
+      # $XDG_DATA_HOME is the person's own. Only the Linux build reads it, so a
+      # nolint comment would count as unused on the other systems.
+      - path: internal[/\\]app[/\\]launcher\.go
+        linters: [gosec]
+        text: G703
 
 formatters:
   enable:

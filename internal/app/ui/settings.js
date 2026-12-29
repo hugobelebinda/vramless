@@ -1,0 +1,61 @@
+// Settings.
+(() => {
+  const S = VR.state, h = VR.h;
+  const line = (name, sub, control) => h("div", { class: "kv" }, h("div", { class: "grow" }, name, sub && h("div", { class: "sub" }, sub)), control);
+  const sect = (name, ...rows) => h("section", { class: "sect" }, h("div", { class: "row" }, h("h2", {}, name)), h("div", { class: "list" }, rows));
+  const HELP = [
+    { id: "fallback", name: "Fallback", sub: "Answers while your GPU starts or is busy" },
+    { id: "both", name: "Fallback and hybrid", sub: "Answers while your GPU starts, and plans" },
+    { id: "hybrid", name: "Hybrid only", sub: "Plans. Your GPU does everything else" },
+    { id: "none", name: "Neither", sub: "Every request waits for your GPU" }
+  ];
+
+  // The menus that are here and elsewhere: a task's own, or what new tasks start with.
+  const EFFORT = { low: "Fastest answers", medium: "For everyday work", high: "Thinks longer on hard tasks" };
+  const word = id => id[0].toUpperCase() + id.slice(1);
+  VR.effortMenu = (bare, model, value, pick) => {
+    const known = model && S.models.find(m => m.providerID === model.providerID && m.id === model.id);
+    const ids = ((known && known.variants) || []).map(v => v.id || v).filter(id => id !== "default");
+    if (bare && !ids.length) return null; // this model takes no effort
+    const options = (ids.length ? ids : Object.keys(EFFORT)).map(id => ({ id, name: word(id), sub: EFFORT[id] }));
+    return VR.menu({ key: bare ? "effort" : "effort-set", label: "Effort", icon: bare && "gauge", bare, value, options, pick,
+      text: bare && (options.some(o => o.id === value) ? word(value) : "Default") + " effort", note: bare && VR.ownModel(S.setup, model) && "Frontier models follow this. Your GPU's own model doesn't yet." });
+  };
+  VR.accessMenu = (bare, value, pick) => VR.menu({ key: bare ? "access" : "access-set", label: "Permissions", icon: bare && "shield", bare, value, text: value ? null : "opencode's own rules", options: VR.ACCESS, pick });
+
+  function gpuRows(s) {
+    if (!s) return [line(S.setupError || "Reading your setup…")];
+    const m = s.models.find(x => x.id === s.model), tier = m && s.tiers.find(t => t.id === m.tier), r = s.regions.find(x => x.id === s.region);
+    if (s.team) return [line(`Your team's ${tier ? tier.name : "GPU"} in ${r ? r.city : s.region}`, m && `${m.family}, ${m.context} context. Changed with vramless up --team-update in a terminal`)];
+    if (!s.gpu || !s.configured) return [line("No GPU", s.gpu ? "Choose one to start" : "A frontier model answers everything", h("button", { class: "btn", onclick: VR.openSetup }, "Add a GPU"))];
+    const times = [5, 15, 30, 60];
+    if (!times.includes(s.idle)) times.push(s.idle);
+    return [line(tier && r ? `${tier.name} in ${r.city}` : s.model, m && `${m.family}, ${m.context} context`, h("button", { class: "btn", onclick: VR.openSetup }, "Change")),
+      line("Turn off after", "Without a request", VR.menu({ key: "idle", label: "Turn off after", value: s.idle, options: times.sort((a, b) => a - b).map(n => ({ id: n, name: n + " minutes" })), pick: v => VR.saveSetup({ idle: v }) }))];
+  }
+  function frontierRows(s) {
+    if (!s || s.team || !s.configured) return null;
+    const help = VR.helpOf(s), provider = s.providers.find(p => p.id === s.provider);
+    const f = VR.frontierOf(s, s.fallback !== "off" ? s.fallback : s.hybrid), id = f ? f.id : s.default_frontier;
+    return sect("Frontier model",
+      line("Model", VR.frontierNote(s), VR.frontierMenu(s, VR.saveSetup)),
+      s.gpu && help !== "none" && line("What it does", HELP.find(x => x.id === help).sub, VR.menu({ key: "help", label: "What it does", value: help, options: HELP,
+        pick: v => VR.saveSetup({ fallback: ["both", "fallback"].includes(v) ? id : "off", hybrid: ["both", "hybrid"].includes(v) ? id : "off" }) })),
+      help !== "none" && !s.canada && line("Runs on", provider && provider.line, VR.menu({ key: "provider", label: "Runs on", value: s.provider, options: s.providers.map(p => ({ id: p.id, name: p.name, sub: p.line })), pick: v => VR.saveSetup({ provider: v }) })));
+  }
+
+  VR.views.settings = () => {
+    const s = S.setup, a = S.account, p = S.prefs;
+    return { title: "Settings", body: h("div", { class: "body", "data-scroll": "settings" }, h("div", { class: "page" },
+      sect("GPU", gpuRows(s)),
+      frontierRows(s),
+      sect("AWS", line(a && a.account ? "Account ········" + a.account : a ? "Not signed in" : "Account", a && a.problem ? a.problem : a ? "Checked in the background" : "Asking AWS…",
+        VR.menu({ key: "profile", label: "AWS profile", value: a ? a.profile : p.profile || "default", options: ((a && a.profiles) || [p.profile || "default"]).map(n => ({ id: n, name: n })), pick: VR.setProfile }))),
+      sect("Agents",
+        line("Permissions", VR.accessById(p.access).sub, VR.accessMenu(false, p.access || "commands", v => VR.setAccess(null, v))),
+        line("Effort", EFFORT[p.effort], VR.effortMenu(false, VR.newModel(), p.effort || "medium", v => VR.setEffort(null, v))),
+        line("Work in a separate copy", "Each new task gets its own git worktree", VR.switch("Work in a separate copy", !p.inplace, () => VR.setPref({ inplace: !p.inplace })))),
+      S.projects.length > 0 && sect("Projects", S.projects.map(f => line(VR.base(f), VR.shortPath(f, S.info && S.info.home), h("button", { class: "btn plain", title: "The folder stays on your computer", "aria-label": "Remove " + VR.base(f) + " from the list", onclick: () => VR.removeProject(f) }, "Remove")))),
+      h("p", { class: "note", style: "margin-top:32px" }, `Vramless ${(S.info && S.info.version) || ""} with opencode ${(S.info && S.info.opencode) || ""}`))) };
+  };
+})();

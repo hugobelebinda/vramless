@@ -89,6 +89,11 @@ func writeAtomic(target string, data []byte, mode fs.FileMode) error {
 	return os.Rename(tmp.Name(), target)
 }
 
+// MacIcon is the icon of Vramless.app; the desktop app's bundle has it too.
+func MacIcon() ([]byte, error) {
+	return macosApp.ReadFile("macos/" + helperName + "/Contents/Resources/Vramless.icns")
+}
+
 // HelperExecutable returns the Vramless notification helper's executable
 // on macOS, installing it first. ErrUnavailable means the helper could
 // not be installed; the caller falls back to osascript.

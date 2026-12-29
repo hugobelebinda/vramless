@@ -91,7 +91,7 @@ Reads ~/.vramless/usage.db, which "vramless serve" writes.`,
 
 			until := now()
 			filter := meter.Filter{Stack: stackName, Since: until.Add(-span), Until: until}
-			reqs, ups, err := readUsage(cmd, filter)
+			reqs, ups, err := usageRows(cmd.Context(), filter)
 			if err != nil {
 				return err
 			}
@@ -121,9 +121,9 @@ Reads ~/.vramless/usage.db, which "vramless serve" writes.`,
 	return cmd
 }
 
-// readUsage returns the usage rows that match f. A database that doesn't
+// usageRows returns the usage rows that match f. A database that doesn't
 // exist yet has none, and is not created by looking.
-func readUsage(cmd *cobra.Command, f meter.Filter) ([]meter.Request, []meter.Uptime, error) {
+func usageRows(ctx context.Context, f meter.Filter) ([]meter.Request, []meter.Uptime, error) {
 	path, err := meter.DefaultPath()
 	if err != nil {
 		return nil, nil, err
@@ -136,11 +136,11 @@ func readUsage(cmd *cobra.Command, f meter.Filter) ([]meter.Request, []meter.Upt
 		return nil, nil, err
 	}
 	defer store.Close()
-	reqs, err := store.Requests(cmd.Context(), f)
+	reqs, err := store.Requests(ctx, f)
 	if err != nil {
 		return nil, nil, err
 	}
-	ups, err := store.Uptimes(cmd.Context(), f)
+	ups, err := store.Uptimes(ctx, f)
 	if err != nil {
 		return nil, nil, err
 	}

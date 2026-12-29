@@ -1,0 +1,269 @@
+package app
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// Stack is the stack's settings and what it cost; it is implemented in
+// cmd/vramless.
+type Stack interface {
+	Setup(ctx context.Context) (Setup, error)               // reads files only
+	Scores(ctx context.Context, fresh bool) (Scores, error) // asks AWS, or a recent copy
+	Save(ctx context.Context, c SetupChange) error          // returns once saved; a start goes on by itself
+	Usage(ctx context.Context, days int) (Usage, error)
+	Account(ctx context.Context) (Account, error)
+}
+
+// Setup is the stack as it is, and what it can be changed to.
+type Setup struct {
+	Stack      string          `json:"stack"`
+	Configured bool            `json:"configured"` // the person has set it up
+	Deployed   bool            `json:"deployed"`   // it is in AWS, so its region can't change
+	Team       bool            `json:"team"`       // a team's: changed in a terminal
+	GPU        bool            `json:"gpu"`        // false: a frontier model answers everything
+	Region     string          `json:"region"`
+	Model      string          `json:"model"`
+	Fallback   string          `json:"fallback"` // a name of Frontier, or off
+	Hybrid     string          `json:"hybrid"`
+	Provider   string          `json:"provider"` // bedrock, openrouter, or the name of an API of the person's
+	Canada     bool            `json:"canada"`   // only Montreal, and no model outside Canada
+	Idle       int             `json:"idle"`     // minutes
+	Regions    []SetupRegion   `json:"regions"`
+	Tiers      []SetupTier     `json:"tiers"`
+	Models     []SetupModel    `json:"models"`
+	Frontier   []SetupFrontier `json:"frontier"`
+	Providers  []SetupProvider `json:"providers"`
+	Default    string          `json:"default_frontier"`
+	Bench      string          `json:"bench"` // the benchmark of the models' scores
+}
+
+// SetupRegion, SetupTier, SetupModel, SetupFrontier and SetupProvider are the
+// choices of a Setup.
+type SetupRegion struct {
+	ID   string `json:"id"`
+	City string `json:"city"`
+}
+
+type SetupTier struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	GPU  string `json:"gpu"`
+	VRAM string `json:"vram"`
+}
+
+type SetupModel struct {
+	ID      string   `json:"id"`
+	Served  string   `json:"served"` // opencode's name for it
+	Tier    string   `json:"tier"`
+	Family  string   `json:"family"`
+	Brand   string   `json:"brand"`
+	Context string   `json:"context"`
+	Score   *float64 `json:"score"`
+	Types   []string `json:"types"`
+	Notice  string   `json:"notice,omitempty"`
+}
+
+type SetupFrontier struct {
+	ID     string  `json:"id"`
+	Served string  `json:"served"`
+	Name   string  `json:"name"`
+	In     float64 `json:"in"` // USD per 1M tokens on Bedrock; 0 when unknown
+	Out    float64 `json:"out"`
+	Where  string  `json:"where"` // "the US", "Canada", "any region"
+	Canada bool    `json:"canada"`
+	Ready  bool    `json:"ready"` // a new AWS account can call it
+}
+
+type SetupProvider struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	Line string `json:"line"`
+}
+
+// Scores are AWS's Spot placement scores and prices by GPU type and region.
+type Scores struct {
+	At     time.Time                   `json:"at"`
+	Types  map[string]map[string]Score `json:"types"`
+	Quotas map[string]Quota            `json:"quotas"` // by region
+}
+
+// Score is 1 (unlikely) to 10, 0 when AWS gave none; Price the highest Spot
+// price an hour, 0 when unknown.
+type Score struct {
+	Score int     `json:"score"`
+	Price float64 `json:"price"`
+}
+
+// Quota is the account's Spot quota for these GPUs in a region.
+type Quota struct {
+	VCPUs     *int32   `json:"vcpus"` // null when it couldn't be read
+	Asked     int32    `json:"asked"`
+	EnoughFor []string `json:"enough_for"` // tiers
+	URL       string   `json:"url"`
+}
+
+// SetupChange is what the person chose. Start also starts the GPU with it; on
+// a GPU that runs, it restarts.
+type SetupChange struct {
+	Region   string `json:"region"`
+	Model    string `json:"model"`
+	GPU      bool   `json:"gpu"`
+	Fallback string `json:"fallback"`
+	Hybrid   string `json:"hybrid"`
+	Provider string `json:"provider"`
+	Canada   bool   `json:"canada"`
+	Idle     int    `json:"idle"`
+	Start    bool   `json:"start"`
+}
+
+// Usage is what the stack cost, by UTC day and by opencode session. A cost is
+// null when a price isn't known, never 0.
+type Usage struct {
+	Days  []UsageDay           `json:"days"` // the oldest first, none left out
+	Tasks map[string]UsageTask `json:"tasks"`
+	NoGPU bool                 `json:"no_gpu"`
+}
+
+type UsageDay struct {
+	Day      string   `json:"day"` // 2006-01-02
+	Hours    float64  `json:"hours"`
+	GPU      *float64 `json:"gpu"`
+	Frontier *float64 `json:"frontier"`
+	Requests int      `json:"requests"`
+}
+
+type UsageTask struct {
+	Minutes  float64  `json:"minutes"`
+	Frontier *float64 `json:"frontier"`
+	Cost     *float64 `json:"cost"`
+}
+
+// Account is the AWS account and the profile that reaches it.
+type Account struct {
+	Account  string   `json:"account"` // the last 4 digits; empty when AWS didn't answer
+	Profile  string   `json:"profile"`
+	Profiles []string `json:"profiles"`
+	Problem  string   `json:"problem,omitempty"`
+}
+
+type noStack struct{}
+
+var errNoStack = errors.New("the app runs without a stack")
+
+func (noStack) Setup(context.Context) (Setup, error)         { return Setup{}, errNoStack }
+func (noStack) Scores(context.Context, bool) (Scores, error) { return Scores{}, errNoStack }
+func (noStack) Save(context.Context, SetupChange) error      { return errNoStack }
+func (noStack) Usage(context.Context, int) (Usage, error)    { return Usage{}, errNoStack }
+func (noStack) Account(context.Context) (Account, error)     { return Account{}, errNoStack }
+
+// answer writes v, or the error as 409 {"error"}.
+func answer(w http.ResponseWriter, v any, err error) {
+	if err != nil {
+		writeError(w, http.StatusConflict, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, v)
+}
+
+func writeError(w http.ResponseWriter, code int, err error) {
+	writeJSON(w, code, map[string]string{"error": err.Error()})
+}
+
+// readJSON decodes a request's body into v, or answers 400.
+func readJSON(w http.ResponseWriter, r *http.Request, v any) bool {
+	d := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxJSONBody))
+	d.DisallowUnknownFields()
+	if err := d.Decode(v); err != nil {
+		writeError(w, http.StatusBadRequest, errors.New("bad request: "+err.Error()))
+		return false
+	}
+	return true
+}
+
+func (s *server) setupHandler(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPut {
+		v, err := s.stack.Setup(r.Context())
+		answer(w, v, err)
+		return
+	}
+	var c SetupChange
+	if !readJSON(w, r, &c) {
+		return
+	}
+	// Saving goes on when the window closes, like a start.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 3*time.Minute)
+	defer cancel()
+	err := s.stack.Save(ctx, c)
+	s.gpus.invalidate()
+	if err != nil {
+		writeError(w, http.StatusConflict, err)
+		return
+	}
+	v, err := s.stack.Setup(ctx)
+	answer(w, v, err)
+}
+
+func (s *server) scoresHandler(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), time.Minute)
+	defer cancel()
+	v, err := s.stack.Scores(ctx, r.URL.Query().Has("fresh"))
+	answer(w, v, err)
+}
+
+func (s *server) usageHandler(w http.ResponseWriter, r *http.Request) {
+	days, err := strconv.Atoi(r.URL.Query().Get("days"))
+	if err != nil || days < 1 || days > 90 {
+		writeError(w, http.StatusBadRequest, errors.New("days: 1 to 90"))
+		return
+	}
+	v, err := s.stack.Usage(r.Context(), days)
+	answer(w, v, err)
+}
+
+func (s *server) accountHandler(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
+	defer cancel()
+	v, err := s.stack.Account(ctx)
+	answer(w, v, err)
+}
+
+// folderHandler opens the system's folder dialog: {"folder"}, empty when the
+// person cancelled, 501 where there is no dialog.
+func (s *server) folderHandler(w http.ResponseWriter, r *http.Request) {
+	if s.pickFolder == nil {
+		writeError(w, http.StatusNotImplemented, errors.New("no folder dialog on this system"))
+		return
+	}
+	folder, err := s.pickFolder(r.Context())
+	answer(w, map[string]string{"folder": folder}, err)
+}
+
+// openHandler opens a page of GitHub or the AWS console in the browser, and
+// nothing else.
+func (s *server) openHandler(w http.ResponseWriter, r *http.Request) {
+	var in struct{ URL string }
+	if !readJSON(w, r, &in) {
+		return
+	}
+	u, err := url.Parse(in.URL)
+	if err != nil || u.Scheme != "https" || u.User != nil || (u.Host != "github.com" && u.Host != "console.aws.amazon.com" && !strings.HasSuffix(u.Host, ".console.aws.amazon.com")) {
+		writeError(w, http.StatusBadRequest, errors.New("only GitHub and the AWS console open from here"))
+		return
+	}
+	if s.openURL == nil {
+		writeError(w, http.StatusNotImplemented, errors.New("no browser on this system"))
+		return
+	}
+	if err := s.openURL(u.String()); err != nil {
+		writeError(w, http.StatusConflict, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
