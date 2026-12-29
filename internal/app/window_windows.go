@@ -47,8 +47,12 @@ func openWindow(ctx context.Context, profileDir, url string) error {
 	setDarkTitleBar(hwnd)
 	setWindowIcon(hwnd)
 
-	// The window opens at 1440x900 and never shrinks below 1000x680.
-	wv.SetSize(1000, 680, webview2.HintMin)
+	// The window opens at 1440x900 and never shrinks below 1000x680, on a
+	// screen that has the room.
+	at, least := freeScreen(hwnd)
+	wv.SetSize(int(least.X), int(least.Y), webview2.HintMin)
+	_, _, _ = procSetWindowPos.Call(uintptr(hwnd), 0, uintptr(at.Left), uintptr(at.Top), //nolint:gosec // G115: a place on the screen; the call takes it as it is
+		uintptr(at.Right-at.Left), uintptr(at.Bottom-at.Top), swpNoZOrder|swpNoActivate) //nolint:gosec // G115: as above
 	// Only the app's own page is ever shown: the server's
 	// Content-Security-Policy blocks anything else, so no navigation
 	// guard is needed.
@@ -108,6 +112,11 @@ func (w *Window) PickFolder(ctx context.Context) (string, error) { return pickFo
 func (w *Window) Fail(string) {}
 
 var (
+	procSetWindowPos      = user32.NewProc("SetWindowPos")
+	procMonitorFromWindow = user32.NewProc("MonitorFromWindow")
+	procGetMonitorInfo    = user32.NewProc("GetMonitorInfoW")
+	procGetDpiForWindow   = user32.NewProc("GetDpiForWindow")
+
 	dwmapi                = windows.NewLazySystemDLL("dwmapi.dll")
 	shell32               = windows.NewLazySystemDLL("shell32.dll")
 	procDwmSetWindowAttr  = dwmapi.NewProc("DwmSetWindowAttribute")
@@ -121,6 +130,45 @@ const (
 	darkModeAttr = 20
 	captionAttr  = 35
 )
+
+const (
+	swpNoZOrder   = 0x0004
+	swpNoActivate = 0x0010
+	primary       = 1 // MONITOR_DEFAULTTOPRIMARY
+)
+
+type point struct{ X, Y int32 }
+
+// monitorInfo is Windows' MONITORINFO.
+type monitorInfo struct {
+	size    uint32
+	monitor windows.Rect
+	work    windows.Rect // without the taskbar
+	flags   uint32
+}
+
+// freeScreen returns the window's place on its screen, and its least size.
+func freeScreen(hwnd windows.Handle) (windows.Rect, point) {
+	info := monitorInfo{work: windows.Rect{Right: 1440, Bottom: 900}}
+	info.size = uint32(unsafe.Sizeof(info))
+	monitor, _, _ := procMonitorFromWindow.Call(uintptr(hwnd), primary)
+	_, _, _ = procGetMonitorInfo.Call(monitor, uintptr(unsafe.Pointer(&info)))
+	dpi, _, _ := procGetDpiForWindow.Call(uintptr(hwnd))
+	return placeWindow(info.work, int32(dpi)) //nolint:gosec // G115: 96 to 480
+}
+
+// placeWindow centers a window of 1440x900 in work, as large as fits there. The
+// sizes are for a screen of 96 dots an inch: Windows counts in the screen's own.
+func placeWindow(work windows.Rect, dpi int32) (at windows.Rect, least point) {
+	if dpi == 0 {
+		dpi = 96
+	}
+	wide, high := work.Right-work.Left, work.Bottom-work.Top
+	w, h := min(1440*dpi/96, wide), min(900*dpi/96, high)
+	at.Left, at.Top = work.Left+(wide-w)/2, work.Top+(high-h)/2
+	at.Right, at.Bottom = at.Left+w, at.Top+h
+	return at, point{min(1000*dpi/96, wide), min(680*dpi/96, high)}
+}
 
 // setAppUserModelID names this process for Windows, so the taskbar shows
 // Vramless and not another program. It must run before the window is
