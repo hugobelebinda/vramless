@@ -46,7 +46,7 @@
   VR.frontierMenu = (s, pickOne) => {
     const all = S.setup.frontier.filter(f => !s.canada || f.canada), off = s.gpu && s.fallback === "off" && s.hybrid === "off";
     return VR.menu({ key: "frontier", label: "Frontier model", value: off ? "none" : s.fallback !== "off" ? s.fallback : s.hybrid,
-      options: [...all.map(f => ({ id: f.id, name: f.name, sub: (f.in ? `${VR.usd(f.in)} in, ${VR.usd(f.out)} out per 1M tokens` : f.where || "Its provider's price") + (f.ready ? "" : ". Needs a request to AWS") })), ...(s.gpu ? [{ id: "none", name: "None", sub: "Requests wait for the GPU" }] : [])],
+      options: [...all.map(f => ({ id: f.id, name: f.name, logo: VR.frontierBrand(f), sub: (f.in ? `${VR.usd(f.in)} in, ${VR.usd(f.out)} out per 1M tokens` : f.where || "Its provider's price") + (f.ready ? "" : ". Needs a request to AWS") })), ...(s.gpu ? [{ id: "none", name: "None", sub: "Requests wait for the GPU" }] : [])],
       pick: v => pickOne(v === "none" ? { fallback: "off", hybrid: "off" } : { fallback: s.fallback === "off" && s.hybrid !== "off" ? "off" : v, hybrid: s.hybrid !== "off" ? v : "off" }) });
   };
   VR.frontierNote = s => {
@@ -83,6 +83,7 @@
     const s = S.setup;
     if (!s) return VR.toast(S.setupError || "The setup can't be read");
     if (s.team) return VR.toast("Your team's GPU is changed in a terminal");
+    if (!s.configured && !(S.account && S.account.account)) return VR.openConnect(); // the first time: the scores and the checks need it
     const c = VR.changeOf(s);
     if (!s.models.some(m => m.id === c.model)) c.model = s.models[0].id;
     c.gpu = true;
@@ -105,7 +106,7 @@
     if (!gpu) c.hybrid = "off";
     VR.set({ saving: true, setupError: null });
     try { S.setup = await VR.api.saveSetup(c); }
-    catch (e) { return VR.set({ saving: false, setupError: e.message }); }
+    catch (e) { VR.set({ saving: false }); return VR.connects(e, () => finish(gpu)) || VR.set({ setupError: e.message }); }
     S.saving = false;
     VR.refreshGpu();
     if (first) VR.openNew(); else VR.go("settings");
@@ -126,7 +127,7 @@
         h("div", { class: "list" },
           row("Keep my data in Canada", "For compliance: only Montreal, and no model outside Canada", VR.switch("Keep my data in Canada", c.canada, () => !(s.deployed && s.region !== "ca-central-1") ? canada(!c.canada) : VR.toast(`Your GPU is in ${city(s.region)}`))),
           row("Model", benchOf(m), VR.menu({ key: "model-set", label: "Model", value: c.model, pick: v => choose({ model: v }),
-            options: s.models.filter(x => x.tier === m.tier).map(x => ({ id: x.id, name: `${x.family}, ${x.context} context`, sub: x.score == null ? null : `Scores ${x.score.toFixed(1)} on ${s.bench}` })) })),
+            options: s.models.filter(x => x.tier === m.tier).map(x => ({ id: x.id, name: `${x.family}, ${x.context} context`, logo: x.brand, sub: x.score == null ? null : `Scores ${x.score.toFixed(1)} on ${s.bench}` })) })),
           row("While the GPU starts", VR.frontierNote(c), VR.frontierMenu(c, choose))))),
       h("div", { class: "bottom" }, h("div", { class: "row" },
         h("div", { class: "grow sum" }, h("b", {}, `${t.name} in ${city(c.region)}`), hint()),

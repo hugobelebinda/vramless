@@ -47,32 +47,51 @@ type GPUStatus struct {
 	IdleFull int      `json:"idle_full,omitempty"` // seconds of the whole idle timeout
 	TodayUSD *float64 `json:"today_usd"`           // null when unknown, never 0
 	Problem  string   `json:"problem,omitempty"`
-	Fix      string   `json:"fix,omitempty"` // the command that fixes it
+	SignIn   bool     `json:"sign_in,omitempty"` // signing in to AWS fixes it
 }
 
 // Options are what cmd/vramless hands to Run.
 type Options struct {
-	Version         string                                      // for /api/app/info
-	Opencode        string                                      // path of the opencode program
-	OpencodeVersion string                                      //
-	Environ         []string                                    // environment for opencode, KEY=VALUE; may hold a secret, never log it
-	Reload          <-chan []string                             // a new environment: opencode restarts with it once no task is working
-	GPU             GPU                                         //
-	Stack           Stack                                       //
-	PickFolder      func(ctx context.Context) (string, error)   // the folder dialog; nil when there is none
-	OpenURL         func(url string) error                      // opens the browser; nil when there is none
-	UseProfile      func(name string)                           // changes the AWS profile
-	Dir             string                                      // ~/.vramless
-	Open            func(ctx context.Context, url string) error // opens the window; returns when the person closes it, or with its error
-	Logger          *slog.Logger
-	Out             io.Writer // one line for the person
+	Version string // for /api/app/info
+	Release string // the release's tag; empty for another build, which never looks for a newer one
+
+	// FindOpencode finds an opencode the app can use, or says why there is
+	// none: the window then offers to install one.
+	FindOpencode func(ctx context.Context) (Opencode, error)
+	// Install installs opencode or gh; nil when it can't.
+	Install func(ctx context.Context, name string, progress func(done, total int64)) error
+	// Environ is opencode's environment, KEY=VALUE. It may hold a secret:
+	// never log it. It may ask AWS, so it is called in the background.
+	Environ func(ctx context.Context) []string
+	// Reload says that Environ may have changed: opencode restarts with it
+	// once no task is working.
+	Reload <-chan struct{}
+
+	GPU        GPU
+	Stack      Stack
+	SignIn     SignIn                                      // to AWS; nil when it can't
+	Command    Command                                     // `vramless` in a terminal; nil when it isn't the app's to install
+	PickFolder func(ctx context.Context) (string, error)   // the folder dialog; nil when there is none
+	OpenURL    func(url string) error                      // opens the browser; nil when there is none
+	UseProfile func(name string)                           // changes the AWS profile
+	Dir        string                                      // ~/.vramless
+	Open       func(ctx context.Context, url string) error // opens the window; returns when the person closes it, or with its error
+	Logger     *slog.Logger
+	Out        io.Writer // one line for the person
 }
 
-// Run starts opencode, listens on 127.0.0.1 with a free port, serves the
-// interface and calls Open with the URL and the one-time key. It ends when
-// Open returns, with Open's error if it has one, or when ctx is done, or
-// opencode exits by itself (that is an error, with opencode's last stderr
-// lines). The server and opencode stop in every case.
+// Command is the `vramless` command for people who use opencode in their own
+// editor.
+type Command interface {
+	Installed() bool
+	Install(ctx context.Context) error
+}
+
+// Run listens on 127.0.0.1 with a free port, serves the interface and calls
+// Open with the URL and the one-time key. opencode is found and started behind
+// the open window, which offers to install it when there is none. Run ends when
+// Open returns, with Open's error if it has one, or when ctx is done. The
+// server and opencode stop in every case.
 func Run(ctx context.Context, o Options) error {
 	if o.Logger == nil {
 		o.Logger = slog.Default()
@@ -80,8 +99,11 @@ func Run(ctx context.Context, o Options) error {
 	if o.Out == nil {
 		o.Out = os.Stdout
 	}
-	if o.Opencode == "" {
-		return errors.New("app: no opencode program to start")
+	if o.FindOpencode == nil {
+		return errors.New("app: no way to find opencode")
+	}
+	if o.Environ == nil {
+		o.Environ = func(context.Context) []string { return os.Environ() }
 	}
 	if o.Open == nil {
 		return errors.New("app: no window opener")
@@ -105,49 +127,59 @@ func Run(ctx context.Context, o Options) error {
 	if err != nil {
 		return fmt.Errorf("app: session: %w", err)
 	}
-
+	uiFS, err := fs.Sub(uiAssets, "ui")
+	if err != nil {
+		return fmt.Errorf("app: interface: %w", err)
+	}
 	ln, err := new(net.ListenConfig).Listen(ctx, "tcp", "127.0.0.1:0")
 	if err != nil {
 		return fmt.Errorf("app: listen: %w", err)
 	}
 	hostPort := ln.Addr().String()
 
-	proc, err := startOpencode(ctx, o.Opencode, o.Environ, o.Logger)
-	if err != nil {
-		_ = ln.Close()
-		return err
-	}
-
-	uiFS, err := fs.Sub(uiAssets, "ui")
-	if err != nil {
-		_ = proc.stop()
-		_ = ln.Close()
-		return fmt.Errorf("app: interface: %w", err)
-	}
-
+	life, end := context.WithCancel(ctx) // as long as the window
+	defer end()
+	opencode := &keeper{find: o.FindOpencode, install: o.Install, environ: o.Environ, log: o.Logger}
 	handler := newServer(serverConfig{
 		HostPort:   hostPort,
 		Key:        key,
 		Session:    session,
-		OcURL:      proc.url,
-		OcPassword: proc.password,
 		PrefsDir:   o.Dir,
 		GPU:        o.GPU,
 		Version:    o.Version,
-		OcVersion:  o.OpencodeVersion,
+		Release:    o.Release,
 		UI:         uiFS,
 		Log:        o.Logger,
 		Stack:      o.Stack,
+		Opencode:   opencode,
+		Install:    o.Install,
+		SignIn:     o.SignIn,
+		Command:    o.Command,
 		PickFolder: o.PickFolder,
 		OpenURL:    o.OpenURL,
 		UseProfile: o.UseProfile,
+		Life:       life,
 	})
+	opencode.use = handler.proxy.use
 	srv := &http.Server{
 		Handler:           handler,
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 	go func() {
 		_ = srv.Serve(ln) // errors end with Shutdown or Close
+	}()
+	if err := opencode.Start(life); err != nil {
+		return err // it can't be busy yet
+	}
+	go func() {
+		for {
+			select {
+			case <-o.Reload:
+				opencode.Refresh(life)
+			case <-life.Done():
+				return
+			}
+		}
 	}()
 
 	appURL := fmt.Sprintf("http://%s/?key=%s", hostPort, key)
@@ -156,44 +188,16 @@ func Run(ctx context.Context, o Options) error {
 
 	// The window decides when the app ends: when Open returns, the server
 	// and opencode stop with it, also when Open failed.
-	waiting, cancel := context.WithCancel(ctx)
-	defer cancel()
-	idle := make(chan []string) // the new environment, once no task is working
-	for {
-		select {
-		case err := <-opened:
-			if err != nil {
-				_ = shutdown(srv, proc)
-				return err
-			}
-			return shutdown(srv, proc) // the person closed the window
-		case <-ctx.Done():
-			return shutdown(srv, proc)
-		case <-proc.exited:
-			_ = shutdown(srv, proc) // opencode is already gone
-			return fmt.Errorf("app: opencode exited by itself: %w", proc.exitError())
-		case environ := <-o.Reload:
-			// The first start of the GPU made the key and the model that
-			// opencode needs. The interface connects again by itself.
-			go func(p *opencodeProc) {
-				if p.waitIdle(waiting) {
-					select {
-					case idle <- environ:
-					case <-waiting.Done():
-					}
-				}
-			}(proc)
-		case environ := <-idle:
-			next, err := startOpencode(ctx, o.Opencode, environ, o.Logger)
-			if err != nil {
-				o.Logger.Warn("opencode didn't restart with the GPU's model", slog.String("error", err.Error()))
-				continue
-			}
-			handler.proxy.use(next.url, next.password)
-			_ = proc.stop()
-			proc = next
-		}
+	select {
+	case err = <-opened:
+	case <-ctx.Done():
 	}
+	end()
+	shutdown(srv)
+	if cerr := opencode.Close(); err == nil {
+		err = cerr
+	}
+	return err
 }
 
 // waitIdle waits until no task is working, so that a restart cuts none off.
@@ -231,15 +235,14 @@ func (p *opencodeProc) idle(ctx context.Context) bool {
 	return resp.StatusCode == http.StatusOK && json.NewDecoder(resp.Body).Decode(&v) == nil && len(v.Data) == 0
 }
 
-// shutdown stops the HTTP server and then opencode. The event stream never
-// ends by itself, so Shutdown may wait for a client: 2 s, then Close.
-func shutdown(srv *http.Server, proc *opencodeProc) error {
+// shutdown stops the HTTP server. The event stream never ends by itself, so
+// Shutdown may wait for a client: 2 s, then Close.
+func shutdown(srv *http.Server) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 	if err := srv.Shutdown(ctx); err != nil {
 		_ = srv.Close()
 	}
-	return proc.stop()
 }
 
 // noopGPU answers when the app was started without a GPU control.

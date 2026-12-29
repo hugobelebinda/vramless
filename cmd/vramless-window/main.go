@@ -93,17 +93,30 @@ func follow(conn *window.Conn, silent string) {
 	}
 }
 
-// launch starts the CLI whose path `vramless app` left in the bundle.
+// findCLI returns the CLI in the bundle, which a downloaded Vramless.app has
+// (packaging/macos), or the one whose path `vramless app` left there.
+func findCLI(resources string) (string, error) {
+	own := filepath.Join(resources, "bin", "vramless")
+	if _, err := os.Stat(own); err == nil {
+		return own, nil
+	}
+	data, err := os.ReadFile(filepath.Join(resources, "cli"))
+	if err != nil {
+		return "", errors.New("This copy of Vramless is incomplete. Download it again from vramless.com.") //nolint:staticcheck,revive // ST1005: a dialog's text
+	}
+	return strings.TrimSpace(string(data)), nil
+}
+
+// launch starts the CLI.
 func launch() (*window.Conn, error) {
 	exe, err := os.Executable()
 	if err != nil {
 		return nil, fmt.Errorf("find this program: %w", err)
 	}
-	data, err := os.ReadFile(filepath.Join(filepath.Dir(exe), "..", "Resources", "cli"))
+	cli, err := findCLI(filepath.Join(filepath.Dir(filepath.Dir(exe)), "Resources"))
 	if err != nil {
-		return nil, errors.New("Run `vramless app` in a terminal once, so that this app knows where Vramless is.") //nolint:staticcheck,revive // ST1005: a dialog's text
+		return nil, err
 	}
-	cli := strings.TrimSpace(string(data))
 	cmd := exec.Command(cli, "app", "--background", "--window-pipe") //nolint:noctx // it lives as long as the window
 	in, err := cmd.StdinPipe()
 	if err != nil {

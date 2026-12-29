@@ -31,7 +31,24 @@
     const times = [5, 15, 30, 60];
     if (!times.includes(s.idle)) times.push(s.idle);
     return [line(tier && r ? `${tier.name} in ${r.city}` : s.model, m && `${m.family}, ${m.context} context`, h("button", { class: "btn", onclick: VR.openSetup }, "Change")),
-      line("Turn off after", "Without a request", VR.menu({ key: "idle", label: "Turn off after", value: s.idle, options: times.sort((a, b) => a - b).map(n => ({ id: n, name: n + " minutes" })), pick: v => VR.saveSetup({ idle: v }) }))];
+      line("Turn off after", "Without a request", VR.menu({ key: "idle", label: "Turn off after", value: s.idle, options: times.sort((a, b) => a - b).map(n => ({ id: n, name: n + " minutes" })), pick: v => VR.saveSetup({ idle: v }) })),
+      s.deployed && line("Delete from AWS", "Everything Vramless made in your account", h("button", { class: "btn plain", onclick: () => VR.openDialog("remove") }, "Delete"))];
+  }
+  function awsRows(a, p) {
+    const how = { console: "Signed in with AWS", company: "Signed in through your company", other: "Credentials on this computer" };
+    const names = (a && a.profiles) || [];
+    return [line(!a ? "Account" : a.account ? "Account ········" + a.account : "Not connected", !a ? "Asking AWS…" : a.problem || how[a.style] || "Credentials on this computer",
+      a && h("button", { class: "btn" + (a.account ? "" : " primary"), onclick: () => VR.openConnect() }, a.account ? "Change" : "Connect")),
+    names.length > 1 && line("Profile", "From the AWS command line's settings", VR.menu({ key: "profile", label: "AWS profile", value: a.profile, options: names.map(n => ({ id: n, name: n })), pick: VR.setProfile }))];
+  }
+  // The programs the app works with, and what is missing.
+  function programRows() {
+    const oc = VR.program("opencode"), git = VR.program("git"), gh = S.github;
+    const busy = p => h("span", { class: "row faint" }, h("span", { class: "spin" }), p.state === "installing" ? "Installing" : "Starting");
+    const install = (p, name) => p.state === "installing" || p.state === "starting" ? busy(p) : h("button", { class: "btn", onclick: () => name === "opencode" ? VR.openDialog("opencode") : VR.installProgram(name) }, p.state === "failed" ? "Fix" : "Install");
+    return [oc && line("opencode", oc.state === "ready" ? `Version ${oc.version}, runs your tasks` : oc.state === "failed" ? "It didn't start" : "Runs your tasks", oc.state !== "ready" && install(oc, "opencode")),
+      line("GitHub", gh && !gh.sign_in ? gh.problem || "Connected" : "For pull requests and issues", gh && gh.sign_in && h("button", { class: "btn", onclick: VR.connectGitHub }, "Connect")),
+      git && git.state !== "ready" && line("git", git.error || "For branches, and a separate copy for each task", install(git, "git"))];
   }
   function frontierRows(s) {
     if (!s || s.team || !s.configured) return null;
@@ -49,13 +66,14 @@
     return { title: "Settings", body: h("div", { class: "body", "data-scroll": "settings" }, h("div", { class: "page" },
       sect("GPU", gpuRows(s)),
       frontierRows(s),
-      sect("AWS", line(a && a.account ? "Account ········" + a.account : a ? "Not signed in" : "Account", a && a.problem ? a.problem : a ? "Checked in the background" : "Asking AWS…",
-        VR.menu({ key: "profile", label: "AWS profile", value: a ? a.profile : p.profile || "default", options: ((a && a.profiles) || [p.profile || "default"]).map(n => ({ id: n, name: n })), pick: VR.setProfile }))),
+      sect("AWS", awsRows(a, p)),
       sect("Agents",
         line("Permissions", VR.accessById(p.access).sub, VR.accessMenu(false, p.access || "commands", v => VR.setAccess(null, v))),
         line("Effort", EFFORT[p.effort], VR.effortMenu(false, VR.newModel(), p.effort || "medium", v => VR.setEffort(null, v))),
         line("Work in a separate copy", "Each new task gets its own git worktree", VR.switch("Work in a separate copy", !p.inplace, () => VR.setPref({ inplace: !p.inplace })))),
       S.projects.length > 0 && sect("Projects", S.projects.map(f => line(VR.base(f), VR.shortPath(f, S.info && S.info.home), h("button", { class: "btn plain", title: "The folder stays on your computer", "aria-label": "Remove " + VR.base(f) + " from the list", onclick: () => VR.removeProject(f) }, "Remove")))),
-      h("p", { class: "note", style: "margin-top:32px" }, `Vramless ${(S.info && S.info.version) || ""} with opencode ${(S.info && S.info.opencode) || ""}`))) };
+      sect("Connected", programRows()),
+      sect("Your own editor", line("The vramless command", S.info && S.info.command === false ? "Use the same GPU with opencode in your editor or terminal" : "Run vramless up in a project folder: it opens opencode there, on the same GPU", S.info && S.info.command === false && h("button", { class: "btn", onclick: VR.installCommand }, "Install"))),
+      h("p", { class: "note", style: "margin-top:32px" }, `Vramless ${(S.info && S.info.version) || ""}`, S.update && [". ", h("button", { class: "link", onclick: () => VR.openPage(S.update.url) }, `Get ${S.update.version.replace(/^v/, "")}`)]))) };
   };
 })();

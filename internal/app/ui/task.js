@@ -144,7 +144,7 @@
       h("div", { class: "tools-row" },
         VR.seg("Mode", [["build", "Build"], ["plan", "Plan"]], agent, v => VR.setAgent(t, v)), h("span", { class: "grow" }),
         VR.menu({ key: "model", label: "Model", title: who.why, who: true, text: who.text, logo: who.logo, value: idOf(model),
-          options: S.models.map(m => ({ id: idOf(m), name: (VR.ownModel(S.setup, m) || {}).family || m.name || m.id, sub: m.providerID === "vramless" ? (VR.ownModel(S.setup, m) ? "Your GPU" : "Vramless") : m.providerID === "opencode" ? "Hosted by opencode: your code leaves this computer" : m.providerName || m.providerID })),
+          options: S.models.map(m => ({ id: idOf(m), name: (VR.ownModel(S.setup, m) || {}).family || m.name || m.id, sub: m.providerID === "vramless" ? (VR.ownModel(S.setup, m) ? "Your GPU" : "Vramless") : m.providerID === "opencode" ? "Hosted by opencode: your code leaves this computer" : m.providerName || m.providerID, logo: (VR.ownModel(S.setup, m) || {}).brand || VR.brand(m.id) })),
           pick: v => { const m = S.models.find(x => idOf(x) === v); VR.setModel(t, { providerID: m.providerID, id: m.id }); } }),
         t && t.running && !t.asks.length && !value.trim() ? h("button", { class: "send", "aria-label": "Stop", title: "Stop the agent", onclick: () => VR.stopTask(t) }, I("stop", 16))
           : h("button", { class: "send", "aria-label": "Send", title: "Send (Enter)", disabled: !value.trim(), onclick: go }, I("arrow-up", 16)))),
@@ -167,7 +167,7 @@
     if (p) return h("div", { class: "pad" }, h("div", {}, VR.prState(p), h("h2", {}, p.title), h("div", { class: "faint" }, h("button", { class: "quiet", title: "Open on GitHub", onclick: () => VR.openPage(p.url) }, "#" + p.n), ` · ${p.branch} into ${p.into}`)), p.body && h("div", { class: "msg muted" }, renderText(p.body)), h("div", {}, p.checks.map(VR.check)),
       p.state === "open" && h("div", { class: "row" }, VR.mergeButton(p), h("span", { class: "faint" }, p.review)));
     if (!gh) return note("Asking GitHub…");
-    if (gh.problem) return note(gh.problem);
+    if (gh.problem) return [note(gh.problem), h("div", { style: "padding:0 8px" }, VR.githubFix(gh))];
     if (!gh.repos.some(r => VR.sameFolder(r.folder, project))) return note("This project isn't on GitHub.");
     if (!S.changes.length) return note("There is nothing to put in a pull request yet.");
     const k = "pr-" + t.id, bk = "prb-" + t.id, issue = t.metadata && t.metadata.vramless && t.metadata.vramless.issue, n = issue && issue.split("/").pop();
@@ -202,7 +202,7 @@
     const folder = S.project || S.projects[0], home = S.info && S.info.home, gh = S.github;
     const issues = ((gh && !gh.problem && gh.issues) || []).filter(i => !VR.taskOfIssue(S, i)).slice(0, 3);
     return page(
-      h("div", { class: "dock" }, box(null, "new", "Describe a change or a bug", v => VR.sendNewTask(v, folder), [
+      h("div", { class: "dock" }, VR.needsOpencode(), box(null, "new", "Describe a change or a bug", v => VR.sendNewTask(v, folder), [
         h("span", { class: "grow" }), VR.menu({ key: "project", label: "Project", icon: "folder", bare: true, value: folder, options: S.projects.map(x => ({ id: x, name: VR.base(x), sub: VR.shortPath(x, home) })), pick: VR.openNew })]),
         S.newError && h("p", { class: "err" }, S.newError)),
       issues.length > 0 && h("section", { class: "sect" }, h("p", { class: "faint", style: "font-size:var(--sm)" }, "Or start from an issue"), h("div", { class: "list" }, issues.map(i => h("button", { class: "pick", disabled: S.busy === "issue", onclick: () => VR.fromIssue(i) }, I("issue", 14), h("span", { class: "grow cut" }, i.title), h("span", { class: "faint" }, `${i.repo.split("/")[1]} #${i.n}`))))));

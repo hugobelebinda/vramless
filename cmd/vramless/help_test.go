@@ -40,7 +40,7 @@ func TestBareVramlessNextStepFollowsTheState(t *testing.T) {
 	contains(t, out, "Next: vramless up   (start a coding session; `vramless status` shows what is running)")
 }
 
-func TestHelpShowsFourCommands(t *testing.T) {
+func TestHelpShowsTheEverydayCommands(t *testing.T) {
 	h := newHarness(t)
 	out, err := h.root("--help")
 	if err != nil {
@@ -53,8 +53,8 @@ func TestHelpShowsFourCommands(t *testing.T) {
 	for _, line := range strings.Split(section, "\n")[1:] {
 		names = append(names, strings.Fields(line)[0])
 	}
-	if got := strings.Join(names, " "); got != "init up down status" {
-		t.Errorf("--help lists %q, want the four everyday commands", got)
+	if got := strings.Join(names, " "); got != "app init up down status" {
+		t.Errorf("--help lists %q, want the everyday commands", got)
 	}
 }
 

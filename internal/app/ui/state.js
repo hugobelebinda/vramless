@@ -3,7 +3,7 @@
 globalThis.VR = globalThis.VR || {};
 
 VR.newState = () => ({
-  view: "new",            // "new" | "task" | "github" | "usage" | "settings" | "setup"
+  view: "new",            // "new" | "task" | "github" | "usage" | "settings" | "setup" | "connect"
   side: true,             // the sidebar is shown
   panel: null,            // "changes" | "pr" | null
   term: false,            // the terminal is shown
@@ -15,6 +15,12 @@ VR.newState = () => ({
   projects: [],           // absolute folder paths, from the preferences
   prefs: { projects: [], model: null, access: "commands", effort: "medium", inplace: false, profile: "" },
   info: null,             // {version, opencode, home, copies}
+  programs: [],           // opencode, gh and git: {name, state, version, done, total, error}
+  dialog: null,           // the open pop-up: {kind, ...}
+  aws: { state: "idle" }, // the sign-in to AWS: idle, browser, choose, checking, done or failed
+  connect: null,          // its screen: where it goes back to, and what follows
+  ghLogin: { state: "idle" }, // the sign-in to GitHub
+  update: null,           // a newer release: {version, url}
   gpu: null,              // the GPU status, plus left, full and at for the meter
   setup: null,            // the stack's settings and the choices there are (app.Setup)
   choice: null,           // the setup screen: what is chosen and not saved yet
@@ -24,8 +30,8 @@ VR.newState = () => ({
   scoresError: null,
   usage: null,            // {days, tasks, no_gpu} (app.Usage)
   usageError: null,
-  account: null,          // {account, profile, profiles, problem}
-  github: null,           // {repos, prs, issues, problem}
+  account: null,          // {account, profile, profiles, problem, style}
+  github: null,           // {repos, prs, issues, problem, sign_in}
   gits: {},               // folder -> {branch, default, copy, add, del, copies}
   tasks: {},              // sessionID -> the task
   children: {},           // a subagent's sessionID -> the task it works for
@@ -281,18 +287,22 @@ VR.deltaOf = (state, t) => {
 VR.frontierOf = (setup, id) => setup && setup.frontier.find(f => f.id === id) || null;
 const served = (list, m) => m && m.providerID === "vramless" ? (list || []).find(x => x.served === m.id || x.id === m.id) || null : null;
 VR.ownModel = (setup, m) => setup && setup.gpu ? served(setup.models, m) : null;
-VR.brand = id => /qwen/i.test(id || "") ? "qwen" : /muse/i.test(id || "") ? "muse" : null;
+// A model's brand has a logo in logos/. Amazon is last: its Bedrock ids name other brands' models too.
+VR.BRANDS = { qwen: ["Qwen", /qwen/i], muse: ["Muse", /muse/i], claude: ["Claude", /claude|haiku|sonnet|opus|anthropic/i], deepseek: ["DeepSeek", /deepseek/i],
+  minimax: ["MiniMax", /minimax/i], kimi: ["Kimi", /kimi|moonshot/i], amazon: ["Amazon", /amazon|ergo|\bnova\b/i] };
+VR.brand = id => Object.keys(VR.BRANDS).find(b => VR.BRANDS[b][1].test(id || "")) || null;
+VR.frontierBrand = f => f ? VR.brand(f.id + " " + f.name) : null;
 // {text, logo, why, own}: own says that the person's GPU has to answer.
 VR.answers = (state, m) => {
   const s = state.setup, gpu = state.gpu || {}, own = VR.ownModel(s, m), known = m && state.models.find(x => x.providerID === m.providerID && x.id === m.id);
   if (!m) return { text: state.models.length ? "Choose a model" : "…", logo: null, why: "Choose who answers" };
   if (!own) {
     const f = s && (served(s.frontier, m) || (m.providerID === "vramless" && VR.frontierOf(s, s.fallback)));
-    return { text: f ? f.name : (known && known.name) || m.id, logo: f ? null : VR.brand(m.id), why: "Answers now" };
+    return { text: f ? f.name : (known && known.name) || m.id, logo: f ? VR.frontierBrand(f) : VR.brand(m.id), why: "Answers now" };
   }
   const mine = { text: own.family, logo: own.brand, own: true }, f = VR.frontierOf(s, s.fallback);
   if (gpu.state === "ready") return { ...mine, why: "Answers now" };
-  return f ? { text: f.name, logo: null, own: true, why: "Answers until your GPU is ready" } : { ...mine, why: "Waits for your GPU" };
+  return f ? { text: f.name, logo: VR.frontierBrand(f), own: true, why: "Answers until your GPU is ready" } : { ...mine, why: "Waits for your GPU" };
 };
 // The model for an agent: with hybrid on, a frontier model plans and the GPU does the rest.
 VR.modelFor = (state, m, agent) => {

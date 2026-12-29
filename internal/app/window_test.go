@@ -1,7 +1,6 @@
 package app
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"os"
@@ -15,16 +14,7 @@ func TestRunStopsOpencodeWhenOpenFails(t *testing.T) {
 	dir := t.TempDir()
 
 	openErr := errors.New("the window did not open")
-	err := Run(context.Background(), Options{
-		Version:  "v9.9.9",
-		Opencode: helperBinary(t),
-		Environ:  helperEnviron(dir),
-		GPU:      &fakeGPU{},
-		Dir:      dir,
-		Open:     func(context.Context, string) error { return openErr },
-		Logger:   discardLog(),
-		Out:      &bytes.Buffer{},
-	})
+	err := Run(context.Background(), runOptions(t, dir, func(string) error { return openErr }))
 	if !errors.Is(err, openErr) {
 		t.Errorf("Run = %v, want Open's error", err)
 	}

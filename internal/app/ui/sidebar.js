@@ -47,6 +47,7 @@
         }),
         !narrowed && (S.addProject.show ? VR.projectForm() : h("button", { class: "add-row", onclick: () => VR.pickProject() }, I("plus", 14), "Add a project")),
         narrowed && !found.length && h("p", { class: "none-found" }, "Nothing found.")),
+      S.update && h("button", { class: "update", onclick: () => VR.openPage(S.update.url) }, h("span", { class: "grow" }, `Vramless ${S.update.version.replace(/^v/, "")} is out`), I("external", 13)),
       VR.gpuBox());
   };
 })();

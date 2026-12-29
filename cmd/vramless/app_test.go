@@ -14,8 +14,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/spf13/cobra"
-
 	"github.com/momoElbn/vramless/internal/app"
 	"github.com/momoElbn/vramless/internal/awsx"
 )
@@ -139,8 +137,8 @@ func TestAppGPUNotDeployed(t *testing.T) {
 	}
 	g, fs := newTestGPU(t, h)
 	st := g.Status(context.Background())
-	if st.State != "not_deployed" || st.Fix != "" {
-		t.Errorf("status = %q (fix %q), want not_deployed and no command: the setup screen does it", st.State, st.Fix)
+	if st.State != "not_deployed" || st.SignIn {
+		t.Errorf("status = %+v, want not_deployed: the setup screen does it", st)
 	}
 	if awsCalls != 0 {
 		t.Errorf("status called AWS %d times for a stack that isn't deployed", awsCalls)
@@ -191,18 +189,22 @@ func TestAppGPUUnknownOnAWSFailure(t *testing.T) {
 	h := newHarness(t)
 	g, _ := newTestGPU(t, h)
 	h.mustUp("--model", "dev-tiny", "--yes", "--no-code")
-	g.env.aws = func(context.Context, string) (*awsx.Clients, error) {
-		return nil, errors.New("the SSO session has expired")
-	}
+	h.cloud.Errors["DescribeAutoScalingGroups"] = errors.New("AWS had a bad moment")
 	st := g.Status(context.Background())
 	if st.State != "unknown" {
 		t.Errorf("state = %q, want unknown", st.State)
 	}
-	if !strings.Contains(st.Problem, "the SSO session has expired") {
+	if !strings.Contains(st.Problem, "AWS had a bad moment") {
 		t.Errorf("Problem = %q, want the AWS error's text", st.Problem)
 	}
-	if st.Fix != "vramless status" {
-		t.Errorf("Fix = %q, want `vramless status`", st.Fix)
+	if st.SignIn {
+		t.Error("it asks to sign in, though the credentials work")
+	}
+	// Signed out: the window offers to sign in, in its own words.
+	h.cloud.Errors["GetCallerIdentity"] = errors.New("the SSO session has expired")
+	h.cloud.Errors["DescribeAutoScalingGroups"] = errors.New("the SSO session has expired")
+	if st = g.Status(context.Background()); !st.SignIn || strings.Contains(st.Problem, "SSO") {
+		t.Errorf("signed out: %+v", st)
 	}
 }
 
@@ -329,8 +331,8 @@ func TestAppCmdEnviron(t *testing.T) {
 	if err != nil {
 		t.Fatalf("app: %v\n%s", err, out)
 	}
-	if !slices.Equal(opts.Environ, h.env.environ()) {
-		t.Errorf("Environ = %q, want the plain %q", opts.Environ, h.env.environ())
+	if !slices.Equal(opts.Environ(t.Context()), h.env.environ()) {
+		t.Errorf("Environ = %q, want the plain %q", opts.Environ(t.Context()), h.env.environ())
 	}
 
 	// Deployed: the key and the model go in, and the key is never printed.
@@ -339,7 +341,7 @@ func TestAppCmdEnviron(t *testing.T) {
 	if err != nil {
 		t.Fatalf("app: %v\n%s", err, out)
 	}
-	joined := strings.Join(opts.Environ, "\n")
+	joined := strings.Join(opts.Environ(t.Context()), "\n")
 	if !strings.Contains(joined, "VRAMLESS_API_KEY="+h.apiKey()) {
 		t.Errorf("Environ has no %s: %q", "VRAMLESS_API_KEY", joined)
 	}
@@ -359,27 +361,18 @@ func TestAppCmdEnviron(t *testing.T) {
 	}
 }
 
-func TestAppCommandIsHidden(t *testing.T) {
+func TestAppCommandComesFirst(t *testing.T) {
 	h := newHarness(t)
 	root := buildRoot(h.load, h.env)
-	var app *cobra.Command
-	for _, c := range root.Commands() {
-		if c.Name() == "app" {
-			app = c
-		}
-	}
-	if app == nil {
-		t.Fatal("the root has no app command")
-	}
-	if !app.Hidden {
-		t.Error("app is not hidden")
+	if first := root.Commands()[0]; first.Name() != "app" || first.Hidden {
+		t.Errorf("the first command is %s (hidden: %v), want app", first.Name(), first.Hidden)
 	}
 	out, err := h.run(root, "", "--help")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(out, "Open the desktop app") {
-		t.Errorf("app shows in --help:\n%s", out)
+	if !strings.Contains(out, "Open the desktop app") || strings.Contains(out, "--background") {
+		t.Errorf("--help:\n%s", out)
 	}
 }
 
@@ -421,13 +414,24 @@ func TestAppCmdHybridModels(t *testing.T) {
 	}
 }
 
-func TestAppNeedsOpencode(t *testing.T) {
+// Without opencode the window still opens: it is what installs it.
+func TestAppOpensWithoutOpencode(t *testing.T) {
 	h := newHarness(t)
 	hasWindowProgram(t)
 	h.env.look = func(string) (string, error) { return "", os.ErrNotExist }
-	_, err := h.run(appCmd(h.load, h.env, func(context.Context, app.Options) error { t.Error("opened without opencode"); return nil }), "")
-	if err == nil || !strings.Contains(err.Error(), "opencode.ai/docs") || strings.Contains(err.Error(), "--no-code") {
-		t.Errorf("err = %v", err)
+	opened := false
+	_, err := h.run(appCmd(h.load, h.env, func(ctx context.Context, o app.Options) error {
+		opened = true
+		if _, err := o.FindOpencode(ctx); err == nil {
+			t.Error("it found an opencode")
+		}
+		if o.Install == nil {
+			t.Error("it can't install opencode")
+		}
+		return nil
+	}), "")
+	if err != nil || !opened {
+		t.Errorf("opened = %v, err = %v", opened, err)
 	}
 }
 
@@ -504,6 +508,24 @@ func TestWindowProgram(t *testing.T) {
 	sym.executable = func() (string, error) { return link, nil }
 	if got, err := sym.windowProgram(); err != nil || got != realWin {
 		t.Errorf("through the symlink: %q, %v; want %q", got, err, realWin)
+	}
+
+	// In a whole Vramless.app, the bundle's own program.
+	contents := filepath.Join(realTempDir(t), "Vramless.app", "Contents")
+	bundled := env
+	bundled.getenv = func(string) string { return "" }
+	bundled.executable = func() (string, error) { return filepath.Join(contents, "Resources", "bin", "vramless"), nil }
+	inBundle := filepath.Join(contents, "MacOS", "Vramless")
+	for path, dir := range map[string]string{inBundle: "MacOS", filepath.Join(contents, "Resources", "bin", "vramless"): filepath.Join("Resources", "bin")} {
+		if err := os.MkdirAll(filepath.Join(contents, dir), 0o750); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte("binary"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got, err := bundled.windowProgram(); err != nil || got != inBundle {
+		t.Errorf("in a bundle: %q, %v; want %q", got, err, inBundle)
 	}
 
 	// Windows: the window is the CLI's own.

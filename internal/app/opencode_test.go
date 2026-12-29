@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // helperEnviron is the environment of the fake opencode: this test binary
@@ -115,27 +116,43 @@ func TestStartOpencodeEarlyExit(t *testing.T) {
 	}
 }
 
+// runOptions start the fake opencode, and wait for it before the window closes.
+func runOptions(t *testing.T, dir string, open func(url string) error) Options {
+	t.Helper()
+	return Options{
+		Version:      "v9.9.9",
+		FindOpencode: func(context.Context) (Opencode, error) { return Opencode{Path: helperBinary(t), Version: "2.6.7"}, nil },
+		Environ:      func(context.Context) []string { return helperEnviron(dir) },
+		GPU:          &fakeGPU{},
+		Dir:          dir,
+		Logger:       discardLog(),
+		Out:          &bytes.Buffer{},
+		Open: func(ctx context.Context, url string) error {
+			for range 500 { // the window opens first; opencode follows
+				if _, err := os.Stat(filepath.Join(dir, "pass")); err == nil {
+					return open(url)
+				}
+				time.Sleep(10 * time.Millisecond)
+			}
+			t.Error("opencode didn't start behind the window")
+			return open(url)
+		},
+	}
+}
+
 func TestRunEndsWhenOpenReturnsNil(t *testing.T) {
 	dir := t.TempDir()
 	logBuf := &bytes.Buffer{}
 	var person bytes.Buffer // the one line for the person
 
-	err := Run(context.Background(), Options{
-		Version:  "v9.9.9",
-		Opencode: helperBinary(t),
-		Environ:  helperEnviron(dir),
-		GPU:      &fakeGPU{},
-		Dir:      dir,
-		Open: func(ctx context.Context, url string) error {
-			if !strings.HasPrefix(url, "http://127.0.0.1:") || !strings.Contains(url, "?key=") {
-				t.Errorf("Open got %q, not a 127.0.0.1 URL with a key", url)
-			}
-			return nil // the window closed at once
-		},
-		Logger: slog.New(slog.NewTextHandler(logBuf, nil)),
-		Out:    &person,
+	o := runOptions(t, dir, func(url string) error {
+		if !strings.HasPrefix(url, "http://127.0.0.1:") || !strings.Contains(url, "?key=") {
+			t.Errorf("Open got %q, not a 127.0.0.1 URL with a key", url)
+		}
+		return nil // the window closed
 	})
-	if err != nil {
+	o.Logger, o.Out = slog.New(slog.NewTextHandler(logBuf, nil)), &person
+	if err := Run(context.Background(), o); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
 	// opencode ended with the app.

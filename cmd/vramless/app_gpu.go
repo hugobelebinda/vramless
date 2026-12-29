@@ -124,7 +124,9 @@ func (g *stackGPU) Status(ctx context.Context) app.GPUStatus {
 		return st
 	}
 	unknown := func(err error) app.GPUStatus {
-		return app.GPUStatus{State: "unknown", Problem: err.Error(), Fix: "vramless status", TodayUSD: st.TodayUSD}
+		out := g.orSignIn(ctx, err)
+		var needs app.Needs
+		return app.GPUStatus{State: "unknown", Problem: out.Error(), SignIn: errors.As(out, &needs), TodayUSD: st.TodayUSD}
 	}
 	clients, err := g.env.awsClients(ctx, r.stack.Region)
 	if err != nil {
@@ -198,6 +200,9 @@ func (g *stackGPU) notDeployed(r stackRef, st *app.GPUStatus) {
 	defer g.mu.Unlock()
 	st.State = "not_deployed"
 	st.Problem = g.failure
+	if g.stopping { // being removed
+		st.State = "stopping"
+	}
 	if g.starting {
 		st.State, st.Model = "starting", r.stack.Model
 		st.Place = city(r.stack.Region)
@@ -385,50 +390,71 @@ func (g *stackGPU) Stop(ctx context.Context) error {
 	}
 	_, isUp, derr := tf.Deployed(r.dir)
 	if derr != nil || !isUp {
-		return errors.New("the GPU isn't set up in AWS yet: run `vramless up` once in a terminal")
+		return errors.New("the GPU isn't set up in AWS")
 	}
+	ended, err := g.down("--stack", r.name)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		g.mu.Lock()
+		g.stopping = false
+		g.mu.Unlock()
+	}()
+	select {
+	case err := <-ended:
+		if err != nil {
+			return fmt.Errorf("the GPU didn't stop: %w", err)
+		}
+		return nil
+	case <-ctx.Done():
+		return ctx.Err() // it goes on in the background
+	}
+}
+
+// down kills a running start (that isn't a failure) and runs `vramless down`
+// with args. The GPU is stopping from here on, until the caller says that it no
+// longer is; ended gets why it failed, or nil.
+func (g *stackGPU) down(args ...string) (ended <-chan error, err error) {
 	g.mu.Lock()
 	if g.stopping {
 		g.mu.Unlock()
-		return errors.New("the GPU is stopping already")
+		return nil, errors.New("the GPU is stopping already")
 	}
 	p := g.running
 	g.stopping, g.starting, g.running, g.failure = true, false, nil, ""
 	g.mu.Unlock()
 	defer func() {
-		g.mu.Lock()
-		g.stopping = false
-		g.mu.Unlock()
+		if err != nil {
+			g.mu.Lock()
+			g.stopping = false
+			g.mu.Unlock()
+		}
 	}()
 	if p != nil {
 		_ = p.Kill()
 	}
 	out, err := g.startLog()
 	if err != nil {
-		return err
+		return nil, err
 	}
-	pr, err := g.start([]string{"down", "--stack", r.name}, out)
+	pr, err := g.start(append([]string{"down"}, args...), out)
 	if err != nil {
 		_ = out.Close()
-		return fmt.Errorf("stop the GPU: %w", err)
+		return nil, fmt.Errorf("stop the GPU: %w", err)
 	}
 	done := make(chan error, 1)
-	go func() { done <- pr.Wait() }()
-	select {
-	case werr := <-done:
+	go func() {
+		err := pr.Wait()
 		_ = out.Close()
-		if werr != nil {
+		if err != nil {
 			if line := lastLogLine(g.log); line != "" {
-				return fmt.Errorf("the GPU didn't stop: %s", line)
+				err = errors.New(line)
 			}
-			return fmt.Errorf("the GPU didn't stop: %w", werr)
 		}
-		return nil
-	case <-ctx.Done():
-		_ = pr.Kill()
-		_ = out.Close()
-		return ctx.Err()
-	}
+		done <- err
+	}()
+	return done, nil
 }
 
 // lastLogLine is the last non-empty line of a log file, the reason up or

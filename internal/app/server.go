@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/subtle"
 	"encoding/json"
+	"errors"
 	"io/fs"
 	"log/slog"
 	"net/http"
@@ -29,14 +30,21 @@ type serverConfig struct {
 	PrefsDir   string // ~/.vramless, where app.json lives
 	GPU        GPU
 	Version    string // for /api/app/info
-	OcVersion  string // for /api/app/info
+	Release    string // the release's tag, or empty
 	UI         fs.FS  // the interface
 	Log        *slog.Logger
 	Stack      Stack                                 // nil: none
 	PickFolder func(context.Context) (string, error) // nil: no dialog
 	OpenURL    func(url string) error                // nil: no browser
 	UseProfile func(name string)                     // nil: the AWS profile isn't the app's to change
-	Run        runFunc                               // nil: runProgram
+	Opencode   *keeper                               // nil in the tests of the rest
+	SignIn     SignIn                                // nil: none
+	Command    Command                               // nil: none
+	Install    func(ctx context.Context, name string, progress func(done, total int64)) error
+	Life       context.Context                                                                 //nolint:containedctx // the window's life, for what outlives a request
+	Run        runFunc                                                                         // nil: runProgram
+	Follow     func(ctx context.Context, line func(string), name string, args ...string) error // nil: followProgram
+	Has        func(ctx context.Context, name string) bool                                     // nil: hasProgram
 }
 
 type server struct {
@@ -48,7 +56,7 @@ type server struct {
 	prefs      *prefsStore
 	gpus       *gpuCache
 	version    string
-	ocVersion  string
+	release    string
 	ui         fs.FS
 	log        *slog.Logger
 	dir        string // ~/.vramless
@@ -57,7 +65,18 @@ type server struct {
 	openURL    func(url string) error
 	useProfile func(name string)
 	run        runFunc
+	follow     func(ctx context.Context, line func(string), name string, args ...string) error
+	has        func(ctx context.Context, name string) bool
+	install    func(ctx context.Context, name string, progress func(done, total int64)) error
+	opencode   *keeper
+	signIn     SignIn
+	command    Command
+	life       context.Context //nolint:containedctx // see serverConfig
 	github     ghCache
+	ghLogin    ghConnect
+	installs   installing
+	updates    updates
+	slow       patience
 }
 
 func newServer(c serverConfig) *server {
@@ -76,7 +95,7 @@ func newServer(c serverConfig) *server {
 		prefs:      newPrefsStore(filepath.Join(c.PrefsDir, "app.json")),
 		gpus:       newGPUCache(c.GPU),
 		version:    c.Version,
-		ocVersion:  c.OcVersion,
+		release:    c.Release,
 		ui:         c.UI,
 		log:        c.Log,
 		dir:        c.PrefsDir,
@@ -85,6 +104,22 @@ func newServer(c serverConfig) *server {
 		openURL:    c.OpenURL,
 		useProfile: c.UseProfile,
 		run:        c.Run,
+		follow:     c.Follow,
+		has:        c.Has,
+		install:    c.Install,
+		opencode:   c.Opencode,
+		signIn:     c.SignIn,
+		command:    c.Command,
+		life:       c.Life,
+	}
+	if s.life == nil {
+		s.life = context.Background()
+	}
+	if s.follow == nil {
+		s.follow = followProgram
+	}
+	if s.has == nil {
+		s.has = hasProgram
 	}
 	if s.stack == nil {
 		s.stack = noStack{}
@@ -134,35 +169,19 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if route, ok := s.appRoutes()[r.URL.Path]; ok {
-		if !methodIs(r, route.methods...) {
-			methodNotAllowed(w)
-			return
-		}
-		route.serve(w, r)
-		return
-	}
 	switch {
-	case r.URL.Path == "/api/app/info":
-		if !methodIs(r, http.MethodGet, http.MethodHead) {
+	case r.URL.Path == "/api/app/wait":
+		s.slow.wait(w, r, answerWithin)
+	case strings.HasPrefix(r.URL.Path, "/api/app/"):
+		route, ok := s.appRoutes()[r.URL.Path]
+		switch {
+		case !ok:
+			http.NotFound(w, r)
+		case !methodIs(r, route.methods...):
 			methodNotAllowed(w)
-			return
+		default:
+			s.slow.patiently(w, r, answerWithin, route.serve)
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"version": s.version, "opencode": s.ocVersion, "home": homeDir(), "copies": s.copiesDir()})
-	case r.URL.Path == "/api/app/gpu":
-		if r.Method != http.MethodGet {
-			methodNotAllowed(w)
-			return
-		}
-		writeJSON(w, http.StatusOK, s.gpus.get(r.Context()))
-	case r.URL.Path == "/api/app/gpu/start" || r.URL.Path == "/api/app/gpu/stop":
-		if r.Method != http.MethodPost {
-			methodNotAllowed(w)
-			return
-		}
-		s.gpuAction(w, r, strings.TrimPrefix(r.URL.Path, "/api/app/gpu/"))
-	case r.URL.Path == "/api/app/prefs":
-		s.prefsHandler(w, r)
 	case strings.HasPrefix(r.URL.Path, "/api/oc/"):
 		s.serveOc(w, r)
 	case strings.HasPrefix(r.URL.Path, "/api/"):
@@ -186,22 +205,58 @@ type appRoute struct {
 	methods []string
 }
 
-// appRoutes are the app's own calls, beside the GPU and the preferences.
+// appRoutes are the app's own calls.
 func (s *server) appRoutes() map[string]appRoute {
 	get, post := []string{http.MethodGet}, []string{http.MethodPost}
+	flow := []string{http.MethodGet, http.MethodPost, http.MethodDelete}
 	return map[string]appRoute{
-		"/api/app/setup":        {s.setupHandler, []string{http.MethodGet, http.MethodPut}},
-		"/api/app/scores":       {s.scoresHandler, get},
-		"/api/app/usage":        {s.usageHandler, get},
-		"/api/app/account":      {s.accountHandler, get},
-		"/api/app/git":          {s.gitHandler, get},
-		"/api/app/copy":         {s.copyHandler, post},
-		"/api/app/github":       {s.githubHandler, get},
-		"/api/app/github/pr":    {s.pullHandler, post},
-		"/api/app/github/merge": {s.mergeHandler, post},
-		"/api/app/folder":       {s.folderHandler, post},
-		"/api/app/open":         {s.openHandler, post},
+		"/api/app/info":           {s.infoHandler, []string{http.MethodGet, http.MethodHead}},
+		"/api/app/prefs":          {s.prefsHandler, []string{http.MethodGet, http.MethodHead, http.MethodPut}},
+		"/api/app/gpu":            {func(w http.ResponseWriter, r *http.Request) { writeJSON(w, http.StatusOK, s.gpus.get(r.Context())) }, get},
+		"/api/app/gpu/start":      {func(w http.ResponseWriter, r *http.Request) { s.gpuAction(w, r, "start") }, post},
+		"/api/app/gpu/stop":       {func(w http.ResponseWriter, r *http.Request) { s.gpuAction(w, r, "stop") }, post},
+		"/api/app/programs":       {s.programsHandler, []string{http.MethodGet, http.MethodPost}},
+		"/api/app/update":         {s.updateHandler, get},
+		"/api/app/command":        {s.commandHandler, post},
+		"/api/app/aws":            {s.awsHandler, flow},
+		"/api/app/aws/page":       {s.awsPageHandler, post},
+		"/api/app/aws/role":       {s.awsRoleHandler, post},
+		"/api/app/openrouter":     {s.openRouterHandler, post},
+		"/api/app/setup/remove":   {s.removeHandler, post},
+		"/api/app/github/connect": {s.ghConnectHandler, flow},
+		"/api/app/setup":          {s.setupHandler, []string{http.MethodGet, http.MethodPut}},
+		"/api/app/scores":         {s.scoresHandler, get},
+		"/api/app/usage":          {s.usageHandler, get},
+		"/api/app/account":        {s.accountHandler, get},
+		"/api/app/git":            {s.gitHandler, get},
+		"/api/app/copy":           {s.copyHandler, post},
+		"/api/app/github":         {s.githubHandler, get},
+		"/api/app/github/pr":      {s.pullHandler, post},
+		"/api/app/github/merge":   {s.mergeHandler, post},
+		"/api/app/folder":         {s.folderHandler, post},
+		"/api/app/open":           {s.openHandler, post},
 	}
+}
+
+func (s *server) infoHandler(w http.ResponseWriter, _ *http.Request) {
+	v := map[string]any{"version": s.version, "opencode": "", "home": homeDir(), "copies": s.copiesDir(), "command": s.command == nil || s.command.Installed()}
+	if s.opencode != nil {
+		v["opencode"] = s.opencode.get().Version
+	}
+	writeJSON(w, http.StatusOK, v)
+}
+
+// commandHandler puts `vramless` on the person's PATH.
+func (s *server) commandHandler(w http.ResponseWriter, r *http.Request) {
+	if s.command == nil {
+		writeError(w, http.StatusConflict, errors.New("the command is installed already"))
+		return
+	}
+	if err := s.command.Install(r.Context()); err != nil {
+		writeError(w, http.StatusConflict, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func homeDir() string {

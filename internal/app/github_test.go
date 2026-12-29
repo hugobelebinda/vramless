@@ -169,7 +169,7 @@ func TestGitHubView(t *testing.T) {
 	}
 	delete(f.answers, "auth status")
 	decodeJSON(t, ask(t, s, http.MethodGet, "/api/app/github?fresh=1", "").Body.String(), &v)
-	if !strings.Contains(v.Problem, "gh auth login") {
+	if !v.SignIn || v.Problem == "" {
 		t.Errorf("signed out: %q", v.Problem)
 	}
 }

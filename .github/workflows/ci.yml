@@ -80,7 +80,13 @@ jobs:
           opencode --version
       - run: make build
       - name: The app's tests
-        run: go test ./cmd/vramless ./internal/app/... ./internal/notify
+        run: go test ./cmd/vramless ./cmd/vramless-window ./internal/app/... ./internal/notify
+      # The pinned opencode and gh are really downloaded, checked and run.
+      - name: The app installs its tools
+        if: ${{ !cancelled() }}
+        run: go test -count=1 ./internal/tools
+        env:
+          VRAMLESS_TOOLS_TEST: "1"
       - name: The window shows a page
         if: ${{ !cancelled() }}
         run: ${{ matrix.screen }} go test -count=1 -v ./cmd/vramless-window

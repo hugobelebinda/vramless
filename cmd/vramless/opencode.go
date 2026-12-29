@@ -7,7 +7,6 @@ import (
 	"io"
 	"net"
 	"os"
-	"os/exec"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -24,7 +23,7 @@ type opencodeEnv struct {
 	home   func() (string, error)
 	cwd    func() (string, error)
 	now    func() time.Time
-	look   func(string) (string, error) // exec.LookPath
+	look   func(string) (string, error) // lookProgram
 	run    opencode.RunFunc
 }
 
@@ -34,7 +33,7 @@ func realOpencodeEnv() opencodeEnv {
 		home:   os.UserHomeDir,
 		cwd:    os.Getwd,
 		now:    time.Now,
-		look:   exec.LookPath,
+		look:   lookProgram,
 		run:    opencode.Exec,
 	}
 }

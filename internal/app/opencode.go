@@ -188,7 +188,8 @@ func startOpencode(ctx context.Context, path string, environ []string, log *slog
 	case <-time.After(ocStartupTimeout):
 		return nil, fail(fmt.Errorf("app: opencode did not say where it listens within %s", ocStartupTimeout))
 	case <-ctx.Done():
-		return nil, fail(fmt.Errorf("app: start opencode: %w", ctx.Err()))
+		_ = p.stop() // it may be writing its database already
+		return nil, fmt.Errorf("app: start opencode: %w", ctx.Err())
 	}
 	return p, nil
 }

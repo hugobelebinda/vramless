@@ -1,0 +1,216 @@
+// What the app connects to: the programs it runs, AWS, GitHub and OpenRouter. Each
+// is a pop-up with one button, or, for AWS, a screen of its own.
+(() => {
+  const S = VR.state, h = VR.h, I = VR.icon, api = VR.api;
+  const mb = n => Math.round(n / 1048576);
+  const spinner = () => h("span", { class: "spin" });
+  // How far a download is, or a moving light while its size isn't known.
+  const progress = p => h("div", { class: "bar" + (p.total ? "" : " moving"), role: "progressbar", "aria-label": "Progress" },
+    h("i", { style: p.total ? `width:${Math.min(100, 100 * p.done / p.total).toFixed(1)}%` : null }));
+  const soFar = p => p.total ? `${mb(p.done)} of ${mb(p.total)} MB` : "";
+
+  // ---- the programs: opencode, gh and git
+  VR.program = name => S.programs.find(p => p.name === name) || null;
+  VR.ocReady = () => (VR.program("opencode") || {}).state === "ready";
+  let programTimer, asked = false, last = "start"; // what was last asked of opencode
+  VR.pollPrograms = async () => {
+    clearTimeout(programTimer);
+    const was = VR.ocReady();
+    try { S.programs = await api.programs(); } catch { /* the app is closing, or asks again */ }
+    const oc = VR.program("opencode"), now = VR.ocReady();
+    if (oc && oc.state === "missing" && !asked) { asked = true; VR.openDialog("opencode"); }
+    if (now && !was) { VR.closeDialog("opencode"); VR.ocStarted(); }
+    VR.set({});
+    if (!now || S.programs.some(p => p.state === "installing")) programTimer = setTimeout(VR.pollPrograms, 700);
+  };
+  const program = async (name, what) => {
+    if (name === "opencode") last = what;
+    try { await api.program(name, what); } catch (e) { VR.toast(e.message); }
+    return VR.pollPrograms();
+  };
+  VR.installProgram = name => program(name, "install");
+  VR.startOpencode = () => program("opencode", "start");
+
+  // ---- pop-ups. One is open at a time, over everything else.
+  const dialogs = {};
+  let before = null; // what had the focus
+  const shade = h("div", { id: "shade" });
+  VR.openDialog = (kind, extra) => { if (!S.dialog) before = document.activeElement; VR.set({ menu: null, dialog: { kind, ...extra } }); };
+  VR.closeDialog = kind => {
+    if (!S.dialog || (kind && S.dialog.kind !== kind)) return;
+    if (S.dialog.leave) S.dialog.leave();
+    VR.set({ dialog: null });
+    if (before && before.isConnected) before.focus();
+    before = null;
+  };
+  VR.drawDialog = morph => {
+    if (!shade.isConnected) document.body.append(shade);
+    const d = S.dialog && dialogs[S.dialog.kind](S.dialog), opening = d && !shade.firstChild;
+    morph(shade, h("div", { id: "shade", class: d ? "on" : "" }, d && h("div", { class: "dialog", role: "dialog", "aria-modal": "true", "aria-label": d.title, tabindex: -1 },
+      h("div", { class: "in" }, d.icon && h("div", { class: "marks" }, d.icon), h("h1", {}, d.title), d.body),
+      h("div", { class: "row end" }, d.actions))));
+    document.getElementById("app").inert = !!d; // the keyboard stays in the pop-up
+    if (opening) (shade.querySelector(".btn.primary") || shade.firstChild).focus();
+  };
+  const button = (text, fn, primary, off) => h("button", { class: "btn" + (primary ? " primary" : " plain"), disabled: off, onclick: fn }, text);
+  const say = text => h("p", { class: "muted" }, text);
+  const wrong = text => text && h("p", { class: "err" }, text);
+
+  dialogs.opencode = () => {
+    const p = VR.program("opencode") || { state: "missing" }, close = () => VR.closeDialog();
+    if (p.state === "installing" || p.state === "starting")
+      return { title: p.state === "starting" ? "Starting opencode" : "Installing opencode", body: [say("You can set up the rest in the meantime."), progress(p), h("p", { class: "note num" }, soFar(p) || " ")], actions: button("Hide", close) };
+    if (p.state === "failed" && last === "install") return { title: "opencode wasn't installed", body: wrong(p.error), actions: [button("Not now", close), button("Try again", () => VR.installProgram("opencode"), true)] };
+    if (p.state === "failed") return { title: "opencode didn't start", body: wrong(p.error), actions: [button("Not now", close), button("Install it again", () => VR.installProgram("opencode")), button("Try again", VR.startOpencode, true)] };
+    return { title: "Install opencode", body: [say("It is the open source agent that reads your code, edits it and runs commands. Vramless works on top of it."),
+      p.error && !/isn't on this computer/.test(p.error) && h("p", { class: "note" }, p.error[0].toUpperCase() + p.error.slice(1) + ".")],
+    actions: [button("Not now", close), button("Install", () => VR.installProgram("opencode"), true)] };
+  };
+  // Where a task would start while opencode isn't there.
+  VR.needsOpencode = () => {
+    const p = VR.program("opencode");
+    if (!p || ["ready", "starting"].includes(p.state)) return null;
+    return h("div", { class: "ask" }, h("div", { class: "grow" }, p.state === "installing" ? "Installing opencode" : p.state === "failed" ? (last === "install" ? "opencode wasn't installed" : "opencode didn't start") : "Tasks need opencode",
+      h("div", { class: "muted cut", style: "font-size:var(--sm)" }, p.state === "installing" ? soFar(p) || "One moment" : p.state === "failed" ? p.error : "The open source agent that Vramless runs")),
+    p.state === "installing" ? spinner() : h("button", { class: "btn primary", onclick: () => p.state === "failed" ? VR.openDialog("opencode") : VR.installProgram("opencode") }, p.state === "failed" ? "Fix it" : "Install"));
+  };
+
+  // ---- GitHub, through its own command line tool and a one-time code
+  let ghTimer;
+  const pollGitHub = async () => {
+    clearTimeout(ghTimer);
+    try { S.ghLogin = await api.ghLogin(); } catch { /* asks again */ }
+    if (S.ghLogin.state === "done") { VR.closeDialog("github"); VR.toast("GitHub is connected"); VR.set({ github: null }); VR.loadGitHub(true); return; }
+    VR.set({});
+    if (["installing", "browser"].includes(S.ghLogin.state)) ghTimer = setTimeout(pollGitHub, 1000);
+  };
+  VR.connectGitHub = async () => {
+    S.ghLogin = { state: "installing" };
+    VR.openDialog("github", { leave: () => { clearTimeout(ghTimer); if (S.ghLogin.state !== "done") api.ghCancel().catch(() => {}); } });
+    try { S.ghLogin = await api.ghConnect(); } catch (e) { return VR.set({ ghLogin: { state: "failed", error: e.message } }); }
+    pollGitHub();
+  };
+  dialogs.github = () => {
+    const g = S.ghLogin, cancel = button("Cancel", () => VR.closeDialog());
+    if (g.state === "failed") return { title: "GitHub isn't connected", body: wrong(g.error), actions: [cancel, button("Try again", VR.connectGitHub, true)] };
+    if (g.state === "browser" && g.code) return { title: "Enter this code on GitHub", body: [
+      h("button", { class: "code", title: "Copy the code", onclick: () => navigator.clipboard.writeText(g.code).then(() => VR.toast("Copied"), () => {}) }, g.code),
+      h("p", { class: "note row" }, spinner(), "Waiting for GitHub in your browser")], actions: [cancel, h("button", { class: "btn", onclick: () => VR.openPage("https://github.com/login/device") }, "Open the page again")] };
+    return { title: "Connecting GitHub", body: [say("For pull requests, issues and pushing branches."), progress(g), h("p", { class: "note num" }, soFar(g) || " ")], actions: cancel };
+  };
+
+  // ---- OpenRouter: the person authorizes Vramless there, and the key goes to their AWS account
+  dialogs.openrouter = d => ({ title: "Connect OpenRouter", body: [say("Authorize Vramless in your browser. The key is stored in your own AWS account, and only requests with zero data retention are sent."),
+    d.busy && h("p", { class: "note row" }, spinner(), "Waiting for OpenRouter in your browser"), wrong(d.error)],
+  actions: [button("Cancel", () => VR.closeDialog()), button("Connect", async () => {
+    VR.set({ dialog: { ...S.dialog, busy: true, error: null } });
+    try { await api.openRouter(); } catch (e) { if (!VR.connects(e, d.then) && S.dialog && S.dialog.kind === "openrouter") VR.set({ dialog: { ...S.dialog, busy: false, error: e.message } }); return; }
+    if (!S.dialog || S.dialog.kind !== "openrouter") return; // the person left it
+    VR.closeDialog("openrouter");
+    if (d.then) d.then();
+  }, true, d.busy)] });
+
+  // ---- deleting the GPU from AWS
+  dialogs.remove = d => ({ title: "Delete your GPU from AWS?", body: [say("This removes everything Vramless made in your AWS account. Your tasks, code and usage stay on this computer."),
+    h("div", { class: "list" }, h("div", { class: "kv" }, h("div", { class: "grow" }, "Delete the model's files too", h("div", { class: "sub" }, d.weights ? "They are downloaded again next time" : "AWS bills their storage while they stay")),
+      VR.switch("Delete the model's files too", !!d.weights, () => VR.set({ dialog: { ...S.dialog, weights: !d.weights } })))), wrong(d.error)],
+  actions: [button("Cancel", () => VR.closeDialog()), h("button", { class: "btn danger", disabled: d.busy, onclick: async () => {
+    VR.set({ dialog: { ...S.dialog, busy: true, error: null } });
+    try { await api.removeSetup(!!d.weights); } catch (e) { if (!VR.connects(e)) VR.set({ dialog: S.dialog && { ...S.dialog, busy: false, error: e.message } }); return; }
+    VR.closeDialog("remove");
+    VR.toast("Deleting it from AWS");
+    VR.refreshGpu();
+  } }, d.busy ? "Deleting" : "Delete")] });
+
+  // An action failed because something isn't connected: connect it, then go on with then.
+  VR.connects = (e, then) => {
+    if (e.needs === "aws") { VR.closeDialog(); VR.openConnect({ then, again: true }); return true; }
+    if (e.needs === "openrouter") { VR.openDialog("openrouter", { then }); return true; }
+    return false;
+  };
+
+  // ---- AWS: a screen like the setup's
+  let awsTimer;
+  const pollAws = async () => {
+    clearTimeout(awsTimer);
+    try { S.aws = await api.aws(); } catch { /* asks again */ }
+    if (S.aws.state === "done") return connected();
+    VR.set({});
+    if (S.aws.state === "browser") awsTimer = setTimeout(pollAws, 1000);
+  };
+  async function connected() {
+    S.aws = { state: "checking" };
+    S.scores = null;
+    VR.set({});
+    await Promise.all([VR.loadPrefs(), VR.loadAccount()]);
+    VR.refreshGpu();
+    if (!S.account.account) return VR.set({ aws: { state: "failed", error: S.account.problem || "AWS doesn't accept this sign-in." } });
+    const { then, back } = S.connect || {};
+    S.aws = { state: "idle" };
+    if (S.view === "connect") VR.go(back || "new", { connect: null });
+    if (then) then(); else if (S.setup && !S.setup.configured) VR.openSetup(); else VR.toast("Connected to AWS");
+  }
+  const signIn = async request => {
+    S.aws = { state: "browser" };
+    VR.set({});
+    try { await api.awsSignIn(request); } catch (e) { return VR.set({ aws: { state: "failed", error: e.message } }); }
+    pollAws();
+  };
+  // again renews the sign-in the profile has, without asking how.
+  VR.openConnect = async ({ then, again } = {}) => {
+    if (S.view !== "connect") S.connect = { then, back: S.view };
+    S.aws = { state: again && !S.account ? "checking" : "idle" };
+    VR.go("connect");
+    if (!S.account) await VR.loadAccount();
+    if (again && ["console", "company"].includes(S.account.style)) return signIn({ how: "again" });
+    if (S.aws.state === "checking") VR.set({ aws: { state: "idle" } });
+  };
+  const leave = () => {
+    clearTimeout(awsTimer);
+    if (S.aws.state === "browser" || S.aws.state === "choose") api.awsCancel().catch(() => {});
+    const back = S.connect && S.connect.back;
+    VR.go(back && back !== "connect" && !(back === "setup" && !S.choice) ? back : "new", { connect: null, aws: { state: "idle" } });
+  };
+  const stop = () => { clearTimeout(awsTimer); api.awsCancel().catch(() => {}); VR.set({ aws: { state: "idle" } }); };
+
+  function ways() {
+    const a = S.aws, c = S.connect || {}, others = ((S.account && S.account.profiles) || []).filter(p => p !== "default" || S.account.style);
+    const row = (name, sub, control) => h("div", { class: "kv" }, h("div", { class: "grow" }, name, h("div", { class: "sub" }, sub)), control);
+    const company = () => signIn({ how: "company", address: c.address || "" });
+    return [h("h1", {}, "Connect your AWS account"),
+      h("p", { class: "lead" }, "Your GPU runs in your own AWS account. You sign in on AWS's page, and Vramless never sees your password."),
+      a.state === "failed" && wrong(a.error),
+      h("button", { class: "btn primary big", onclick: () => signIn({ how: "console" }) }, "Sign in with AWS"),
+      h("div", { class: "list" },
+        c.company ? h("div", { class: "kv" }, h("input", { class: "field grow", "data-key": "company", "aria-label": "Your company's AWS address", placeholder: "company.awsapps.com/start", value: c.address || "",
+          oninput: e => { c.address = e.target.value; VR.set({}); }, onkeydown: e => { if (e.key === "Enter" && c.address) company(); } }),
+          h("button", { class: "btn", disabled: !c.address, onclick: company }, "Continue"))
+          : row("Through your company", "Your company's own AWS address", h("button", { class: "btn", onclick: () => { c.company = true; VR.set({}); requestAnimationFrame(() => document.querySelector("[data-key=company]")?.focus()); } }, "Sign in")),
+        row("New to AWS", "It asks for an email and a card", h("button", { class: "btn", onclick: () => signIn({ how: "create" }) }, "Create an account")),
+        others.length > 0 && row("Already on this computer", "A profile of the AWS command line", VR.menu({ key: "connect-profile", label: "AWS profile", text: "Choose", value: null, options: others.map(n => ({ id: n, name: n })), pick: async n => {
+          VR.set({ aws: { state: "checking" } });
+          try { await VR.savePrefs({ profile: n }); } catch (e) { return VR.set({ aws: { state: "failed", error: e.message } }); }
+          connected();
+        } })))];
+  }
+  function choices() {
+    return [h("h1", {}, "Choose an account"), h("p", { class: "lead" }, "Your GPU will run in it. Making it needs a role that may create resources."),
+      h("div", { class: "list" }, S.aws.roles.map(r => h("button", { class: "pick", onclick: async () => {
+        VR.set({ aws: { state: "checking" } });
+        try { await api.awsRole(r.account, r.role); } catch (e) { return VR.set({ aws: { state: "failed", error: e.message } }); }
+        pollAws();
+      } }, h("span", { class: "grow cut" }, r.name || r.account, r.name && h("span", { class: "faint num" }, "  " + r.account)), h("span", { class: "faint cut" }, r.role), I("chevron-right", 14)))),
+      !S.aws.roles.length && h("p", { class: "err" }, "Your company gives you no AWS account yet. Ask whoever manages AWS there.")];
+  }
+  VR.views.connect = () => {
+    const a = S.aws, waiting = a.state === "browser", main = waiting ? [h("h1", {}, "Finish in your browser"), h("p", { class: "lead" }, "Sign in on AWS's page. This window goes on by itself."),
+      h("p", { class: "row muted wait" }, spinner(), "Waiting for AWS"),
+      h("div", { class: "row" }, h("button", { class: "btn", onclick: () => api.awsPage().catch(e => VR.toast(e.message)) }, "Open the page again"), h("button", { class: "btn plain", onclick: stop }, "Cancel"))]
+      : a.state === "checking" ? [h("h1", {}, "Connect your AWS account"), h("p", { class: "row muted wait" }, spinner(), "Checking your AWS account")]
+      : a.state === "choose" ? choices() : ways();
+    return { body: h("div", { class: "setup" },
+      h("header", { class: "head" }, h("img", { src: "logo.svg", width: 18, height: 18, alt: "" }), h("b", {}, "Vramless"), h("span", { class: "grow" }), h("button", { class: "btn plain", onclick: leave }, S.setup && S.setup.configured ? "Close" : "Not now")),
+      h("div", { class: "body", "data-scroll": "connect" }, h("div", { class: "form narrow" }, main))) };
+  };
+  VR.leaveConnect = leave;
+})();

@@ -255,7 +255,7 @@ func TestServerKeyAndCookie(t *testing.T) {
 }
 
 func TestServerRoutes(t *testing.T) {
-	s := testServer(t, serverConfig{Version: "v1.2.3", OcVersion: "2.5.1"})
+	s := testServer(t, serverConfig{Version: "v1.2.3", Opencode: &keeper{status: Program{Version: "2.5.1"}}})
 	hdr := map[string]string{"Cookie": cookieFor("8080")}
 
 	// The interface's files, from the embedded (here: mapped) FS.
@@ -269,7 +269,7 @@ func TestServerRoutes(t *testing.T) {
 	if w.Code != http.StatusOK {
 		t.Fatalf("info answered %d", w.Code)
 	}
-	var info map[string]string
+	var info map[string]any
 	decodeJSON(t, w.Body.String(), &info)
 	if info["version"] != "v1.2.3" || info["opencode"] != "2.5.1" {
 		t.Errorf("info = %v", info)
@@ -372,6 +372,14 @@ func TestServerGPUContextsOutliveTheRequest(t *testing.T) {
 	time.Sleep(50 * time.Millisecond)
 	close(release)
 	<-done
+	clean := func() bool {
+		gpu.mu.Lock()
+		defer gpu.mu.Unlock()
+		return gpu.statusCtxClean
+	}
+	for end := time.Now().Add(5 * time.Second); !clean() && time.Now().Before(end); {
+		time.Sleep(5 * time.Millisecond) // the call goes on without the request
+	}
 
 	gpu.mu.Lock()
 	defer gpu.mu.Unlock()

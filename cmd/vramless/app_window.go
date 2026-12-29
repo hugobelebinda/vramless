@@ -5,6 +5,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/momoElbn/vramless/internal/app"
 )
@@ -16,8 +17,8 @@ const envWindowBinary = "VRAMLESS_WINDOW_BINARY"
 // windowProgram returns vramless-window, the program that draws the window on
 // macOS and Linux: $VRAMLESS_WINDOW_BINARY when set, else vramless-window next
 // to the CLI after following symlinks (as agentBinary does; Homebrew links
-// vramless into its bin, so the link is followed first). On Windows the window
-// is the CLI's own: "".
+// vramless into its bin, so the link is followed first). In a whole Vramless.app
+// it is the bundle's own program. On Windows the window is the CLI's own: "".
 func (e cloudEnv) windowProgram() (string, error) {
 	if e.goos == "windows" {
 		return "", nil
@@ -34,6 +35,9 @@ func (e cloudEnv) windowProgram() (string, error) {
 			exe = real
 		}
 		candidates = []string{filepath.Join(filepath.Dir(exe), "vramless-window")}
+		if bundle, ok := strings.CutSuffix(filepath.ToSlash(exe), bundleCLI); ok {
+			candidates = []string{filepath.FromSlash(bundle + "/Contents/MacOS/Vramless")}
+		}
 	}
 	for _, path := range candidates {
 		if _, err := os.Stat(path); err == nil {

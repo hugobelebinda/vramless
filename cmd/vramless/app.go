@@ -9,8 +9,6 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
-	"slices"
-	"sync"
 	"syscall"
 	"time"
 
@@ -20,9 +18,9 @@ import (
 	"github.com/momoElbn/vramless/internal/app"
 	"github.com/momoElbn/vramless/internal/awsx"
 	"github.com/momoElbn/vramless/internal/config"
-	"github.com/momoElbn/vramless/internal/opencode"
 	"github.com/momoElbn/vramless/internal/private"
 	"github.com/momoElbn/vramless/internal/tf"
+	"github.com/momoElbn/vramless/internal/tools"
 	"github.com/momoElbn/vramless/internal/version"
 )
 
@@ -111,68 +109,71 @@ func appLogFile(env cloudEnv) (*os.File, error) {
 
 func runApp(ctx context.Context, out, errOut io.Writer, load catalogLoader, env cloudEnv, flag string,
 	run func(context.Context, app.Options) error, win *app.Window) error {
-	v, err := opencode.DetectVersion(ctx, env.look, env.run)
-	if errors.Is(err, opencode.ErrNotInstalled) {
-		return fmt.Errorf("%w: the app needs opencode %d.x (https://opencode.ai/docs)", err, opencode.SupportedMajor)
-	}
-	if err != nil {
-		return fmt.Errorf("find the opencode version: %w", err)
-	}
-	if err := v.Check(); err != nil {
-		return fmt.Errorf("%w; install opencode %d.x", err, opencode.SupportedMajor)
-	}
-	path, err := env.look("opencode")
-	if err != nil {
-		return fmt.Errorf("find opencode: %w", err)
-	}
 	home, err := env.home()
 	if err != nil {
 		return fmt.Errorf("home directory: %w", err)
 	}
+	if exe, err := env.executable(); err == nil {
+		if err := misplaced(exe); err != nil {
+			return err
+		}
+	}
 	dir := filepath.Join(home, ".vramless")
+	if os.Getenv(envNoIMDS) == "" {
+		// This is a person's computer, not an EC2 instance: without this, a
+		// person without credentials waits for one's answer.
+		_ = os.Setenv(envNoIMDS, "true")
+	}
 	original, wasSet := os.LookupEnv("AWS_PROFILE")
 	profile := useProfile(original, wasSet)
 	if saved := app.SavedProfile(dir); saved != "" {
 		profile(saved)
 	}
-	environ, note := gpuEnviron(ctx, env, load, flag)
-	if note != "" {
-		fmt.Fprintln(out, note)
+	toolsDir := tools.Dir(home)
+	if _, err := os.Stat(toolsDir); err == nil {
+		_ = os.Setenv("PATH", os.Getenv("PATH")+string(os.PathListSeparator)+toolsDir) // gh, when the app installed it
+	}
+	reload := make(chan struct{}, 1)
+	changed := func() {
+		// The first start makes the key opencode sends, a change of model another
+		// model, and a sign-in lets the app read them.
+		select {
+		case reload <- struct{}{}:
+		default: // it is about to look already
+		}
 	}
 	gpu := newStackGPU(env, load, flag)
 	gpu.coding = results.NewestCoding
-	reload := make(chan []string, 1)
-	var mu sync.Mutex
-	gpu.started = func() {
-		mu.Lock()
-		defer mu.Unlock()
-		// The first start makes the key opencode sends, and a change of model
-		// another model: opencode needs both in its environment.
-		if next, _ := gpuEnviron(ctx, env, load, flag); !slices.Equal(next, environ) {
-			environ = next
-			select {
-			case reload <- next:
-			case <-ctx.Done():
-			}
-		}
-	}
+	gpu.started = changed
+	release := version.Version
 	return run(ctx, app.Options{
-		Version:         version.Get().String(),
-		Opencode:        path,
-		OpencodeVersion: v.String(),
-		Environ:         environ,
-		Reload:          reload,
-		GPU:             gpu,
-		Stack:           gpu,
-		PickFolder:      win.PickFolder,
-		OpenURL:         env.frontier.browser,
-		UseProfile:      profile,
-		Dir:             dir,
-		Open:            win.Open,
-		Logger:          slog.New(slog.NewTextHandler(errOut, &slog.HandlerOptions{Level: slog.LevelWarn})),
-		Out:             out,
+		Version:      version.Get().String(),
+		Release:      release,
+		FindOpencode: func(ctx context.Context) (app.Opencode, error) { return findOpencode(ctx, env, toolsDir) },
+		Install:      app.InstallTool(toolsDir),
+		Environ: func(ctx context.Context) []string {
+			environ, note := gpuEnviron(ctx, env, load, flag)
+			if note != "" {
+				fmt.Fprintln(out, note)
+			}
+			return environ
+		},
+		Reload:     reload,
+		GPU:        gpu,
+		Stack:      gpu,
+		SignIn:     newSignIn(env.frontier.browser, profile, func(string) { changed() }),
+		Command:    newCommandLink(env),
+		PickFolder: win.PickFolder,
+		OpenURL:    env.frontier.browser,
+		UseProfile: profile,
+		Dir:        dir,
+		Open:       win.Open,
+		Logger:     slog.New(slog.NewTextHandler(errOut, &slog.HandlerOptions{Level: slog.LevelWarn})),
+		Out:        out,
 	})
 }
+
+const envNoIMDS = "AWS_EC2_METADATA_DISABLED"
 
 // gpuEnviron is env's environment with the stack's key and model for one
 // opencode process, when the stack is deployed or has no GPU. opencode starts

@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
@@ -182,7 +181,7 @@ func (g *stackGPU) Scores(ctx context.Context, fresh bool) (app.Scores, error) {
 	}
 	v, err := readRegions(ctx, g.env, cat)
 	if err != nil {
-		return app.Scores{}, g.signIn(ctx, err)
+		return app.Scores{}, g.orSignIn(ctx, err)
 	}
 	out := app.Scores{At: g.env.now().UTC(), Types: map[string]map[string]app.Score{}, Quotas: map[string]app.Quota{}}
 	for _, t := range v.Tiers {
@@ -205,19 +204,6 @@ func (g *stackGPU) Scores(ctx context.Context, fresh bool) (app.Scores, error) {
 		_ = os.WriteFile(path, data, 0o600) // only a copy: the next question asks AWS again
 	}
 	return out, nil
-}
-
-// signIn says what to do when err comes from missing or expired credentials:
-// it is the first thing a new person meets, and AWS's own text is long.
-func (g *stackGPU) signIn(ctx context.Context, err error) error {
-	clients, cerr := g.env.awsClients(ctx, config.Regions[0])
-	if cerr == nil {
-		if _, cerr = awsx.Account(ctx, clients.STS); cerr == nil {
-			return err // the credentials work: it is something else
-		}
-	}
-	slog.Warn("the AWS credentials don't work", slog.String("error", cerr.Error()))
-	return errors.New("You aren't signed in to AWS. In a terminal, run aws sso login (the first time, aws configure).") //nolint:staticcheck,revive // ST1005: a sentence on the screen
 }
 
 // Save changes the stack's settings. Another GPU, region or model, and the
@@ -249,7 +235,7 @@ func (g *stackGPU) Save(ctx context.Context, c app.SetupChange) error {
 		return err
 	}
 	if deployed.Region != "" && deployed.Region != c.Region {
-		return fmt.Errorf("your GPU is set up in %s and can't move: delete it first with `vramless down --remove` in a terminal", city(deployed.Region))
+		return fmt.Errorf("your GPU is set up in %s and can't move: delete it from AWS first, in the settings", city(deployed.Region))
 	}
 	want, err := changed(r, cat, c)
 	if err != nil {
@@ -267,6 +253,9 @@ func (g *stackGPU) Save(ctx context.Context, c app.SetupChange) error {
 	first := !config.Configured(r.path, r.name)
 	moved := first || c.GPU && (r.stack.NoGPU() || current != c.Model || r.stack.Region != c.Region)
 	if moved {
+		if out := g.signedOut(ctx); out != nil {
+			return out
+		}
 		if err := g.runInit(ctx, r, want); err != nil {
 			return err
 		}
@@ -370,9 +359,9 @@ func (g *stackGPU) openRouterConnected(ctx context.Context, r stackRef) error {
 	}
 	if _, err := awsx.ReadSecret(ctx, clients.SSM, awsx.OpenRouterKeyParam(r.name)); err != nil {
 		if errors.Is(err, awsx.ErrNotFound) {
-			return errors.New("connect OpenRouter first: run `vramless init --provider openrouter` in a terminal")
+			return app.Needs{What: "openrouter", Text: "Connect OpenRouter first"}
 		}
-		return err
+		return g.orSignIn(ctx, err)
 	}
 	return nil
 }
@@ -565,10 +554,9 @@ func gpuCost(gpu *meter.GPU) *float64 {
 
 // Account is who the credentials belong to, and the profiles there are.
 func (g *stackGPU) Account(ctx context.Context) (app.Account, error) {
-	v := app.Account{Profile: os.Getenv("AWS_PROFILE"), Profiles: awsProfiles()}
-	if v.Profile == "" {
-		v.Profile = "default"
-	}
+	files := awsFiles()
+	v := app.Account{Profile: awsProfile(), Profiles: files.Profiles()}
+	v.Style = string(files.Style(v.Profile))
 	if !slices.Contains(v.Profiles, v.Profile) {
 		v.Profiles = append([]string{v.Profile}, v.Profiles...)
 	}
@@ -576,53 +564,22 @@ func (g *stackGPU) Account(ctx context.Context) (app.Account, error) {
 	if err != nil {
 		return v, err
 	}
+	if out := g.signedOut(ctx); out != nil {
+		v.Problem = out.Error()
+		return v, nil
+	}
 	clients, err := g.env.awsClients(ctx, r.stack.Region)
 	if err != nil {
 		v.Problem = err.Error()
 		return v, nil
 	}
-	account, check := awsx.Credentials(ctx, clients, false)
-	if account == "" {
-		v.Problem = strings.TrimSuffix(check.Problem+": "+check.Fix, ": ")
+	account, err := awsx.Account(ctx, clients.STS)
+	if err != nil {
+		v.Problem = "AWS doesn't answer: are you online?"
 		return v, nil
 	}
 	v.Account = account[max(0, len(account)-4):]
 	return v, nil
-}
-
-// awsProfiles are the names in the AWS config files, without reading a key.
-func awsProfiles() []string {
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return []string{}
-	}
-	names := []string{}
-	for env, file := range map[string]string{"AWS_CONFIG_FILE": "config", "AWS_SHARED_CREDENTIALS_FILE": "credentials"} {
-		path := os.Getenv(env)
-		if path == "" {
-			path = filepath.Join(home, ".aws", file)
-		}
-		data, err := os.ReadFile(path) //nolint:gosec // G703: the AWS CLI's own files, where its variables say
-		if err != nil {
-			continue
-		}
-		for line := range strings.SplitSeq(string(data), "\n") {
-			line = strings.TrimSpace(line)
-			if !strings.HasPrefix(line, "[") || !strings.HasSuffix(line, "]") {
-				continue
-			}
-			name := strings.TrimSpace(line[1 : len(line)-1])
-			profile, ok := strings.CutPrefix(name, "profile ")
-			if !ok && name != "default" && file == "config" {
-				continue // an sso-session or services section
-			}
-			if profile = strings.TrimSpace(profile); !slices.Contains(names, profile) {
-				names = append(names, profile)
-			}
-		}
-	}
-	slices.Sort(names)
-	return names
 }
 
 // useProfile makes every AWS call and every command the app runs use the

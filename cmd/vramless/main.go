@@ -28,8 +28,9 @@ func main() {
 
 const rootLong = `Run open coding models on a scale-to-zero GPU in your own AWS account.
 
-These are the four commands for every day. "vramless help --all" lists the
-others, which are for scripts and for looking under the hood.`
+"vramless app" opens the desktop app, which does everything. The other commands
+do the same from a terminal. "vramless help --all" lists the rest, which are for
+scripts and for looking under the hood.`
 
 func newRootCmd() *cobra.Command { return buildRoot(models.Load, realCloudEnv()) }
 
@@ -52,13 +53,12 @@ func buildRoot(load catalogLoader, env cloudEnv) *cobra.Command {
 	}
 	root.CompletionOptions.HiddenDefaultCmd = true
 	root.SetHelpCommand(newHelpCmd(root))
-	// Cobra lists a command named help even when it is hidden: only the four
+	// Cobra lists a command named help even when it is hidden: only the
 	// everyday commands belong in --help.
 	root.SetUsageTemplate(strings.ReplaceAll(root.UsageTemplate(), `(or .IsAvailableCommand (eq .Name "help"))`, `.IsAvailableCommand`))
 
-	everyday := []*cobra.Command{newInitCmd(load, env), newUpCmd(load, env), newDownCmd(env), newStatusCmd(load, env)}
+	everyday := []*cobra.Command{newAppCmd(load, env), newInitCmd(load, env), newUpCmd(load, env), newDownCmd(env), newStatusCmd(load, env)}
 	others := []*cobra.Command{
-		newAppCmd(load, env),
 		newLogsCmd(env), newServeCmd(load, new(net.ListenConfig).Listen, env), newModelsCmd(load, results.NewestCoding, env),
 		newCostCmd(load, time.Now, env.frontier.openRouter, env), newOpencodeCmd(load, env.opencodeEnv), newVersionCmd(), newNotifyTestCmd(env), newTeamCmd(env), newScoresCmd(load, env),
 	}

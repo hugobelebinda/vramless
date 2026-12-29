@@ -153,12 +153,20 @@ const stateWith = extra => Object.assign(VR.newState(), { setup, gpu: { state: "
 
 test("who answers follows the GPU and the frontier model", () => {
   const who = (extra, m) => { const a = VR.answers(stateWith(extra), m); return [a.text, a.logo, !!a.own]; };
-  same(who({}, gpuModel), ["Ergo", null, true]);
+  same(who({}, gpuModel), ["Ergo", "amazon", true]);
   same(who({ gpu: { state: "ready" } }, gpuModel), ["Qwen4", "qwen", true]);
   same(who({ setup: { ...setup, fallback: "off" } }, gpuModel), ["Qwen4", "qwen", true]);
-  same(who({ setup: { ...setup, gpu: false } }, gpuModel), ["Ergo", null, false], "without a GPU nothing is started");
-  same(who({}, { providerID: "vramless", id: "vramless/ergo" }), ["Ergo", null, false]);
+  same(who({ setup: { ...setup, gpu: false } }, gpuModel), ["Ergo", "amazon", false], "without a GPU nothing is started");
+  same(who({}, { providerID: "vramless", id: "vramless/ergo" }), ["Ergo", "amazon", false]);
   same(who({}, { providerID: "local", id: "m" }), ["Mine", null, false]);
+});
+
+test("every frontier model of the catalog has its maker's logo", () => {
+  const brands = { "ergo Amazon Ergo 1.0": "amazon", "kimi-k3.1 Kimi K3.1": "kimi", "deepseek-v3.2 DeepSeek V3.2": "deepseek", "minimax-m2.5 MiniMax M2.5": "minimax", "haiku Claude Haiku 5.5": "claude", "sonnet Claude Sonnet 5.5": "claude" };
+  for (const [name, brand] of Object.entries(brands)) assert.equal(VR.brand(name), brand);
+  assert.equal(VR.brand("amazon-bedrock/anthropic.claude-haiku"), "claude", "Bedrock's name comes last");
+  assert.equal(VR.brand("grok-code"), null);
+  for (const brand of Object.keys(VR.BRANDS)) assert.ok(readFileSync(path.join(here, "..", "ui", "logos", brand + ".svg"), "utf8").startsWith("<svg"));
 });
 
 test("with hybrid on, plan and build change the model, and only Vramless's own", () => {

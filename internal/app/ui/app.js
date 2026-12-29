@@ -39,7 +39,7 @@
   VR.modelLogo = (model, size) => {
     const brand = typeof model === "string" ? model : VR.brand(model && model.id);
     if (!brand) return null;
-    const name = brand === "qwen" ? "Qwen" : "Muse";
+    const name = VR.BRANDS[brand][0];
     return h("img", { class: "mlogo", src: `logos/${brand}.svg`, width: size, height: size, alt: name, title: name });
   };
   // The name a folder goes by: its last part.
@@ -58,7 +58,7 @@
     const cls = m.iconOnly ? "icon" + (open || m.value !== m.options[0].id ? " on" : "") : m.who ? "who" : "pick-menu" + (m.bare ? " bare" : "");
     return h("button", { class: cls, "data-key": "menu-" + m.key, "aria-label": m.label, title: m.title || m.label, "aria-haspopup": "menu", "aria-expanded": String(open), disabled: m.disabled,
       onclick: () => VR.set({ menu: open ? null : m.key }) },
-      m.icon && I(m.icon, m.iconOnly ? 16 : 14),
+      m.icon && I(m.icon, m.iconOnly ? 16 : 14), !m.who && !m.iconOnly && now && VR.modelLogo(now.logo || "", 15),
       !m.iconOnly && [h("span", { class: "cut" }, m.text || (now ? now.name : "…")), m.who ? VR.modelLogo(m.logo, 17) : I("chevron-down", 12)]);
   };
   const closeMenu = () => { const key = S.menu; VR.set({ menu: null }); app.querySelector(`[data-key="menu-${key}"]`)?.focus(); };
@@ -69,7 +69,7 @@
       const all = [...layer.firstChild.querySelectorAll("button")], d = { ArrowDown: 1, ArrowUp: -1 }[e.key];
       if (d && all.length) { e.preventDefault(); all[(all.indexOf(document.activeElement) + d + all.length) % all.length].focus(); }
     } }, m.options.map(o => h("button", { role: "menuitemradio", "aria-checked": String(o.id === m.value), onclick: () => { closeMenu(); m.pick(o.id); } },
-      I("check", 14), h("span", { class: "grow" }, o.name, o.sub && h("small", {}, o.sub)))),
+      I("check", 14), h("span", { class: "grow" }, o.name, o.sub && h("small", {}, o.sub)), VR.modelLogo(o.logo || "", 16))),
       !m.options.length && h("p", { class: "note" }, "Nothing to choose from."), m.note && h("p", { class: "note" }, m.note));
     m.options.forEach((o, i) => { if (o.id !== m.value) el.children[i].firstChild.classList.add("no"); });
     morph(layer, h("div", { id: "menus" }, el));
@@ -85,7 +85,7 @@
   const cellWidth = g => 6 * Math.ceil(42 * Math.max(0, Math.min(1, (g.full ? g.left / g.full : 0)))) + "px";
   VR.gpuAction = async what => {
     try { await (what === "start" ? VR.api.gpuStart() : VR.api.gpuStop()); }
-    catch (e) { return VR.toast(e.message); }
+    catch (e) { return VR.connects(e, () => VR.gpuAction(what)) || VR.toast(e.message); }
     pollGpu(); // the answer comes fast while it starts or stops
   };
   let gpuTimer;
@@ -115,10 +115,10 @@
   VR.gpuBox = () => {
     const g = S.gpu || { state: "wait" }, s = S.setup, frontier = VR.frontierOf(s, s && s.fallback);
     const state = g.state === "not_deployed" ? "off" : ["unknown", "wait"].includes(g.state) ? "none" : g.state;
-    const word = { none: "No GPU", off: "GPU off", starting: "Starting", ready: "GPU ready", stopping: "Turning off", not_deployed: "No GPU yet", unknown: "Can't see your GPU", wait: "GPU" }[g.state] || g.state;
-    const place = g.state === "none" ? (frontier ? frontier.name + " answers" : "") : g.state === "not_deployed" ? "Choose one to start" : g.place || VR.placeName(s);
+    const word = { none: "No GPU", off: "GPU off", starting: "Starting", ready: "GPU ready", stopping: "Turning off", not_deployed: "No GPU yet", unknown: g.sign_in ? "Not connected" : "Can't see your GPU", wait: "GPU" }[g.state] || g.state;
+    const place = g.state === "none" ? (frontier ? frontier.name + " answers" : "") : g.state === "not_deployed" ? "Choose one to start" : g.sign_in ? g.problem : g.place || VR.placeName(s);
     const button = (text, label, fn) => h("button", { class: "btn small", "aria-label": label, onclick: fn }, text);
-    const action = g.state === "none" ? button("Add", "Add a GPU", VR.openSetup) : g.state === "not_deployed" ? button("Set up", "Set up a GPU", VR.openSetup)
+    const action = g.sign_in ? button("Sign in", "Sign in to AWS", () => VR.openConnect({ again: true })) : g.state === "none" ? button("Add", "Add a GPU", VR.openSetup) : g.state === "not_deployed" ? button("Set up", "Set up a GPU", VR.openSetup)
       : g.state === "off" ? button("Start", "Start the GPU", () => VR.gpuAction("start")) : ["ready", "starting"].includes(g.state) && button("Stop", "Stop the GPU", () => VR.gpuAction("stop"));
     const counts = g.state === "ready" && g.idle_left != null;
     const note = g.state === "starting" ? (frontier ? frontier.name + " answers until then" : "Requests wait for it")
@@ -128,7 +128,7 @@
     return h("section", { class: "gpu " + state, "aria-label": "GPU", title: g.state === "starting" && g.note ? g.note : null },
       h("div", { class: "row" }, h("span", { class: "lamp" }), h("div", { class: "grow", role: "status" }, h("div", { class: "word" }, word), place && h("div", { class: "l2 cut" }, place)), action),
       note && [cells, h("div", { class: "l2 cut" }, note)],
-      g.problem && h("div", { class: "l2 prob" }, g.problem, g.fix && [" ", h("code", { class: "mono" }, g.fix)]),
+      g.problem && !g.sign_in && h("div", { class: "l2 prob" }, g.problem),
       h("div", { class: "foot" },
         h("button", { class: S.view === "usage" ? "on" : "", "aria-label": "Usage", title: "Usage", onclick: () => VR.openUsage() }, g.today_usd != null ? [h("b", { class: "num" }, VR.usd(g.today_usd)), " today"] : "Usage"),
         VR.iconBtn("settings", "Settings", () => VR.openSettings(), S.view === "settings")));
@@ -157,9 +157,9 @@
       [el, { key: el.dataset.scroll, end: el.scrollHeight - el.scrollTop - el.clientHeight < 40 }]));
     shown = null;
     let view = S.view === "task" && !S.tasks[S.open] ? "new" : S.view;
-    if (S.ocDown && ["task", "new"].includes(view)) view = "down"; // opencode doesn't answer
+    if ((S.ocDown || (view === "task" && !VR.ocReady())) && ["task", "new"].includes(view)) view = "down"; // opencode doesn't answer
     const v = VR.views[view]();
-    if (view === "setup") morph(app, h("div", { id: "app" }, v.body));
+    if (view === "setup" || view === "connect") morph(app, h("div", { id: "app" }, v.body));
     else {
       const folder = ["task", "new", "github"].includes(view) && (view === "task" ? VR.dirOf(S.tasks[S.open]) : S.project);
       const side = VR.sidebar();
@@ -185,17 +185,20 @@
       if (isFlow(key) ? !same || (old.end && !S.hold) : !same) el.scrollTop = isFlow(key) ? el.scrollHeight : 0;
     });
     S.hold = false; // a line that opens keeps its place
+    VR.drawDialog(morph);
     drawMenu();
   }
 
   document.addEventListener("keydown", e => {
     const mod = VR.mod(e), k = e.key.toLowerCase();
+    if (S.dialog) { if (e.key === "Escape") VR.closeDialog(); return; }
     if (S.menu) { if (e.key === "Escape" || e.key === "Tab") { e.preventDefault(); closeMenu(); } return; }
-    if (mod && k === "k" && S.view !== "setup") {
+    if (mod && k === "k" && !["setup", "connect"].includes(S.view)) {
       e.preventDefault();
       if (!S.side) { VR.set({ side: true }); requestAnimationFrame(() => app.querySelector("[data-key=search]")?.focus()); }
       else app.querySelector("[data-key=search]")?.focus();
     }
+    if (S.view === "connect") { if (e.key === "Escape") VR.leaveConnect(); return; }
     if (S.view === "setup") { if (e.key === "Escape") VR.closeSetup(); return; }
     if (mod && k === "j") { e.preventDefault(); VR.toggleTerm(); }
     if (e.key === "Escape" && !e.target.closest?.(".term")) { if (S.panel && innerWidth < 1000) VR.set({ panel: null }); else if (S.term) VR.set({ term: false }); }

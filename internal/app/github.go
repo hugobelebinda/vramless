@@ -1,12 +1,12 @@
 package app
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
-	"os/exec"
 	"path"
 	"path/filepath"
 	"regexp"
@@ -67,6 +67,7 @@ type ghView struct {
 	Pulls   []ghPull  `json:"prs"`
 	Issues  []ghIssue `json:"issues"`
 	Problem string    `json:"problem,omitempty"` // why GitHub can't be read
+	SignIn  bool      `json:"sign_in,omitempty"` // because the person isn't signed in
 }
 
 const ghCacheTTL = time.Minute
@@ -171,14 +172,8 @@ const (
 // GitHub repository. A project without one is left out, not an error.
 func (s *server) readGitHub(ctx context.Context, folders []string) ghView {
 	view := ghView{Repos: []ghRepo{}, Pulls: []ghPull{}, Issues: []ghIssue{}}
-	if len(folders) == 0 {
-		return view
-	}
 	if err := s.gh(ctx, "", nil, "auth", "status"); err != nil {
-		view.Problem = "Sign in to GitHub with `gh auth login` in a terminal."
-		if errors.Is(err, exec.ErrNotFound) {
-			view.Problem = "Install GitHub's command line tool (cli.github.com), then run `gh auth login`."
-		}
+		view.Problem, view.SignIn = "You aren't signed in to GitHub.", true
 		return view
 	}
 	var mu sync.Mutex
@@ -303,11 +298,12 @@ func (s *server) createPull(ctx context.Context, folder, title, body string) (nu
 		if _, err := s.git(ctx, folder, "add", "-A"); err != nil {
 			return 0, "", err
 		}
-		if _, err := s.git(ctx, folder, "commit", "-m", title); err != nil {
+		if _, err := s.git(ctx, folder, append(s.author(ctx, folder), "commit", "-m", title)...); err != nil {
 			return 0, "", err
 		}
 	}
-	if _, err := s.git(ctx, folder, "push", "-u", "origin", branch); err != nil {
+	// gh's sign-in is asked last, after the person's own credential helpers.
+	if _, err := s.git(ctx, folder, "-c", "credential.https://github.com.helper=!gh auth git-credential", "push", "-u", "origin", branch); err != nil {
 		return 0, "", fmt.Errorf("push %s: %w", branch, err)
 	}
 	out, err := s.run(ctx, folder, "gh", "pr", "create", "--title", title, "--body", body, "--head", branch, "--base", repo.Branch)
@@ -320,6 +316,22 @@ func (s *server) createPull(ctx context.Context, folder, title, body string) (nu
 		return 0, "", fmt.Errorf("gh didn't say which pull request it opened: %q", url)
 	}
 	return number, url, nil
+}
+
+// author is who commits when git doesn't know the person yet: their GitHub
+// name, with the address GitHub gives to keep the real one private.
+func (s *server) author(ctx context.Context, folder string) []string {
+	if out, err := s.git(ctx, folder, "config", "user.email"); err == nil && out != "" {
+		return nil
+	}
+	var me struct {
+		ID          int64
+		Login, Name string
+	}
+	if err := s.gh(ctx, "", &me, "api", "user"); err != nil || me.Login == "" {
+		return nil // git's own error says what is missing
+	}
+	return []string{"-c", "user.name=" + cmp.Or(me.Name, me.Login), "-c", fmt.Sprintf("user.email=%d+%s@users.noreply.github.com", me.ID, me.Login)}
 }
 
 func (s *server) pullHandler(w http.ResponseWriter, r *http.Request) {

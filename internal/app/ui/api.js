@@ -13,8 +13,11 @@ VR.api = (() => {
     if (!res.ok) {
       const err = new Error((out && (out.error || out.message)) || res.statusText || ("HTTP " + res.status));
       err.status = res.status;
+      err.needs = out && out.needs; // "aws" or "openrouter": connecting it fixes this
       throw err;
     }
+    // The answer takes a while: ask for it again. macOS drops a request that waits for a minute.
+    if (res.status === 202 && out && out.wait) return send("/api/app/wait?id=" + out.wait);
     return out;
   };
   // opencode takes the folder as location[directory]; the proxy at /api/oc adds its password.
@@ -36,6 +39,20 @@ VR.api = (() => {
     github: fresh => send("/api/app/github" + (fresh ? "?fresh" : "")),
     createPull: (folder, title, body) => send("/api/app/github/pr", "POST", { folder, title, body }),
     mergePull: (folder, n) => send("/api/app/github/merge", "POST", { folder, n }),
+    programs: () => send("/api/app/programs"),
+    program: (name, what) => send("/api/app/programs", "POST", { name, do: what }),
+    update: () => send("/api/app/update"),
+    command: () => send("/api/app/command", "POST"),
+    aws: () => send("/api/app/aws"),
+    awsSignIn: request => send("/api/app/aws", "POST", request),
+    awsCancel: () => send("/api/app/aws", "DELETE"),
+    awsPage: () => send("/api/app/aws/page", "POST"),
+    awsRole: (account, role) => send("/api/app/aws/role", "POST", { account, role }),
+    openRouter: () => send("/api/app/openrouter", "POST"),
+    removeSetup: weights => send("/api/app/setup/remove", "POST", { weights }),
+    ghLogin: () => send("/api/app/github/connect"),
+    ghConnect: () => send("/api/app/github/connect", "POST"),
+    ghCancel: () => send("/api/app/github/connect", "DELETE"),
     pickFolder: () => send("/api/app/folder", "POST"),
     openPage: url => send("/api/app/open", "POST", { url }),
     oc: (path, query) => send("/api/oc" + path + (query || "")),

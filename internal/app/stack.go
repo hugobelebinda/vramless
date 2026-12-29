@@ -19,6 +19,12 @@ type Stack interface {
 	Save(ctx context.Context, c SetupChange) error          // returns once saved; a start goes on by itself
 	Usage(ctx context.Context, days int) (Usage, error)
 	Account(ctx context.Context) (Account, error)
+	// Remove deletes the stack from AWS, and with weights the model's files
+	// too. It returns once it is under way; the GPU's status says the rest.
+	Remove(ctx context.Context, weights bool) error
+	// ConnectOpenRouter has the person authorize Vramless in the browser, and
+	// keeps the key in SSM.
+	ConnectOpenRouter(ctx context.Context) error
 }
 
 // Setup is the stack as it is, and what it can be changed to.
@@ -151,6 +157,7 @@ type Account struct {
 	Profile  string   `json:"profile"`
 	Profiles []string `json:"profiles"`
 	Problem  string   `json:"problem,omitempty"`
+	Style    string   `json:"style"` // how the profile signs in: console, company, other, or empty: not at all
 }
 
 type noStack struct{}
@@ -163,6 +170,9 @@ func (noStack) Save(context.Context, SetupChange) error      { return errNoStack
 func (noStack) Usage(context.Context, int) (Usage, error)    { return Usage{}, errNoStack }
 func (noStack) Account(context.Context) (Account, error)     { return Account{}, errNoStack }
 
+func (noStack) Remove(context.Context, bool) error      { return errNoStack }
+func (noStack) ConnectOpenRouter(context.Context) error { return errNoStack }
+
 // answer writes v, or the error as 409 {"error"}.
 func answer(w http.ResponseWriter, v any, err error) {
 	if err != nil {
@@ -172,8 +182,19 @@ func answer(w http.ResponseWriter, v any, err error) {
 	writeJSON(w, http.StatusOK, v)
 }
 
+// Needs is an error that the person can fix in the window: by signing in to AWS
+// ("aws") or connecting OpenRouter ("openrouter").
+type Needs struct{ What, Text string }
+
+func (n Needs) Error() string { return n.Text }
+
 func writeError(w http.ResponseWriter, code int, err error) {
-	writeJSON(w, code, map[string]string{"error": err.Error()})
+	v := map[string]string{"error": err.Error()}
+	var needs Needs
+	if errors.As(err, &needs) {
+		v["needs"] = needs.What
+	}
+	writeJSON(w, code, v)
 }
 
 // readJSON decodes a request's body into v, or answers 400.
@@ -208,6 +229,30 @@ func (s *server) setupHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	v, err := s.stack.Setup(ctx)
 	answer(w, v, err)
+}
+
+func (s *server) removeHandler(w http.ResponseWriter, r *http.Request) {
+	var in struct{ Weights bool }
+	if !readJSON(w, r, &in) {
+		return
+	}
+	err := s.stack.Remove(r.Context(), in.Weights)
+	s.gpus.invalidate()
+	if err != nil {
+		writeError(w, http.StatusConflict, err)
+		return
+	}
+	w.WriteHeader(http.StatusAccepted)
+}
+
+func (s *server) openRouterHandler(w http.ResponseWriter, _ *http.Request) {
+	ctx, cancel := context.WithTimeout(s.life, 15*time.Minute) // the person is in the browser
+	defer cancel()
+	if err := s.stack.ConnectOpenRouter(ctx); err != nil {
+		writeError(w, http.StatusConflict, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (s *server) scoresHandler(w http.ResponseWriter, r *http.Request) {

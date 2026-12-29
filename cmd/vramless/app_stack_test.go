@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"net"
 	"os"
 	"path/filepath"
 	"slices"
@@ -222,7 +223,34 @@ func TestAppScoresWithoutCredentials(t *testing.T) {
 		t.Errorf("with working credentials: %v, want AWS's own error", err)
 	}
 	h.cloud.Errors["GetCallerIdentity"] = errors.New("the SSO session has expired")
-	if _, err := g.Scores(t.Context(), true); err == nil || !strings.Contains(err.Error(), "aws sso login") {
-		t.Errorf("without credentials: %v, want how to sign in", err)
+	if _, err := g.Scores(t.Context(), true); !errors.As(err, new(app.Needs)) {
+		t.Errorf("without credentials: %v, want an offer to sign in", err)
 	}
+	h.cloud.Errors["GetCallerIdentity"] = &net.OpError{Op: "dial", Err: errors.New("no such host")}
+	if _, err := g.Scores(t.Context(), true); err == nil || errors.As(err, new(app.Needs)) {
+		t.Errorf("offline: %v, want no offer to sign in", err)
+	}
+}
+
+func TestAppRemove(t *testing.T) {
+	g, fs := newTestStack(t, nil)
+	if err := g.Remove(t.Context(), false); err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(fs.args(0), " "); got != "down --stack dev --remove --yes" {
+		t.Errorf("ran %s", got)
+	}
+	if st := g.Status(t.Context()); st.State != "stopping" {
+		t.Errorf("while it runs: %+v", st)
+	}
+	if err := g.Remove(t.Context(), true); err == nil {
+		t.Error("a second one ran")
+	}
+	fs.proc(0).release <- nil
+	waitGPU(t, "the end", func() bool { return g.Status(t.Context()).State == "not_deployed" })
+	if err := g.Remove(t.Context(), true); err != nil || !slices.Contains(fs.args(1), "--purge") {
+		t.Errorf("%v, ran %v", err, fs.args(1))
+	}
+	fs.proc(1).release <- nil
+	waitGPU(t, "the end", func() bool { return g.Status(t.Context()).State == "not_deployed" })
 }

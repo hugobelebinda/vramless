@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Vramless
+Comment=Coding agents on your own GPU
+Exec=/usr/bin/vramless app --background
+Icon=vramless
+Terminal=false
+Categories=Development;
+StartupWMClass=vramless

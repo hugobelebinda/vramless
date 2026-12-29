@@ -1,11 +1,11 @@
 Every day:
+  app         Open the desktop app
   init        Check your AWS account and choose your settings
   up          Create what is missing, wake the GPU and open opencode
   down        Stop the gateway and turn the GPU off
   status      Show the GPU, the gateway, today's GPU time and what to fix
 
 The rest, for scripts and for looking under the hood:
-  app         Open the desktop app
   cost        Show what the current stack's requests and GPU time cost
   logs        Show the gateway's and the instance's logs
   models      Show the GPU, budget and frontier models a stack can use
