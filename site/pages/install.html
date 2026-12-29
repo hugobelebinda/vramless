@@ -1,49 +1,47 @@
 ---
 title: Install · Vramless
-description: Install the vramless CLI, run init once and start a coding session. You need an AWS account and opencode.
+description: Download the Vramless app for macOS, Windows or Linux, sign in to AWS and choose a GPU. The vramless command comes with it, for your own editor.
 path: /install/
 ---
 <section class="hero wrap">
   <p class="eyebrow">Install</p>
-  <h1>Ten minutes to<br><span class="blue">your own GPU.</span></h1>
-  <p class="lede">Three commands. The first makes it available, the second checks your AWS account and asks a few questions once, the third starts a session.</p>
+  <h1>Download it.<br><span class="blue">Get your own GPU.</span></h1>
+  <p class="lede">One app for your projects, your coding agents and your GPU. It installs what it needs, and signs you in to AWS in your browser.</p>
+</section>
+
+<section class="wrap reveal" id="download">
+  <div class="grid g3">
+    <div class="card"><div class="kicker">macOS</div><h3>Mac</h3><p>macOS 12 or later, Apple silicon and Intel. Open it and drag Vramless to Applications.</p><div class="actions"><a class="btn sm" href="https://github.com/momoElbn/vramless/releases/latest/download/Vramless-macOS.dmg">Download for Mac</a></div></div>
+    <div class="card"><div class="kicker">Windows</div><h3>Windows 11</h3><p>Installs for you alone, without administrator rights. There is one <a href="https://github.com/momoElbn/vramless/releases/latest/download/Vramless-Windows-arm64-Setup.exe">for Arm</a> too.</p><div class="actions"><a class="btn sm" href="https://github.com/momoElbn/vramless/releases/latest/download/Vramless-Windows-x64-Setup.exe">Download for Windows</a></div></div>
+    <div class="card"><div class="kicker">Linux</div><h3>Linux</h3><p>Debian, Ubuntu and Fedora, with a systemd user session. For Arm: <a href="https://github.com/momoElbn/vramless/releases/latest/download/Vramless-Linux-arm64.deb">.deb</a> or <a href="https://github.com/momoElbn/vramless/releases/latest/download/Vramless-Linux-arm64.rpm">.rpm</a>.</p><div class="actions"><a class="btn sm" href="https://github.com/momoElbn/vramless/releases/latest/download/Vramless-Linux-amd64.deb">.deb</a><a class="btn sm ghost" href="https://github.com/momoElbn/vramless/releases/latest/download/Vramless-Linux-amd64.rpm">.rpm</a></div></div>
+  </div>
 </section>
 
 <section class="wrap prose narrow reveal">
-  <h2 id="macos-linux">On macOS and Linux.</h2>
-  <p class="small">In a terminal, with Homebrew. The gateway runs as a user service: launchd on macOS, systemd on Linux.</p>
+  <h2>Then open it.</h2>
+  <ol>
+    <li><strong>opencode.</strong> The open source agent that does the work. If you don't have it, one button installs it.</li>
+    <li><strong>AWS.</strong> You sign in on AWS's own page, with your account or through your company. Vramless never sees your password, and you can create an account from there.</li>
+    <li><strong>Your GPU.</strong> Choose one and a region, by how likely AWS is to have it now and what it costs an hour.</li>
+    <li><strong>A project.</strong> Add a folder and describe a change. A frontier model answers while your GPU starts.</li>
+  </ol>
+  <div class="callout"><strong>Your computer may ask first.</strong> On a Mac: System Settings, Privacy &amp; Security, Open Anyway. On Windows: More info, Run anyway. It asks because it doesn't know the app yet. The <a href="https://github.com/momoElbn/vramless/releases">releases page</a> has a checksum for each download.</div>
+  <p class="small">A new AWS account has no GPU quota. The app checks yours and links to the request, which can take AWS from minutes to days. Until then you can work with a frontier model and no GPU. More in <a href="https://github.com/momoElbn/vramless/blob/main/docs/desktop.md">the app's guide</a>.</p>
+</section>
+
+<section class="wrap prose narrow reveal">
+  <h2 id="editor">In your own editor.</h2>
+  <p class="small">Prefer a terminal, or opencode in your own editor? The <code>vramless</code> command comes with every download and uses the same GPU. On a Mac or Linux with Homebrew, which installs the app too:</p>
   <div class="cmd" id="quickstart"><span class="c"># install</span>
 <span class="p">$</span> brew install momoelbn/tap/vramless
 <span class="c"># once: check the account and answer a few questions</span>
 <span class="p">$</span> vramless init
 <span class="c"># each coding session</span>
 <span class="p">$</span> vramless up</div>
-  <p class="small">No Homebrew? Download the archive for macOS or Linux (arm64 or amd64) from the <a href="https://github.com/momoElbn/vramless/releases">releases page</a>, check it against <code>checksums.txt</code>, unpack it, and put <code>vramless</code> on your PATH. Keep the <code>linux-amd64</code> folder next to it: it holds the program the CLI installs on the GPU instance.</p>
-</section>
-
-<section class="wrap prose narrow reveal">
-  <h2 id="windows">On Windows 11.</h2>
-  <p class="small">In PowerShell, with WinGet (which comes with Windows 11) or Scoop. Then <code>vramless init</code> and <code>vramless up</code>, as above. The gateway runs as a Scheduled Task of your own account and needs no administrator rights.</p>
-  <div class="cmd"><span class="c"># with WinGet</span>
-<span class="p">$</span> winget install vramless
-<span class="c"># or with Scoop</span>
-<span class="p">$</span> scoop bucket add vramless https://github.com/momoElbn/scoop-bucket
-<span class="p">$</span> scoop install vramless
-<span class="c"># then, as above</span>
-<span class="p">$</span> vramless init
-<span class="p">$</span> vramless up</div>
-  <p class="small">Neither? Download the <code>windows_amd64</code> or <code>windows_arm64</code> zip from the <a href="https://github.com/momoElbn/vramless/releases">releases page</a>, check it against <code>checksums.txt</code>, unzip it into a folder of its own and put that folder on your PATH. Keep the <code>linux-amd64</code> folder next to <code>vramless.exe</code>.</p>
-</section>
-
-<section class="wrap prose narrow reveal">
-  <h2>What you need.</h2>
-  <ul>
-    <li><strong>An AWS account</strong> you can create resources in, and credentials on your laptop: <code>aws sso login</code> or <code>aws configure</code>. <code>vramless init</code> checks them and says how to fix what's missing.</li>
-    <li><strong><a href="https://opencode.ai">opencode</a> 2.x</strong>, the coding agent Vramless connects to the gateway.</li>
-    <li><strong>macOS, Linux or Windows 11.</strong> The gateway runs as a user service: launchd, systemd or a Scheduled Task.</li>
-    <li><strong>A GPU Spot quota</strong>, for a GPU stack. A new AWS account starts with none, and asking AWS for it can take from minutes to days. <code>init</code> checks it and links to the request. Frontier-only needs no quota: <code>vramless init --gpu off</code>.</li>
-  </ul>
-  <div class="callout"><strong>Start without a GPU.</strong> <code>vramless init --gpu off</code> then <code>vramless up</code> serves a frontier model on Bedrock with no GPU quota and nothing running when you're idle. Add a GPU later with <code>vramless up --gpu on</code>.</div>
+  <p class="small" id="windows">On Windows 11, the setup program puts <code>vramless</code> on your PATH. Or in PowerShell, with Scoop:</p>
+  <div class="cmd"><span class="p">$</span> scoop bucket add vramless https://github.com/momoElbn/scoop-bucket
+<span class="p">$</span> scoop install vramless</div>
+  <p class="small">The command needs AWS credentials on your computer, from the app's sign-in, <code>aws login</code> or <code>aws sso login</code>, and <a href="https://opencode.ai">opencode</a> 2.x, yours or the one the app installed. The gateway runs as a service of your own account: launchd, systemd or a Scheduled Task. For an archive without an installer, see <a href="https://github.com/momoElbn/vramless/blob/main/docs/install.md">the install guide</a>.</p>
 
   <h2>What <code>init</code> asks.</h2>
   <ol>
@@ -64,6 +62,7 @@ path: /install/
   </ol>
 
   <h2>When you're done.</h2>
+  <p>In the app, press Stop, or leave it: the GPU turns itself off. Settings can delete everything from AWS. In a terminal:</p>
   <div class="cmd"><span class="p">$</span> vramless down            <span class="c"># turn the GPU off now</span>
 <span class="p">$</span> vramless down --remove   <span class="c"># delete everything it created</span>
 <span class="p">$</span> vramless down --purge    <span class="c"># and the weights bucket too</span></div>

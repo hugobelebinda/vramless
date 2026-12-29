@@ -27,7 +27,7 @@ As of 2026-12-27, the latest release is **v0.5.8**. Live checks are the 🟠 box
 | 11C | Windows | Yes | The full run on Windows 11; WinGet waits for Microsoft's review |
 | 11D | One stack on several computers | Yes | Parts were run (docs/live-checks.md); no box is ticked yet |
 | 11E | Windows notifications | Yes | A real handover, and Do Not Disturb |
-| 11F | Desktop app, first version | In progress | Both |
+| 11F | Desktop app, the main way in | In progress | Both |
 | 12 | Team mode | Yes | None |
 | 12A | Tier picker | Yes | None |
 | 12B | More models | In part | Mistral 5 Nano on Team |
@@ -59,6 +59,7 @@ vramless/
 ├── cmd/vramless/            # CLI + gateway (cobra); `vramless serve` runs the gateway
 ├── cmd/vramless-agent/      # runs on the GPU instance
 ├── cmd/vramless-window/     # the desktop app's window on macOS and Linux (from Phase 11F)
+├── cmd/vramless-app/        # starts the desktop app on Windows, without a console window (Phase 11F)
 ├── internal/
 │   ├── app/        # the desktop app's local server and interface (`vramless app`, from Phase 11F)
 │   ├── api/        # OpenAI-compatible handlers, SSE relay, error mapping
@@ -75,6 +76,8 @@ vramless/
 │   ├── config/     # ~/.vramless/config.yaml
 │   ├── opencode/   # read / merge / back up / write opencode config
 │   ├── tf/         # embedded Terraform, pinned binary install, state dir
+│   ├── awslogin/   # signing in to AWS in the browser: the console's sign-in and IAM Identity Center (Phase 11F)
+│   ├── tools/      # opencode and gh, pinned and checked, for a computer without them (Phase 11F)
 │   ├── awsx/       # AWS SDK v2 helpers: preflight, SG /32 updater, SSM, ASG, models bucket; awsfake for tests
 │   ├── service/    # the gateway as a user service: launchd (macOS), systemd user unit (Linux), Scheduled Task (Windows)
 │   ├── notify/     # desktop notifications (macOS, Linux, Windows)
@@ -93,7 +96,8 @@ vramless/
 ├── bench/   (overhead, coldstart, context, sweep, team, agentic; internal/live for the ones that use a deployed stack; results/*.json)
 ├── test/e2e/ (the real binary against a stub backend, or a local model with `make e2e-local`)
 ├── evals/   (suites, runner, results/*.json; Phase 16, not built)
-├── scripts/ (preflight, cloud-leaks, check-budget-model, check-release, e2e-local, reconcile, test-notifications)
+├── packaging/ (the app's installers: the macOS disk image and cask, the Windows setup and WinGet manifest, the Linux menu entry)
+├── scripts/ (preflight, cloud-leaks, check-budget-model, check-release, check-mac-app, check-windows-setup, e2e-local, reconcile, test-notifications)
 ├── docs/    (user guides, decisions.md, live-checks.md, architecture/, diagrams/)
 ├── site/    (the vramless.com product site, several pages; full docs from Phase 17)
 ├── .github/workflows/
@@ -111,9 +115,10 @@ All phases build against these. Change them only by editing this section in the 
 
 ### CLI
 
-There are four everyday commands, and `vramless --help` shows only these. Don't add one without changing this list in the same PR.
+There are five everyday commands, and `vramless --help` shows only these, the app first. Don't add one without changing this list in the same PR.
 
 ```
+vramless app                         # the desktop app, the main way to use Vramless (Phase 11F, D44)
 vramless init [--stack dev] [--region ca-central-1] [--model qwen4-35b] [--tier budget|premium|team] [--gpu on|off] [--provider openrouter|bedrock|api] [--fallback <frontier model>|<api>|off] [--hybrid <frontier model>|<api>|off] [--backups <frontier models>|off] [--idle-timeout 15m] [--no-browser] [--spending-cap <USD>] [--key-stdin] [--api-name <name> --api-url <https://…/v1> --api-model <model> --api-location <where>] [--yes]   # guided setup and checks → ~/.vramless/config.yaml
 vramless up [--stack dev] [--model qwen4-35b] [--tier budget|premium|team] [--gpu on|off] [--team-update] [--on-capacity wait|budget|premium|stop] [--chaos] [--fallback <frontier model>|off] [--hybrid <frontier model>|off] [--days-per-week 5] [--hours-per-day 4] [--yes] [--no-code] [--dry-run] [-v|--verbose]
 vramless down [--stack dev] [--remove] [--purge] [--yes]
@@ -163,7 +168,6 @@ vramless logs [--stack dev] [--follow] [--since 1h]   # gateway.log and the stac
 vramless models list
 vramless scores [--json]             # the regions side by side: each tier's GPUs with their Spot score and price, and the Spot quota (Phase 11B)
 vramless notify-test                # shows the gateway's two desktop notifications
-vramless app                        # the desktop app (Phase 11F)
 vramless team context <512k|1m>|leave|usage [--since <dur>] [--json]   # team mode: change the reserved context, leave, see each member's usage (join is `up --tier team`)
 ```
 
@@ -523,13 +527,16 @@ type GPUStatus struct {
 	TodayUSD *float64 `json:"today_usd"`           // null when unknown, never 0
 	Problem  string   `json:"problem,omitempty"`
 	Fix      string   `json:"fix,omitempty"`       // the command that fixes it
+	SignIn   bool     `json:"sign_in,omitempty"`   // signing in to AWS fixes it
 }
 type Stack interface {                     // implemented in cmd/vramless; the types are in internal/app/stack.go
 	Setup(ctx context.Context) (Setup, error)               // reads files only
 	Scores(ctx context.Context, fresh bool) (Scores, error) // asks AWS, or a copy at most 30 min old
 	Save(ctx context.Context, c SetupChange) error          // returns once saved; a start goes on by itself
 	Usage(ctx context.Context, days int) (Usage, error)     // a cost is null when a price isn't known, never 0
-	Account(ctx context.Context) (Account, error)           // the last 4 digits, and the AWS profiles
+	Account(ctx context.Context) (Account, error)           // the last 4 digits, the AWS profiles, and how this one signs in
+	Remove(ctx context.Context, weights bool) error         // deletes the stack; returns once it is under way
+	ConnectOpenRouter(ctx context.Context) error            // in the browser; the key goes to SSM
 }
 ```
 
@@ -537,10 +544,17 @@ type Stack interface {                     // implemented in cmd/vramless; the t
 - **Opened without a terminal**, `vramless app --background` reads the environment of the person's login shell first (`PATH`, `AWS_PROFILE`), and writes to `~/.vramless/app.log`. On macOS `Vramless.app` starts it with `--window-pipe`: the window is there already, and the command's own standard input and output are the pipe.
 - **The key.** The window opens `GET /?key=<random>`, which sets the cookie `vramless_app_<port>` (HttpOnly, SameSite=Strict) and redirects to `/`. Every other request needs the cookie, else 401. A request whose `Host` isn't `127.0.0.1:<port>`, or whose `Origin` is another one, gets 403. The server can run commands on the computer: these checks are never optional.
 - `GET /` and the interface's files, embedded in the binary, with `Content-Security-Policy: default-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'`.
-- `GET /api/app/info` → `{"version","opencode","home","copies"}`; `copies` is `~/.vramless/worktrees`, where the tasks' own copies are.
+- **The window opens before opencode does.** opencode is found, installed, started and restarted behind it (`internal/app/programs.go`), and `/api/oc/` answers 502 until it is there.
+- **A slow answer.** A call under `/api/app/` that takes over 20 s answers 202 `{"wait":"<id>"}`, and `GET /api/app/wait?id=<id>` has the answer, or another 202: macOS's web engine gives up on a request after a minute.
+- **An error** is `{"error"}`, with `"needs": "aws" | "openrouter"` when connecting that fixes it.
+- `GET /api/app/info` → `{"version","opencode","home","copies","command"}`; `command` is false when `vramless` isn't on the PATH and the app can put it there; `copies` is `~/.vramless/worktrees`, where the tasks' own copies are.
 - `GET /api/app/gpu` → `GPUStatus`, answered from a copy at most 10 s old; `POST /api/app/gpu/start` and `/stop` → 202, or 409 `{"error"}`.
 - `GET` and `PUT /api/app/prefs` → `{"projects": ["<absolute folder>"], "model": {"providerID","id"} | null, "access": "ask" | "commands" | "full", "effort": "medium", "inplace": false, "profile": "<AWS profile, or empty>"}`, kept in `~/.vramless/app.json` (owner only). A `PUT` whose folder doesn't exist gets 400 `{"error"}`.
 - `GET` and `PUT /api/app/setup` → `Setup`; the `PUT` takes a `SetupChange` and saves as the CLI does. Another GPU, region or model, and the first setup, run `vramless init` (without `--yes`, so nothing is billed by it), and its first problem is the error. `start: true`, or a GPU that runs, then runs `vramless up`. A stack that is deployed keeps its region.
+- `GET /api/app/programs` → `[{"name": "opencode"|"gh"|"git", "state": "missing"|"installing"|"starting"|"ready"|"failed", "version", "done", "total", "error"}]`; `POST {"name","do": "install"|"start"}` → 202.
+- `/api/app/aws`: `POST {"how": "console"|"create"|"company"|"again", "address"}` starts a sign-in, `GET` says where it is (`{"state": "idle"|"browser"|"choose"|"done"|"failed", "roles", "profile", "error"}`), `DELETE` drops it. `POST /api/app/aws/role {"account","role"}` answers `choose`, and `POST /api/app/aws/page` opens the page once more. The page's address is never sent to the window.
+- `/api/app/github/connect`: `POST`, `GET` and `DELETE` in the same way, with the one-time `code` to type at GitHub; it installs `gh` first when there is none. `POST /api/app/openrouter` connects OpenRouter, whose key goes to SSM.
+- `POST /api/app/setup/remove {"weights": bool}` → 202: `vramless down --remove`, or `--purge` with the weights. `POST /api/app/command` installs the `vramless` command. `GET /api/app/update` → `{"version","url"}` when GitHub has a newer release, asked at most every 12 hours.
 - `GET /api/app/scores[?fresh]` → `Scores`; `GET /api/app/usage?days=1..90` → `Usage`; `GET /api/app/account` → `Account`.
 - `GET /api/app/git?dir=…&dir=…` → for each folder `{"branch","default","copy","add","del","copies"}`; `POST /api/app/copy {"folder","name"}` → `{"directory","branch"}`, a git worktree on a new branch `task/<name>`.
 - `GET /api/app/github[?fresh]` → `{"repos","prs","issues","problem"}`, read with the person's own `gh`; `POST /api/app/github/pr {"folder","title","body"}` → `{"n","url"}` commits the folder's changes, pushes its branch (a new one when it is on the default branch) and opens the pull request, and refuses when a new file looks like a secret; `POST /api/app/github/merge {"folder","n"}`.
@@ -598,7 +612,7 @@ No Bedrock request is needed for the default frontier model or its backups (D23)
 | **v0.5** | 2026-12-24 to 2026-12-27 | Team mode, Muse Glimmer 1.5 and one coding score (v0.5.0); the team questions (v0.5.1); a GPU of one's own (v0.5.2); US regions and `vramless scores` (v0.5.3); Kimi K2.5 and GLM 5 removed (v0.5.4); Muse Glimmer 1.5 on Team, and at 512K on Premium (v0.5.5); on Budget, and each model's measured speed (v0.5.6); a faster Glimmer for teams, and `init` asks for the region of any stack that isn't in AWS (v0.5.7); notifications on Windows (v0.5.8). v0.4 was skipped | 12, 12B, 11B, 13, 11E |
 | **v1.0** | planned | Scale mode with its benchmarks, faster cold starts, evals, docs generated from result files, dashboards, and the launch | 13A, 13B, 14–17 |
 
-A release is a tag `vX.Y.Z` on `main`, pushed only when the person asks. `release.yml` tests, builds, publishes the archives and updates Homebrew, Scoop and the WinGet pull request. After it, check that the release has its 13 files, that `checksums.txt` matches, and that the program reports the version.
+A release is a tag `vX.Y.Z` on `main`, pushed only when the person asks. `release.yml` tests, builds, publishes the archives and updates Homebrew, Scoop and the WinGet pull request. After it, check that the release has its 20 files (13 until v0.5.8; the installers came with Phase 11F), that `checksums.txt` matches, and that the program reports the version.
 
 ---
 
@@ -1375,11 +1389,11 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
 
 ---
 
-### Phase 11F — Desktop app, first version
+### Phase 11F — Desktop app, the main way in
 
 **Status:** in progress.
 
-**Goal:** `vramless app` opens a window in which a person does a coding task from start to finish without a terminal: add a folder, describe a change, watch the agent work, approve its commands, read the diff, and start or stop the GPU. The design is `mockup/` (`mockup/DESIGN.md`).
+**Goal:** a person downloads Vramless as an app and does everything in its window, without a terminal: connect AWS, install opencode, set up the GPU, add a folder, describe a change, watch the agent work, approve its commands, read the diff, and start or stop the GPU. The design is `mockup/` (`mockup/DESIGN.md`).
 
 **Why it is separate:** the CLI and the gateway don't change. The app is one more client of opencode and of the stack.
 
@@ -1387,14 +1401,17 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
 
 **Changes**
 - `internal/app`: the contract above. The interface is plain HTML, CSS and JavaScript in `internal/app/ui`, with no build step and one dependency, the terminal.
-- `vramless app`, a hidden command until its live checks pass. It opens a native window of its own, never a browser (D41): on Windows with WebView2, which is part of Windows 11, through `github.com/jchv/go-webview2` (pure Go, MIT). Its profile is `~/.vramless/app-window`.
-- **It comes with the CLI.** The app is in the `vramless` binary, so every way to install the CLI installs it. Scoop also adds "Vramless" to the Start menu, which starts `vramless app --background`: no console window, and the log in `~/.vramless/app.log`. The icon and the Windows manifest are in `cmd/vramless/rsrc_windows_*.syso`, made with `go run github.com/tc-hib/go-winres@v0.3.3 simply --icon internal/notify/windows/vramless.png --manifest gui --arch amd64,arm64 --product-name Vramless --file-description Vramless --out cmd/vramless/rsrc`.
+- `vramless app`, the first of the everyday commands. It opens a native window of its own, never a browser (D41): on Windows with WebView2, which is part of Windows 11, through `github.com/jchv/go-webview2` (pure Go, MIT). Its profile is `~/.vramless/app-window`.
+- **It is what people download** (D44). `packaging/` makes `Vramless-macOS.dmg` (one `Vramless.app` for both processors, with the CLI and the agent inside), `Vramless-Windows-x64-Setup.exe` and `-arm64-` (NSIS, for one person, no administrator rights), and GoReleaser makes `Vramless-Linux-<amd64|arm64>.deb` and `.rpm`. All are on the release and in `checksums.txt`, and CI installs, opens and removes them. The Homebrew cask installs the app and the command, WinGet the setup program, and Scoop and the archives stay. On Windows `vramless-app.exe` starts `vramless app --background` without a console window, with the log in `~/.vramless/app.log`. With the secrets `MACOS_CERTIFICATE`, `MACOS_CERTIFICATE_PASSWORD`, `APPLE_ID`, `APPLE_TEAM_ID` and `APPLE_APP_PASSWORD` the macOS app is signed and notarized; without them it is signed ad hoc.
+- **It needs nothing first.** The window opens at once. Without opencode a pop-up installs it (D45), and `gh` and git have a button too. AWS is a sign-in in the browser (D46), at the first setup and whenever a sign-in has ended; an action that needs one goes on by itself afterwards. OpenRouter is connected the same way. Settings also delete everything from AWS, install the `vramless` command (macOS, from the disk image) and say when there is a new version.
+- **Every model has its maker's logo**: Qwen, Muse, Amazon, Claude, DeepSeek, Kimi and MiniMax (`internal/app/ui/logos`, with their sources).
+- The icon and the Windows manifest are in `cmd/vramless/rsrc_windows_*.syso`, made with `go run github.com/tc-hib/go-winres@v0.3.3 simply --icon internal/notify/windows/vramless.png --manifest gui --arch amd64,arm64 --product-name Vramless --file-description Vramless --out cmd/vramless/rsrc`.
 - **macOS and Linux** (D43): `cmd/vramless-window`, built without CGO through `github.com/ebitengine/purego` (Apache 2.0), with WKWebView on macOS 12 and later and WebKitGTK 4.1 (or 4.0) on Linux. The archives and the Homebrew cask carry it next to `vramless`. On macOS the first `vramless app` puts `Vramless.app` in `~/Applications`: the window with Vramless's name and icon, signed on the spot with `codesign`, which the Dock and Spotlight can open. On Linux it adds Vramless to the applications menu (`~/.local/share/applications/vramless.desktop` and its icon). Without WebKitGTK the command says which package to install; it never opens a browser instead.
 - **It looks like `mockup/`**, with real data behind every part. `tokens.css`, `app.css`, `views.css`, the icons, fonts and logos are the mockup's own files; `ui.css` holds what only the real app has.
 - **Projects and tasks.** A project is a folder the person added; a task is an opencode session in it. By default a task works in its own copy of the repository (a git worktree), so that two tasks don't meet and the project's folder stays as it was. Without a commit, or when the person turns it off, it works in the folder.
 - **A task.** The conversation as it is written, each tool call as one line that opens, the approval of a command, Build or Plan (with hybrid on, Plan uses the frontier model), who answers now, the effort, the permissions, the branch, the cost, Stop, the changes, and the pull request.
 - **Permissions** are opencode's rules, set on the session: ask for everything, ask before commands (the default), full access. "Always allow" says the pattern opencode saves. opencode's question form is off: the agent asks in its answer. A task started from an issue asks before commands even where new tasks have full access, since the issue is someone else's text.
-- **Setup.** One screen: a GPU and a region by AWS's score and price, Canada only, the model, and the frontier model. It opens the first time and from the settings. Start is the one place in the app that creates resources in AWS, and the screen says so.
+- **Setup.** One screen: a GPU and a region by AWS's score and price, Canada only, the model, and the frontier model. It opens the first time and from the settings. Start is the one place in the app that creates resources in AWS, and the screen says so. "Delete from AWS" asks once more, and keeps the model's files unless the person says otherwise.
 - **GPU card.** The state, Start, Stop, the idle time and what today cost. A message for the GPU's model starts a GPU that is off.
 - **GitHub, usage, settings and the terminal** as in the mockup. The terminal is a shell of opencode in the task's folder, drawn by xterm.js 6.0.0 and its fit add-on 0.11.0 (MIT), whose files and licence are in `internal/app/ui/vendor/xterm`.
 
@@ -1403,6 +1420,8 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
 **Done when**
 - [x] Tests: no cookie, a wrong key, another `Host` and another `Origin` are refused; the proxy adds the password, lets only its list through and streams events without waiting; preferences are written for their owner only; opencode ends when the app ends; the GPU's states come from a fake AWS; Start refuses a stack that isn't deployed; a copy, a pull request (with a local repository in GitHub's place) and the setup's saves.
 - [x] A task on a real opencode and a local model, in the interface: a prompt, an edit, a command that asks, its approval, and the diff.
+- [x] The first run on a computer with nothing: the window opens, installs the real opencode 2.6.7, signs in to a pretend AWS, sets up and does a task. Tests: both AWS sign-ins against a pretend AWS, the files they write, a changed download refused, opencode missing, too old, failing and restarted.
+- [ ] The installers, in CI: `Vramless.app` from the disk image and from the cask, the Windows setup and its removal, and the Linux package each open the app with nothing else installed.
 - [ ] The window's program opens a page, sees the end of the app and ends, on a real macOS and on Linux with a virtual screen (CI, `cmd/vramless-window`).
 - [ ] `make lint test` passes.
 
@@ -1410,9 +1429,11 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
 - [ ] The setup screen on a real account: the scores, Start, and a wrong AWS profile says what to do.
 - [ ] A pull request from a task, and Merge.
 - [ ] With a deployed stack: Start from the app, a task answered by the GPU, the idle time counts down, Stop.
-- [ ] Windows: the app opens from the Start menu after an install with Scoop, with its name and icon, and closing it leaves no process running.
-- [ ] macOS, on a MacBook: `vramless app` opens the window with its name and icon in the Dock; copy, paste, the folder dialog and the terminal work; closing it leaves no process running; `Vramless.app` opens the same way from Spotlight.
-- [ ] Linux, on a desktop: the same, and Vramless opens from the applications menu.
+- [ ] Sign in with AWS, and through a company, on a real account; "Delete from AWS" leaves nothing (`make cloud-leaks`).
+- [ ] Connect GitHub from the app on a computer without `gh`.
+- [ ] Windows: the setup program, then the app from the Start menu, with its name and icon; closing it leaves no process running; uninstalling removes it.
+- [ ] macOS, on a MacBook: the disk image, dragged to Applications, opens the app with its name and icon in the Dock; copy, paste, the folder dialog and the terminal work; closing it leaves no process running; it opens the same way from Spotlight.
+- [ ] Linux, on a desktop: the same with the `.deb` or `.rpm`, from the applications menu.
 
 **Cost cap:** $0 to build; the live check is a normal `up`.
 

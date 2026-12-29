@@ -4,13 +4,15 @@
 
 > Big models, your cloud, zero idle cost.
 
-What Vramless is, who it is for, how it works and the choices behind it. Each choice has a number (D1 to D36) and its full story in [docs/decisions.md](docs/decisions.md). The build plan is [PLAN.md](PLAN.md), and the diagrams are in [docs/architecture](docs/architecture/README.md).
+What Vramless is, who it is for, how it works and the choices behind it. Each choice has a number (D1 to D46) and its full story in [docs/decisions.md](docs/decisions.md). The build plan is [PLAN.md](PLAN.md), and the diagrams are in [docs/architecture](docs/architecture/README.md).
 
 ## 1. What it is
 
 Good open coding models work well inside agents like opencode, but they need a GPU with a lot of memory (VRAM), which most laptops don't have. **Vramless runs those models on a GPU in your own AWS account, and you pay only while you use it.**
 
-It is one command-line tool:
+It is a **desktop app** for macOS, Windows and Linux (D44). You sign in to AWS in your browser, pick a GPU and a region, add a project and describe a change. An agent, [opencode](https://opencode.ai), does the work in its own copy of your code, and you approve its commands, read the diff and merge the pull request. The GPU's state, Start, Stop and today's cost are always in the corner.
+
+The same download has a command, for people who use opencode in their own editor or terminal:
 
 - `vramless init`, once: checks your AWS account, says how to fix what is missing and asks a few questions.
 - `vramless up`, for each session: creates what is missing, starts a small gateway on your laptop, wakes the GPU and opens opencode.
@@ -34,7 +36,7 @@ There are five ways to run it:
 
 | Who | What they run |
 |---|---|
-| A developer without a big GPU, who wants privacy or has AWS credits | `vramless init`, then `vramless up` |
+| A developer without a big GPU, who wants privacy or has AWS credits | The app, or `vramless init` and then `vramless up` |
 | Someone who wants a frontier model for the hard thinking | `vramless up --hybrid ergo` |
 | Someone without a GPU quota yet | `vramless init --gpu off` |
 | A team that wants a private shared model, without Kubernetes | `vramless up --tier team`: the first person makes the team, the others join with the same command |
@@ -60,7 +62,7 @@ The tier picks the GPU (D29, D30):
 
 ## 4. How it works
 
-**On your laptop**, one Go program is both the CLI and the **gateway**: an OpenAI-compatible API on `127.0.0.1:4141` that opencode talks to.
+**On your laptop**, one Go program is the CLI, the desktop app and the **gateway**: an OpenAI-compatible API on `127.0.0.1:4141` that opencode talks to. The app is a window over a private opencode, which it starts and ends with itself (D41).
 
 **In your AWS account**, `vramless up` uses Terraform to create a network, an Auto Scaling group of zero or one Spot GPU, a bucket for the weights, and a few parameters and logs. There is no NAT gateway and no load balancer, so nothing but storage bills while you are idle.
 
@@ -94,7 +96,9 @@ The tier picks the GPU (D29, D30):
 | Teams | The AWS account is the trust boundary: no admins, no approvals | D2, D31 |
 | Regions | Canada by default, three in the US, and never moved for you | D35 |
 | Numbers | Only from a result file committed in this repository | D12, D34 |
-| Commands | Four for every day, each question with a flag | D16 |
+| Desktop app | The main way in: one download, everything in the window, each task in its own copy of the code | D41, D42, D43, D44, D45 |
+| Signing in to AWS | On AWS's own page, with temporary credentials; the app never asks for an access key | D46 |
+| Commands | A few for every day, each question with a flag | D16 |
 
 ## 6. Security and privacy
 
@@ -117,6 +121,8 @@ The tier picks the GPU (D29, D30):
 - `init` names the regions before you agree.
 
 **Keys and data**
+- The app signs in to AWS in your browser and keeps temporary credentials where AWS's own tools do, under `~/.aws`. It never sees your password.
+- The app's own server answers only its window, on this computer. Twice a day at most, the app asks GitHub whether there is a new version, and says nothing about you.
 - API keys live in AWS Systems Manager, never in a file, a log or opencode's config.
 - There is no telemetry. Usage records stay on your laptop, or in your account's team table, and never hold prompt text.
 - In a team, anyone who can sign in to the AWS account can join.

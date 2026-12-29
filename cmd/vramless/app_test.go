@@ -566,7 +566,6 @@ func TestAppWindowPipeError(t *testing.T) {
 	}
 	h := newHarness(t)
 	t.Setenv(envWindowBinary, "") // the window program is missing: the window runs already
-	h.env.look = func(string) (string, error) { return "", os.ErrNotExist }
 	var pipe *recordingPipe
 	orig := newWindowPipe
 	newWindowPipe = func() io.ReadWriteCloser { pipe = &recordingPipe{}; return pipe }
@@ -582,21 +581,20 @@ func TestAppWindowPipeError(t *testing.T) {
 	os.Stdout = stdout
 
 	_, runErr := h.run(appCmd(h.load, h.env, func(context.Context, app.Options) error {
-		t.Error("run was reached without opencode")
-		return nil
+		return errors.New("the port is taken")
 	}), "", "--window-pipe")
 
 	os.Stdout = old
 	data, _ := os.ReadFile(stdout.Name())
 	_ = stdout.Close()
 
-	if runErr == nil || !strings.Contains(runErr.Error(), "opencode") {
-		t.Fatalf("err = %v, want the opencode error", runErr)
+	if runErr == nil || !strings.Contains(runErr.Error(), "the port is taken") {
+		t.Fatalf("err = %v, want the app's error", runErr)
 	}
 	if pipe == nil {
 		t.Fatal("the window was not given the pipe")
 	}
-	if !strings.Contains(pipe.text(), "opencode") {
+	if !strings.Contains(pipe.text(), "the port is taken") {
 		t.Errorf("the window did not receive the error through Fail: %q", pipe.text())
 	}
 	if len(data) != 0 {

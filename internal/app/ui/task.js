@@ -189,7 +189,7 @@
       body: h("div", { class: "chat" }, flow(t), h("div", { class: "dock" }, ask(t),
         box(t, t.id, "Ask for a change", v => VR.sendPrompt(t, v), [
           branch && h("span", {}, I("git-branch", 13), h("span", { class: "cut", title: branch }, branch)), h("span", { class: "grow" }),
-          h("button", { class: "num", title: u ? `${Math.round(u.minutes)} min of GPU` + (u.frontier == null ? "" : ` and ${VR.usd(u.frontier)} of frontier tokens`) : "What this task cost", onclick: () => VR.openUsage() }, VR.usd(cost || 0))]))),
+          h("button", { class: "num", title: u ? `${Math.round(u.minutes)} min of GPU` + (u.frontier == null ? "" : ` and ${VR.usd(u.frontier)} of frontier tokens`) : "What this task cost", onclick: () => VR.openUsage() }, cost == null ? "Usage" : VR.usd(cost))]))),
       panel: S.panel && h("aside", { class: "panel", "aria-label": "Changes and pull request" }, h("div", { class: "tabs" }, tab("changes", "Changes"), tab("pr", "Pull request"), h("span", { class: "grow" }),
         S.panel === "changes" && S.changes.length > 0 && h("span", { style: "padding-right:8px" }, VR.delta(...total(S.changes))), VR.iconBtn("x", "Close", () => VR.set({ panel: null }))),
         h("div", { class: "in", "data-scroll": "panel-" + S.panel }, S.panel === "pr" ? pull(t) : changes()))

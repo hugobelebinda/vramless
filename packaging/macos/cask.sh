@@ -27,6 +27,7 @@ cask "vramless" do
 
   on_macos do
     sha256 "$dmg"
+
     url "$files/Vramless-macOS.dmg"
 
     app "Vramless.app"
@@ -52,7 +53,7 @@ cask "vramless" do
 
   name "Vramless"
   desc "Coding agents on a scale-to-zero GPU in your own AWS account"
-  homepage "https://vramless.com"
+  homepage "https://vramless.com/"
 
   livecheck do
     skip "Written on release."

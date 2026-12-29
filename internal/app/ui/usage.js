@@ -38,9 +38,11 @@
     h("tbody", {}, days.map(d => h("tr", {}, h("td", {}, d.day), h("td", { class: "r" }, d.hours.toFixed(1)), [d.gpuCost, d.frontierCost, d.total].map(n => h("td", { class: "r" }, usd(n)))))));
 
   // What a task cost: Vramless's own count, and what opencode counted for other providers.
+  // null while it isn't known.
   VR.costOf = t => {
-    const u = S.usage && S.usage.tasks[t.id], other = t.cost || 0;
-    if (!u) return other || null;
+    if (!S.usage) return null;
+    const u = S.usage.tasks[t.id], other = t.cost || 0;
+    if (!u) return other;
     return u.cost == null ? null : u.cost + other;
   };
 

@@ -49,6 +49,9 @@ Why Vramless is built the way it is: each decision, the reason, and what was tur
 - [D41: The desktop app is a window on a local server](#d41-the-desktop-app-is-a-window-on-a-local-server)
 - [D42: A task works in its own copy, and the app uses the person's own tools](#d42-a-task-works-in-its-own-copy-and-the-app-uses-the-persons-own-tools)
 - [D43: The window on macOS and Linux is a program next to the CLI](#d43-the-window-on-macos-and-linux-is-a-program-next-to-the-cli)
+- [D44: The desktop app is the main way to use Vramless](#d44-the-desktop-app-is-the-main-way-to-use-vramless)
+- [D45: The app installs opencode and gh itself](#d45-the-app-installs-opencode-and-gh-itself)
+- [D46: Signing in to AWS from the app](#d46-signing-in-to-aws-from-the-app)
 
 ---
 
@@ -212,7 +215,7 @@ Why Vramless is built the way it is: each decision, the reason, and what was tur
 
 ## D16: Four everyday commands and guided prompts
 
-**Decision.** Four everyday commands (`init`, `up`, `down`, `status`), guided step-by-step prompts that each have a flag, and `up` passing the API key to opencode.
+**Decision.** Four everyday commands (`init`, `up`, `down`, `status`; D44 adds `app`, listed first), guided step-by-step prompts that each have a flag, and `up` passing the API key to opencode.
 
 **Why.** New users shouldn't need to read docs or set variables, and `down` alone never deletes anything.
 
@@ -513,6 +516,40 @@ Why Vramless is built the way it is: each decision, the reason, and what was tur
 **Turned down.** The window inside the CLI, as on Windows: it would cost Linux the static binary, and the Dock would show a program without a name. A helper in Objective-C and C: it must be built on each system, and checked in as a binary. GTK 4 with WebKitGTK 6.0: Ubuntu 22.04 doesn't have it, while 4.1 is on every current distribution.
 
 **Known limits.** On Linux the person installs WebKitGTK when the desktop doesn't have it. The macOS window needs macOS 12. `Vramless.app` remembers where the CLI is, so after a move of the CLI `vramless app` has to run once in a terminal.
+
+## D44: The desktop app is the main way to use Vramless
+
+**Decision.** What a person downloads is the app: a disk image or a Homebrew cask on macOS, a setup program on Windows, a `.deb` or `.rpm` on Linux (2026-12-29). Each holds the CLI, which stays for people who use opencode in their own editor or terminal. Everything a person needs is in the window: AWS, opencode, GitHub, the setup, the GPU, and deleting it.
+
+**Why.** Before this, a person needed a terminal, the AWS CLI, opencode and four commands before the first answer. Most people judge a product before that point. The app calls the same code as the CLI, so there is still one way to set up AWS and one set of checks.
+
+**How each is built.** `packaging/`, from the release workflow. On macOS `Vramless.app` is whole: the window, the CLI and the agent, for both processors. On Windows the setup program (NSIS) installs for one person without administrator rights, and `vramless-app.exe` starts the app without a console window. WinGet installs that setup program. Scoop and the archives stay as they were. Homebrew's cask and WinGet's manifest are written by scripts here, since GoReleaser's own can't describe an app or this installer.
+
+**Turned down.** Two downloads, an app and a CLI: they would drift apart, and the gateway is the CLI. An MSI or MSIX: the first needs more tooling for the same result, and the second must be signed. The App Store: its sandbox can't start opencode or Terraform. An app that updates itself: it says when there is a new version, and the person's package manager or the download replaces it.
+
+**Known limits.** Without an Apple Developer certificate macOS asks the person to allow a downloaded app once in System Settings; Homebrew's cask avoids that. Without a Windows certificate SmartScreen warns about the setup program. The workflow signs and notarizes the macOS app when the certificate's secrets exist, a path that nobody has run yet.
+
+## D45: The app installs opencode and gh itself
+
+**Decision.** When opencode isn't on the computer, a pop-up offers to install it, with one button (2026-12-29). The same goes for `gh` when the person connects GitHub. Each is one pinned version from its maker's GitHub release, checked against a SHA-256 in `internal/tools`, and goes to `~/.vramless/tools`. The person's own copy is used when it is recent enough. git isn't Vramless's to bring: macOS offers its own, and Windows installs it with WinGet.
+
+**Why.** Someone who has just opened an app shouldn't be sent to a terminal. A pinned version is the one the app was tested with, and a checksum in the source means that a changed download is refused before anything is unpacked. Nothing else on the computer changes, and removing `~/.vramless` removes it all.
+
+**Turned down.** opencode inside the download: every Vramless download would carry it, for people who have it too. Running opencode's own install script: it changes shell files, and what it installs changes from one day to the next. Installing it without asking: it is another project's program.
+
+**Known limits.** A new opencode reaches the app's own copy only with a new Vramless. The first install needs the internet.
+
+## D46: Signing in to AWS from the app
+
+**Decision.** The person signs in on AWS's own page, in their browser, in one of two ways (2026-12-29): with their AWS console sign-in, as `aws login` does, a new account included; or through their company's IAM Identity Center, as `aws sso login` does. What comes back is kept where the AWS CLI keeps it, under `~/.aws`, with a profile that names it. Someone who already uses the AWS CLI can choose a profile instead.
+
+**Why.** Both give temporary credentials, and Vramless never sees a password. AWS's SDKs, Terraform and the AWS CLI all read those files, so the window, a terminal and the gateway use one sign-in, and the AWS CLI itself isn't needed.
+
+**Limits on purpose.** There is no field for an access key: a key that never expires, typed into an app, is the thing to avoid. A sign-in never replaces a profile that gets its credentials another way; it then goes to a profile of Vramless's own.
+
+**Turned down.** Asking for the AWS CLI first: one more download, for its sign-in alone. A CloudFormation link that makes a role for Vramless: there is no Vramless account that could use it.
+
+**Known limits.** The console sign-in needs what AWS's policy `SignInLocalDevelopmentAccess` allows, which an administrator's access includes. Sign-ins end after some hours, and the window asks for a new one.
 
 ---
 

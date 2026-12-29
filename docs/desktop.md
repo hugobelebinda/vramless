@@ -1,0 +1,77 @@
+# The desktop app
+
+> Part of the [Vramless documentation](../README.md#documentation).
+
+The app is where most people use Vramless: your projects, your coding tasks and your GPU in one window. [Install it](install.md), open it, and it takes you through the rest.
+
+<p align="center"><img src="assets/app.png" alt="The Vramless app with sample projects: a task that waits for the approval of a command, its changes, and the GPU, which is ready." width="900"></p>
+
+## The first time
+
+1. **opencode.** It is the open source agent that reads your code, edits it and runs commands. If your computer doesn't have it, press **Install**. Vramless uses your own opencode when it is recent enough.
+2. **AWS.** Press **Sign in with AWS**. Your browser opens AWS's page, and the window goes on when you're done. If your company gives you AWS access, choose **Through your company** and enter its address, such as `company.awsapps.com/start`. New to AWS? **Create an account** starts there.
+3. **Your GPU.** Pick a GPU and a region. Each has a score from 1 to 10, how likely AWS is to have one for you now, and its price an hour. If your data must stay in Canada, turn on **Keep my data in Canada**.
+4. **Start.** This is where AWS starts billing. The GPU takes a while to be ready, longer the first time because the model is copied to your account. A frontier model answers in the meantime.
+
+A new AWS account has no GPU quota. The setup says so and links to AWS's request, which takes minutes to days.
+
+## Projects and tasks
+
+**Add a project** picks a folder. **New task** describes a change, and the agent starts on it.
+
+- Each task works in its own copy of the repository (a git worktree) on its own branch, so your folder stays as it was and several tasks can run at once. Files that git ignores, such as `.env`, aren't in the copy. Settings can turn this off.
+- **Build** writes code, **Plan** only reads it and proposes.
+- Under the text box are the effort and the permissions: ask for everything, ask before commands (the default), or full access.
+- The changes, the pull request and a terminal open next to the task.
+
+GitHub needs one sign-in, with a code that the app shows you. After that you can start a task from an issue, open a pull request and merge it.
+
+## Your GPU
+
+The card at the bottom left shows whether your GPU is on, with **Start** and **Stop**, and what today cost. The GPU turns itself off after 15 minutes without a request, even if the app is closed or your computer is asleep.
+
+Closing the window ends the agents. It doesn't stop the GPU at once: press **Stop** first if you're done for the day.
+
+## Settings
+
+| Part | What you can change |
+|---|---|
+| **GPU** | Another GPU or model, when it turns itself off, and deleting everything from AWS |
+| **Frontier model** | Which one, what it does and where it runs |
+| **AWS** | The account or the profile |
+| **Agents** | The permissions and effort that new tasks start with, and separate copies |
+| **Connected** | opencode, GitHub and git |
+| **Your own editor** | The `vramless` command |
+
+## Use your own editor
+
+The `vramless` command comes with the app and uses the same GPU and settings. In a project's folder:
+
+```sh
+vramless up
+```
+
+It opens opencode there. For another client, `vramless up --no-code` starts the gateway only: an OpenAI-compatible API on `127.0.0.1:4141`.
+
+If you got the app from the disk image on macOS, install the command first: **Settings**, then **Your own editor**.
+
+## What it keeps, and where
+
+- `~/.vramless`: the settings, your usage, the tasks' copies (`worktrees`), and the opencode and `gh` that the app installed (`tools`).
+- `~/.aws`: your AWS sign-in, where AWS's own tools keep it. It is temporary, and Vramless never sees your password.
+- Your tasks' conversations are in opencode, on this computer.
+
+The app runs a server that only this computer can reach, with a key that only its window has. It sends nothing about you anywhere. Twice a day at most, it asks GitHub whether there is a new version.
+
+## When something is wrong
+
+| What you see | What to do |
+|---|---|
+| "Your AWS sign-in has ended" | Press **Sign in**. AWS ends a sign-in after some hours |
+| The company sign-in says no account | Ask whoever manages AWS for a role that may create resources |
+| The GPU stays on "Starting" | AWS may have none to spare. The frontier model goes on answering; another region or GPU may have a better score |
+| The app doesn't open | Its log is `~/.vramless/app.log` |
+
+## For developers: a new opencode
+
+The app was tested with the version in `internal/tools`. To move to another: change the version, take the sums from the release's `SHA256SUMS`, run `VRAMLESS_TOOLS_TEST=1 go test ./internal/tools` and `go test ./internal/app ./cmd/vramless`, then do a task in the app, with a command to approve and a file changed.
