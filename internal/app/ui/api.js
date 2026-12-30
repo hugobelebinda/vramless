@@ -50,6 +50,7 @@ VR.api = (() => {
     pulls: dir => send("/api/app/github/pulls?dir=" + encodeURIComponent(dir)),
     createPull: (folder, title, body) => send("/api/app/github/pr", "POST", { folder, title, body }),
     mergePull: (folder, n) => send("/api/app/github/merge", "POST", { folder, n }),
+    readyPull: (folder, n) => send("/api/app/github/ready", "POST", { folder, n }),
     programs: () => send("/api/app/programs"),
     program: (name, what) => send("/api/app/programs", "POST", { name, do: what }),
     update: () => send("/api/app/update"),

@@ -238,6 +238,20 @@ test("a task belongs to its project's folder or to a copy of it", () => {
   assert.equal(VR.pullOf(s, at("C:\\v\\worktrees\\shop-aa\\fix")).n, 7);
   assert.equal(VR.pullOf(s, at("C:\\code\\shop")), null, "tasks that share a folder don't all get its branch's pull request");
   assert.equal(VR.pullOf(s, { ...at("C:\\code\\shop"), metadata: { vramless: { pr: 8 } } }).n, 8);
+  // The folder's branch has one, which its tasks share: the box of the open task shows it, their rows don't.
+  s.gits["C:\\code\\shop"] = { ...s.gits["C:\\code\\shop"], branch: "fix/tax", default: "main" };
+  s.github.prs.push({ n: 9, folder: "C:\\code\\shop", branch: "fix/tax", state: "closed" }, { n: 10, folder: "C:\\code\\shop", branch: "fix/tax", state: "open" });
+  assert.equal(VR.pullOf(s, at("C:\\code\\shop")), null);
+  assert.equal(VR.branchPull(s, at("C:\\code\\shop")).n, 10);
+  assert.equal(VR.against(s, at("C:\\code\\shop")), "vs main");
+  s.gits["C:\\code\\shop"].branch = "main";
+  assert.equal(VR.branchPull(s, at("C:\\code\\shop")), null, "the default branch has no pull request of its own");
+  assert.equal(VR.against(s, at("C:\\code\\shop")), "not committed");
+  assert.equal(VR.branchPull(s, at("C:\\v\\worktrees\\shop-aa\\fix")).n, 7);
+  const ran = command => ({ content: [{ type: "tool", name: "shell", state: { status: "completed", input: { command } } }] }), used = (...msgs) => VR.usedGitHub({ msgs });
+  assert.ok(used({ kind: "user" }, ran('git add -A && git commit -m "x" && git push -u origin fix/tax')));
+  assert.ok(used({ kind: "user" }, ran("gh pr create --fill")));
+  assert.ok(!used(ran("gh pr create --fill"), { kind: "user" }, ran("npm test")), "an earlier turn");
   same(VR.deltaOf(s, at("C:\\v\\worktrees\\shop-aa\\fix")), { a: 3, d: 1 });
   assert.equal(VR.shortPath("C:\\Users\\me\\code", "C:\\Users\\me"), "~/code");
 });

@@ -423,6 +423,18 @@ VR.pullOf = (state, t) => {
   const all = (state.github && state.github.prs) || [], folder = VR.projectOf(state, t), copy = !VR.sameFolder(folder, VR.dirOf(t)), branch = ownBranch(state, t) || ours(t).branch;
   return all.find(p => VR.sameFolder(p.folder, folder) && (p.n === ours(t).pr || (copy && branch && p.branch === branch))) || null;
 };
+// The pull request of the branch the task's folder is on: also in the project's own folder, whose tasks share it.
+VR.branchPull = (state, t) => {
+  const own = VR.pullOf(state, t), folder = VR.projectOf(state, t), g = state.gits[VR.dirOf(t)] || {};
+  if (own || !g.branch || g.branch === g.default) return own;
+  const all = ((state.github && state.github.prs) || []).filter(p => VR.sameFolder(p.folder, folder) && p.branch === g.branch);
+  return all.find(p => p.state === "open") || all[0] || null;
+};
+// What the changes of a task are counted against.
+VR.against = (state, t) => { const g = state.gits[VR.dirOf(t)] || {}; return g.default && (g.copy || (g.branch && g.branch !== g.default)) ? "vs " + g.default : "not committed"; };
+// The agent did something with GitHub since the last message: a pull request may be new.
+VR.usedGitHub = t => t.msgs.slice(t.msgs.findLastIndex(m => m.kind === "user") + 1).some(m => (m.content || []).some(p =>
+  p.type === "tool" && SHELL.includes(p.name) && /\bgh\s+(pr|api)\b|\bgit\b[^\n]*\bpush\b/.test((p.state.input && p.state.input.command) || "")));
 VR.taskOfIssue = (state, i) => Object.values(state.tasks).find(t => ours(t).issue === i.url) || null;
 // Done with: the person checked it off, or its pull request is merged and they didn't take it up again.
 VR.isSettled = (state, t) => VR.statusOf(t) === "idle" && (!!t.archived || (!ours(t).active && (VR.pullOf(state, t) || {}).state === "merged"));

@@ -117,12 +117,12 @@ func (s *server) defaultBranch(ctx context.Context, dir string) string {
 	return ""
 }
 
-// base is the commit a copy's changes are counted from: where the task
-// started, or where its branch left the default one when that is later (the
-// agent rebased it). The project may itself be on a branch with work of its
-// own, which isn't the task's.
-func (s *server) base(ctx context.Context, dir, branch string) string {
-	refs := []string{s.copiedFrom(ctx, dir)}
+// base is the commit a folder's changes are counted from: start, where a copy's
+// task started (empty for no copy), or where its branch left the default one
+// when that is later (the agent rebased it). The project may itself be on a
+// branch with work of its own, which isn't the task's.
+func (s *server) base(ctx context.Context, dir, start, branch string) string {
+	refs := []string{start}
 	if branch != "" {
 		refs = append(refs, "origin/"+branch, branch) // either may be behind the other
 	}
@@ -172,13 +172,17 @@ func (s *server) copiedFrom(ctx context.Context, dir string) string {
 	return ""
 }
 
-// from is the commit a folder's changes are counted from: a copy's base, and
-// in the project's own folder the last commit.
+// from is the commit a folder's changes are counted from: a copy's base. In the
+// project's own folder it is where its branch left the default one, and on the
+// default branch the last commit.
 func (s *server) from(ctx context.Context, dir string, copied bool, branch string) string {
 	if copied {
-		return s.base(ctx, dir, branch)
+		return s.base(ctx, dir, s.copiedFrom(ctx, dir), branch)
 	}
-	return "HEAD"
+	if on, err := s.git(ctx, dir, "symbolic-ref", "--quiet", "--short", "HEAD"); err != nil || on == branch {
+		return "HEAD"
+	}
+	return s.base(ctx, dir, "", branch)
 }
 
 func (s *server) isCopy(dir string) bool {
@@ -271,11 +275,7 @@ const (
 // changes lists what folderGit counts, file by file.
 func (s *server) changes(ctx context.Context, dir string) []fileChange {
 	out := []fileChange{}
-	copied, branch := s.isCopy(dir), ""
-	if copied {
-		branch = s.defaultBranch(ctx, dir)
-	}
-	from := s.from(ctx, dir, copied, branch)
+	from := s.from(ctx, dir, s.isCopy(dir), s.defaultBranch(ctx, dir))
 	diff := func(how string) (string, error) {
 		return s.run(ctx, dir, "git", "-c", "core.quotePath=false", "diff", "--no-ext-diff", "--no-color", "--no-renames", how, from)
 	}

@@ -91,6 +91,7 @@ func newGitServer(t *testing.T, folders ...string) (*server, *fakeGH) {
 		"issue list": `[{"number":42,"title":"Wrong total","body":"It is wrong.","labels":[{"name":"bug"}],"updatedAt":"2026-12-28T10:00:00Z"}]`,
 		"pr create":  "https://github.com/acme/shop/pull/59\n",
 		"pr merge":   "",
+		"pr ready":   "",
 	}}
 	s := newServer(serverConfig{HostPort: testHostPort, Key: "k", Session: "s", OcURL: "http://127.0.0.1:1", PrefsDir: t.TempDir(), GPU: noopGPU{}, UI: fstest.MapFS{}, Run: f.run})
 	if err := s.prefs.set(Prefs{Projects: folders, Access: accessCommands}); err != nil {
@@ -212,6 +213,12 @@ func TestCreatePullCommitsPushesAndOpens(t *testing.T) {
 	if last := f.calls[len(f.calls)-1]; !slices.Contains(last, "--squash") {
 		t.Errorf("merged with %q, want the repository's own way", last)
 	}
+	if w := ask(t, s, http.MethodPost, "/api/app/github/ready", body(t, map[string]any{"folder": dir, "n": 59})); w.Code != http.StatusNoContent {
+		t.Errorf("ready: %d %s", w.Code, w.Body)
+	}
+	if got := strings.Join(f.calls[len(f.calls)-1], " "); !strings.Contains(got, "pr ready 59 --repo acme/shop") {
+		t.Errorf("gh got %q", got)
+	}
 }
 
 func TestEveryPullRequestIsListed(t *testing.T) {
@@ -241,7 +248,7 @@ func TestOnlyKnownFoldersAndPages(t *testing.T) {
 	s, f := newGitServer(t, dir)
 	other := t.TempDir()
 	for _, folder := range []string{other, "", "shop", filepath.Join(s.copiesDir(), "..", "..", "x"), s.copiesDir(), dir + string(filepath.Separator) + ".."} {
-		for _, path := range []string{"/api/app/copy", "/api/app/github/pr", "/api/app/github/merge"} {
+		for _, path := range []string{"/api/app/copy", "/api/app/github/pr", "/api/app/github/merge", "/api/app/github/ready"} {
 			if w := ask(t, s, http.MethodPost, path, body(t, map[string]string{"folder": folder})); w.Code != http.StatusBadRequest {
 				t.Errorf("%s in %q: %d", path, folder, w.Code)
 			}

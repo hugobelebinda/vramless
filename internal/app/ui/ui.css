@@ -119,16 +119,21 @@ button.who { max-width: 420px; } button.who:hover, button.who[aria-expanded="tru
 .glance { display: flex; align-items: center; gap: 4px; flex: none; padding: 5px 18px; border-bottom: 1px solid var(--line); font-size: var(--sm); }
 .glance .line { display: flex; align-items: center; gap: 9px; height: 28px; padding: 0 8px; min-width: 0; border-radius: var(--r); color: #c9c9c9; }
 .glance .line > svg { color: var(--faint); } .glance button.line:hover { background: rgba(255,255,255,.07); color: var(--ink); }
+.glance > .line { flex: none; max-width: 36%; } .glance .of-pr { display: flex; align-items: center; min-width: 0; } .of-pr .grow { display: flex; align-items: center; gap: 8px; min-width: 0; text-align: left; } .of-pr .title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.of-pr .num { display: inline-flex; align-items: center; gap: 7px; flex: none; } .btn.ready { height: 24px; padding: 0 9px; flex: none; font-size: var(--sm); }
 .glance.none, .glance .line.one { display: none; } .glance .agents .top { white-space: nowrap; }
 @container chat (min-width: 900px) {
-  .glance { display: block; position: absolute; z-index: 5; top: 14px; right: 16px; width: 246px; padding: 5px; border: 1px solid rgba(255,255,255,.1); border-radius: 12px; background: rgba(12,14,19,.86); box-shadow: 0 10px 30px -10px #000; }
+  .glance { display: block; position: absolute; z-index: 5; top: 14px; right: 16px; width: 264px; padding: 5px; border: 1px solid rgba(255,255,255,.1); border-radius: 12px; background: rgba(12,14,19,.86); box-shadow: 0 10px 30px -10px #000; }
   .glance.none { display: none; }
-  .glance .line { width: 100%; }
+  .glance .line { width: 100%; max-width: none; }
+  .glance .of-pr { position: relative; } .of-pr .line { height: auto; align-items: flex-start; padding: 6px 8px; } .of-pr .line .pr { padding-top: 2px; }
+  .of-pr .grow { flex-direction: column; align-items: flex-start; gap: 3px; min-height: 0; } .of-pr .title { white-space: normal; line-height: 1.4; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+  .of-pr .num { height: 20px; } .of-pr .ready { position: absolute; right: 6px; bottom: 5px; }
   .glance .line.one { display: flex; padding-left: 31px; height: 26px; color: var(--muted); }
   .glance .one .spin { width: 11px; height: 11px; margin: 0 1px; }
   .glance .line + .agents { margin-top: 5px; padding-top: 5px; border-top: 1px solid rgba(255,255,255,.08); }
   /* the conversation makes room, and stays in the middle once there is enough */
-  .glance:not(.none) ~ .flow > div, .glance:not(.none) ~ .dock { margin-left: max(0px, min((100% - var(--col)) / 2, 100% - var(--col) - 254px)); margin-right: 0; width: calc(100% - 254px); }
+  .glance:not(.none) ~ .flow > div, .glance:not(.none) ~ .dock { margin-left: max(0px, min((100% - var(--col)) / 2, 100% - var(--col) - 272px)); margin-right: 0; width: calc(100% - 272px); }
 }
 
 /* Checking a task off, and the settled ones above the GPU. */

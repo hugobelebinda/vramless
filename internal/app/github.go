@@ -384,6 +384,21 @@ func (s *server) pullHandler(w http.ResponseWriter, r *http.Request) {
 
 // mergeHandler merges a pull request the way the repository does by default.
 func (s *server) mergeHandler(w http.ResponseWriter, r *http.Request) {
+	s.onPull(w, r, func(repo ghRepo) []string {
+		if repo.merge == "squash" || repo.merge == "rebase" {
+			return []string{"merge", "--" + repo.merge}
+		}
+		return []string{"merge", "--merge"}
+	})
+}
+
+// readyHandler says that a draft is ready for review.
+func (s *server) readyHandler(w http.ResponseWriter, r *http.Request) {
+	s.onPull(w, r, func(ghRepo) []string { return []string{"ready"} })
+}
+
+// onPull runs one command of `gh pr` on {"folder", "n"}.
+func (s *server) onPull(w http.ResponseWriter, r *http.Request, command func(ghRepo) []string) {
 	var in struct {
 		Folder string
 		N      int
@@ -395,11 +410,8 @@ func (s *server) mergeHandler(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	repo, err := s.ghRepo(ctx, filepath.Clean(in.Folder))
 	if err == nil {
-		method := repo.merge
-		if method != "squash" && method != "rebase" {
-			method = "merge"
-		}
-		err = s.gh(ctx, repo.Folder, nil, "pr", "merge", strconv.Itoa(in.N), "--"+method, "--repo", repo.Repo)
+		args := append([]string{"pr"}, command(repo)...)
+		err = s.gh(ctx, repo.Folder, nil, append(args, strconv.Itoa(in.N), "--repo", repo.Repo)...)
 	}
 	s.dropGitHub()
 	if err != nil {

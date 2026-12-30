@@ -169,7 +169,7 @@
       }
     } catch { /* what is known stays */ }
   };
-  // A copy's changes are those since the task started; a shared folder's are the uncommitted ones.
+  // A copy's changes are those since the task started; a shared folder's are its branch's, or the uncommitted ones.
   const loadChanges = async folder => {
     let changes = [];
     try { changes = await api.changes(folder) || []; } catch { /* not a repository */ }
@@ -620,6 +620,12 @@
     VR.set({ busy: null, confirm: null });
   };
 
+  VR.markReady = async p => {
+    VR.set({ busy: "ready" });
+    try { await api.readyPull(p.folder, p.n); VR.toast(`Pull request #${p.n} is ready for review`); await loadGitHub(true); } catch (e) { VR.toast(e.message); }
+    VR.set({ busy: null });
+  };
+
   // ---- the settings
   VR.setPref = async patch => { try { await savePrefs(patch); } catch (e) { return fail(e); } VR.set({}); };
   VR.saveSetup = async patch => {
@@ -687,7 +693,7 @@
       const t = S.tasks[id], shown = t && S.view === "task" && S.open === t.id;
       if (e.type === "permission.asked" && !t && !S.children[id]) taskOf(id).then(o => { if (o) { wants(o, e.data); return loadAsks(dirOf(o)).then(() => VR.set({})); } }).catch(() => {});
       else if (e.type === "permission.asked") wants(t || S.tasks[S.children[id]], e.data);
-      if (ENDS.includes(e.type)) { if (t) (shown ? refreshTask(t) : loadGits([dirOf(t)])).then(() => { if (!summing) finished(t, e); return giveBranch(t); }); loadUsage(); } // the conversation and the changes come back whole
+      if (ENDS.includes(e.type)) { if (t) (shown ? refreshTask(t) : loadGits([dirOf(t)])).then(() => { if (!summing) finished(t, e); if (VR.usedGitHub(t)) loadGitHub(true); return giveBranch(t); }); loadUsage(); } // the conversation and the changes come back whole
       else if (shown && e.type === "session.step.ended") loadMessages(t).then(() => VR.set({}), () => {}); // heals an event lost during a fetch
       if (t && /^session\.(compaction\.(ended|failed)|revert\.(committed|cleared))$/.test(e.type) && shown) loadMessages(t).then(() => VR.set({}), () => {});
       if (e.type === "vcs.branch.updated") loadGits();

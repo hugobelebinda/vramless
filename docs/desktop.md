@@ -32,7 +32,7 @@ A new AWS account has no GPU quota. The setup says so and links to AWS's request
 - The model menu has Vramless's models first, then the ones opencode brings. From Amazon Bedrock it shows only the models in Vramless's catalog.
 - Under the text box are the effort, with the levels that the chosen model has ("Fixed effort" when it has none), and the permissions. New tasks start with the effort you last chose on the New task page. The permissions are: ask for everything, ask before commands (the default), or full access.
 - While the agent works, a line next to a small brain says what it is thinking, one sentence at a time.
-- The box at the top right shows the task's branch, what it changed since it started, its pull request and its subagents. Press one to open it.
+- The box at the top right shows the task's branch, the branch's pull request, the changes and the subagents. Press one to open it. **Ready** marks a draft as ready for review.
 - The changes, the pull request and a terminal open next to the task. The terminal is in your project's folder, not in the task's copy. In the changes, press a line to write a comment on it for the agent.
 - Type `@` to name a file. Paste or drop a picture, such as a screenshot: Qwen4 and Muse Glimmer read them, and so do some frontier models. The app says so when the model you chose can't.
 - Type `#` to name a pull request, and pick it from the list: green is open, gray a draft, purple closed or merged. The agent gets its title, branch and address, and reads the rest with `gh`.

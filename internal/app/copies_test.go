@@ -102,3 +102,36 @@ func TestCopiesOfSettledTasksAreRemovedAndComeBack(t *testing.T) {
 		}
 	}
 }
+
+// In the project's own folder the changes are those of its branch: committed or
+// not. On the default branch there is nothing to compare with but the last commit.
+func TestAFoldersChangesAreItsBranchs(t *testing.T) {
+	t.Parallel()
+	dir := project(t)
+	s, _ := newGitServer(t, dir)
+	lines := func() (int, int) {
+		n := 0
+		for _, f := range s.changes(t.Context(), dir) {
+			n += f.Additions
+		}
+		return n, s.folderGit(t.Context(), dir).Add
+	}
+	want := func(what string, n int) {
+		t.Helper()
+		if files, count := lines(); files != n || count != n {
+			t.Errorf("%s: %d lines in the panel and %d in the count, want %d", what, files, count, n)
+		}
+	}
+	write(t, dir, "one.txt", "one\n")
+	want("not committed, on the default branch", 1)
+	gitIn(t, dir, "add", ".")
+	gitIn(t, dir, "commit", "-q", "-m", "one")
+	want("committed on the default branch", 0)
+	gitIn(t, dir, "switch", "-q", "-c", "fix/tax")
+	want("a new branch", 0)
+	write(t, dir, "two.txt", "one\ntwo\n")
+	gitIn(t, dir, "add", ".")
+	gitIn(t, dir, "commit", "-q", "-m", "two")
+	write(t, dir, "three.txt", "one\ntwo\nthree\n")
+	want("a commit and a new file", 5)
+}
