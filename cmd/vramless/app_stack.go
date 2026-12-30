@@ -263,7 +263,8 @@ func (g *stackGPU) Save(ctx context.Context, c app.SetupChange) error {
 		if out := g.signedOut(ctx); out != nil {
 			return out
 		}
-		if c.GPU {
+		// Saved without a start, a GPU can wait for its quota.
+		if c.GPU && (c.Start || deployed.Region != "" && g.Status(ctx).State == "ready") {
 			if err := g.enoughQuota(ctx, cat, want); err != nil {
 				return err
 			}
@@ -293,7 +294,7 @@ func (g *stackGPU) Save(ctx context.Context, c app.SetupChange) error {
 // and a GPU that ran is off. A quota that can't be read is left to up.
 func (g *stackGPU) enoughQuota(ctx context.Context, cat *catalog.Catalog, s config.Stack) error {
 	m, ok := cat.Find(s.Model)
-	if !ok {
+	if !ok || !slices.Contains(catalog.Tiers, m.Tier) { // a trial on a CPU has another quota
 		return nil
 	}
 	clients, err := g.env.awsClients(ctx, s.Region)

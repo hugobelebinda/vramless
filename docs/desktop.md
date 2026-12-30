@@ -11,9 +11,9 @@ The app is where most people use Vramless: your projects, your coding tasks and 
 1. **opencode.** It is the open source agent that reads your code, edits it and runs commands. If your computer doesn't have it, press **Install**. Vramless uses your own opencode when it is recent enough.
 2. **AWS.** Press **Sign in with AWS**. Your browser opens AWS's page, and the window goes on when you're done. If your company gives you AWS access, choose **Through your company** and enter its address, such as `company.awsapps.com/start`. New to AWS? **Create an account** starts there.
 3. **Your GPU.** Pick a GPU and a region. Each has a score from 1 to 10, how likely AWS is to have one for you now, and its price an hour. If your data must stay in Canada, turn on **Keep my data in Canada**.
-4. **Start.** This is where AWS starts billing. The GPU takes a while to be ready, longer the first time because the model is copied to your account. A frontier model answers in the meantime.
+4. **Start.** This is where AWS starts billing. To start later, press **Save**: **Start** is then on the card at the bottom left. The GPU takes a while to be ready, longer the first time because the model is copied to your account. A frontier model answers in the meantime.
 
-A new AWS account has no GPU quota. The setup says so and links to AWS's request, which takes minutes to days. What needs more than your quota in a region is grey.
+A new AWS account has no GPU quota. The setup says so and links to AWS's request, which takes minutes to days. Until then you can save your choice. The setup starts from a GPU and a context that your quota allows, and what needs more is grey.
 
 ## Projects and tasks
 

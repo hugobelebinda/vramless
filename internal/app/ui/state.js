@@ -359,6 +359,22 @@ VR.fitModel = (models, scores, now, tier, region) => {
   if (mine) return fits.find(m => m === mine) || fits.find(m => m.family === mine.family) || fits[0] || mine;
   return fits[0] || all[0];
 };
+// What the setup starts from, or moves to when its choice is over the quota: the
+// same tier in the same region if it can, then the same tier, the same region, and
+// anything that is allowed. best: the region is open too. null when nothing is.
+VR.suggest = (setup, scores, choice, best) => {
+  const now = setup.models.find(m => m.id === choice.model), open = r => (!choice.canada || r.id === "ca-central-1") && (!setup.deployed || r.id === setup.region);
+  const all = setup.regions.filter(open).flatMap(r => setup.tiers.map(t => ({ region: r.id, tier: t.id, m: VR.fitModel(setup.models, scores, now, t.id, r.id) })))
+    .filter(x => x.m && !VR.quotaShort(scores, x.m, x.region)).map(x => ({ region: x.region, tier: x.tier, model: x.m.id, score: 0, ...VR.place(scores, x.m, x.region) }));
+  const tier = x => x.tier === now.tier, region = x => x.region === choice.region;
+  for (const want of [x => !best && tier(x) && region(x), tier, region, () => true]) {
+    const some = all.filter(want), one = VR.bestPlace(some) || some[0];
+    if (one) return { region: one.region, model: one.model };
+  }
+  return null;
+};
+// The quota that every one of these GPUs fits in.
+VR.quotaWanted = (setup, scores) => Math.max(0, ...setup.models.map(m => Math.min(...m.types.map(t => ((scores && scores.vcpus) || {})[t] || Infinity))).filter(Number.isFinite));
 VR.bestPlace = list => list.filter(x => x && x.score).sort(better)[0] || null;
 // "Budget in Oregon", as the setup says it.
 VR.placeName = s => {

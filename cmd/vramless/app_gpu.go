@@ -17,6 +17,7 @@ import (
 
 	"github.com/momoElbn/vramless/internal/app"
 	"github.com/momoElbn/vramless/internal/awsx"
+	"github.com/momoElbn/vramless/internal/config"
 	"github.com/momoElbn/vramless/internal/meter"
 	"github.com/momoElbn/vramless/internal/private"
 	"github.com/momoElbn/vramless/internal/tf"
@@ -304,17 +305,33 @@ func (g *stackGPU) todayUSD(ctx context.Context, r stackRef) *float64 {
 // It isn't tied to ctx: closing the app must not stop the start.
 func (g *stackGPU) Start(ctx context.Context) error {
 	st := g.Status(ctx)
-	if st.State != "off" {
-		if st.State == "not_deployed" {
-			return errors.New("the GPU isn't set up in AWS yet: choose it in the setup first")
+	r, err := g.env.loadStack(g.flag)
+	if err != nil {
+		return err
+	}
+	switch {
+	case st.State == "off":
+	case st.State == "not_deployed" && config.Configured(r.path, r.name): // saved in the setup, to start later
+		if out := g.signedOut(ctx); out != nil {
+			return out
 		}
+	case st.State == "not_deployed":
+		return errors.New("the GPU isn't set up yet: choose it in the setup first")
+	default:
 		return fmt.Errorf("the GPU is %s", st.State)
+	}
+	cat, err := g.load()
+	if err != nil {
+		return err
+	}
+	if err := g.enoughQuota(ctx, cat, r.stack); err != nil {
+		return err
 	}
 	return g.up()
 }
 
 // up runs `vramless up` in the background. It also creates the stack in AWS
-// the first time: only Save calls it for a stack that isn't there yet.
+// the first time: only for a stack that the person set up.
 func (g *stackGPU) up() error {
 	r, err := g.env.loadStack(g.flag)
 	if err != nil {

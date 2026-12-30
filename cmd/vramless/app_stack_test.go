@@ -191,10 +191,36 @@ func TestAppSaveSaysTheQuotaIsShort(t *testing.T) {
 	if v.VCPUs["g7.2xlarge"] != 8 || v.VCPUs["g7.4xlarge"] != 16 || *v.Quotas["us-east-1"].VCPUs != 8 {
 		t.Errorf("vcpus %v, quotas %+v", v.VCPUs, v.Quotas)
 	}
+	// Saved for later, it can wait for AWS's answer.
+	saved := make(chan error, 1)
+	go func() {
+		saved <- g.Save(t.Context(), choice(func(c *app.SetupChange) { c.Model = "muse-glimmer-1.5-premium-1m" }))
+	}()
+	waitGPU(t, "init", func() bool { return fs.count() == 1 })
+	fs.proc(0).release <- nil
+	if err := <-saved; err != nil || fs.count() != 1 {
+		t.Fatalf("saved without a start: %v, %d commands", err, fs.count())
+	}
+	if err := g.Start(t.Context()); !errors.As(err, &needs) || needs.What != "quota" {
+		t.Errorf("started over the quota: %v", err)
+	}
+	// With the quota, one click starts what was saved.
+	h.cloud.Quotas["L-3819A6DF"] = 16
+	if err := g.Start(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	waitGPU(t, "up", func() bool { return fs.count() == 2 })
+	if up := fs.args(1); up[0] != "up" || g.Status(t.Context()).State != "starting" {
+		t.Errorf("ran %v", up)
+	}
+	fs.proc(1).release <- nil
+	waitGPU(t, "the end of up", func() bool { return g.Status(t.Context()).State == "not_deployed" })
+
+	h.cloud.Quotas["L-3819A6DF"] = 8
 	done := make(chan error, 1)
 	go func() { done <- g.Save(t.Context(), premium("muse-glimmer-1.5-premium-512k")) }()
-	waitGPU(t, "init for the one that fits", func() bool { return fs.count() == 1 })
-	_ = fs.proc(0).Kill()
+	waitGPU(t, "init for the one that fits", func() bool { return fs.count() == 3 })
+	_ = fs.proc(2).Kill()
 	if err := <-done; err == nil || errors.As(err, new(app.Needs)) {
 		t.Errorf("after init failed: %v", err)
 	}

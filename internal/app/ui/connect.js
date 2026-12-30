@@ -126,6 +126,7 @@
   VR.connects = (e, then) => {
     if (e.needs === "aws") { VR.closeDialog(); VR.openConnect({ then, again: true }); return true; }
     if (e.needs === "openrouter") { VR.openDialog("openrouter", { then }); return true; }
+    if (e.needs === "quota" && S.view !== "setup") { VR.openSetup(); VR.toast(e.message); return true; }
     return false;
   };
 

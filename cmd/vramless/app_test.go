@@ -144,7 +144,7 @@ func TestAppGPUNotDeployed(t *testing.T) {
 		t.Errorf("status called AWS %d times for a stack that isn't deployed", awsCalls)
 	}
 	err := g.Start(context.Background())
-	if err == nil || !strings.Contains(err.Error(), "isn't set up in AWS yet") {
+	if err == nil || !strings.Contains(err.Error(), "isn't set up yet") {
 		t.Errorf("start error = %v, want the isn't-set-up message", err)
 	}
 	if fs.count() != 0 {

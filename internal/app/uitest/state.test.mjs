@@ -2,7 +2,7 @@
 // conversation it built with the one opencode reports for the same session.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import vm from "node:vm";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -14,6 +14,12 @@ const data = f => readFileSync(path.join(here, "..", "testdata", f), "utf8");
 const ctx = {};
 vm.runInNewContext(readFileSync(path.join(here, "..", "ui", "state.js"), "utf8"), ctx);
 const VR = ctx.VR;
+
+test("every script of the interface parses", () => {
+  const ui = path.join(here, "..", "ui"), files = readdirSync(ui).filter(f => f.endsWith(".js"));
+  assert.ok(files.length > 5);
+  for (const f of files) new vm.Script(readFileSync(path.join(ui, f), "utf8"), { filename: f });
+});
 
 const events = data("events.jsonl").trim().split("\n").map(l => JSON.parse(l));
 const fetched = JSON.parse(data("messages.json")).data;
@@ -227,6 +233,21 @@ test("a tier's model is one that the region's quota allows", () => {
   assert.equal(fit("t", "premium", "high"), "q1");
   assert.equal(fit("m1", "premium", "none"), "m1", "none is allowed");
   assert.equal(fit("m1", "team", "low"), "t");
+});
+
+test("the setup starts from what the quota allows", () => {
+  const model = (id, tier, type) => ({ id, family: "Muse", tier, types: [type] });
+  const setup = { deployed: false, region: "a", tiers: [{ id: "budget" }, { id: "premium" }], regions: [{ id: "a" }, { id: "b" }, { id: "ca-central-1" }], models: [model("b1", "budget", "g6"), model("p1", "premium", "big"), model("p5", "premium", "small")] };
+  const at = score => ({ a: { score }, b: { score: 9 }, "ca-central-1": { score: 1 } });
+  const scores = (a, b, ca) => ({ types: { g6: at(3), big: at(3), small: at(3) }, vcpus: { g6: 16, big: 16, small: 8 }, quotas: { a: { vcpus: a }, b: { vcpus: b }, "ca-central-1": { vcpus: ca } } });
+  const go = (s, best, more) => { const r = VR.suggest(setup, s, { model: "p1", region: "a", canada: false, ...more }, best); return r && r.region + " " + r.model; };
+  assert.equal(go(scores(8, 16, 0), false), "a p5", "less context before another region");
+  assert.equal(go(scores(8, 16, 0), true), "b p1", "the first time, where AWS has it");
+  assert.equal(go(scores(0, 8, 0), false), "b p5");
+  assert.equal(go(scores(0, 16, 32), false, { canada: true }), "ca-central-1 p1");
+  assert.equal(go(scores(0, 0, 0), true), null);
+  assert.equal(VR.quotaWanted(setup, scores(8, 8, 8)), 16);
+  assert.equal(VR.quotaWanted(setup, null), 0);
 });
 
 test("a place is the best scored type, then the cheapest", () => {
