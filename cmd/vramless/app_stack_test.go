@@ -166,6 +166,40 @@ func TestAppSaveSaysWhatInitSays(t *testing.T) {
 	}
 }
 
+// Premium's 1M models need a bigger GPU than its 512K ones: a quota that fits
+// only the small one stops the start in the setup, before anything runs.
+func TestAppSaveSaysTheQuotaIsShort(t *testing.T) {
+	h := newHarness(t)
+	h.load = models.Load
+	g, fs := newTestGPU(t, h)
+	h.cloud.Quotas["L-3819A6DF"] = 8
+	premium := func(model string) app.SetupChange {
+		return choice(func(c *app.SetupChange) { c.Model, c.Start = model, true })
+	}
+	err := g.Save(t.Context(), premium("muse-glimmer-1.5-premium-1m"))
+	var needs app.Needs
+	if !errors.As(err, &needs) || needs.What != "quota" || needs.Text != "Your AWS quota in Virginia is 8 vCPUs and this GPU needs 16." {
+		t.Errorf("error = %v", err)
+	}
+	if fs.count() != 0 {
+		t.Errorf("ran %v", fs.args(0))
+	}
+	v, err := g.Scores(t.Context(), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v.VCPUs["g7.2xlarge"] != 8 || v.VCPUs["g7.4xlarge"] != 16 || *v.Quotas["us-east-1"].VCPUs != 8 {
+		t.Errorf("vcpus %v, quotas %+v", v.VCPUs, v.Quotas)
+	}
+	done := make(chan error, 1)
+	go func() { done <- g.Save(t.Context(), premium("muse-glimmer-1.5-premium-512k")) }()
+	waitGPU(t, "init for the one that fits", func() bool { return fs.count() == 1 })
+	_ = fs.proc(0).Kill()
+	if err := <-done; err == nil || errors.As(err, new(app.Needs)) {
+		t.Errorf("after init failed: %v", err)
+	}
+}
+
 func TestAppSaveRefusesNonsense(t *testing.T) {
 	g, fs := newTestStack(t, nil)
 	for name, change := range map[string]func(*app.SetupChange){

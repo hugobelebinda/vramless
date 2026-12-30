@@ -264,6 +264,22 @@ func TestAppGPUFailedStartShowsItsLastLine(t *testing.T) {
 	})
 }
 
+// "1 check(s) failed" alone tells nobody what to do.
+func TestAppGPUFailedStartShowsTheFailedCheck(t *testing.T) {
+	h := newHarness(t)
+	g, fs := newTestGPU(t, h)
+	fs.write = "Checking the account:\n  ok    AWS credentials: account ********1234\n  FAIL  instance types: us-east-1 has none of them\n        Fix: use another region\nvramless: 1 check(s) failed; fix them and run `vramless up` again\n"
+	h.mustUp("--model", "dev-tiny", "--yes", "--no-code")
+	h.mustDown()
+	if err := g.Start(t.Context()); err != nil {
+		t.Fatalf("start: %v", err)
+	}
+	fs.proc(0).release <- errors.New("exit status 1")
+	waitGPU(t, "the failed check", func() bool {
+		return g.Status(t.Context()).Problem == "instance types: us-east-1 has none of them: use another region"
+	})
+}
+
 func TestAppGPUStopKillsStartAndRunsDown(t *testing.T) {
 	h := newHarness(t)
 	g, fs := newTestGPU(t, h)

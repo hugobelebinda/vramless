@@ -45,7 +45,7 @@
             VR.iconBtn("plus", "New task in " + VR.base(p), () => VR.openNew(p))),
             !folded && mine.length > 0 && h("div", { class: "branch" }, tasks.map(row), done.length > 0 && !narrowed && h("button", { class: "merged-row", "aria-expanded": String(!!showDone), onclick: () => VR.set({ merged: { ...S.merged, [p]: !showDone } }) }, done.length + " merged", I("chevron-down", 12)), showDone && done.map(row))];
         }),
-        !narrowed && (S.addProject.show ? VR.projectForm() : h("button", { class: "add-row", onclick: () => VR.pickProject() }, I("plus", 14), "Add a project")),
+        !narrowed && (S.addProject.show ? VR.projectForm() : h("button", { class: "add-row", disabled: S.picking, onclick: () => VR.pickProject() }, S.picking ? h("span", { class: "spin" }) : I("plus", 14), "Add a project")),
         narrowed && !found.length && h("p", { class: "none-found" }, "Nothing found.")),
       S.update && h("button", { class: "update", onclick: () => VR.openPage(S.update.url) }, h("span", { class: "grow" }, `Vramless ${S.update.version.replace(/^v/, "")} is out`), I("external", 13)),
       VR.gpuBox());

@@ -207,6 +207,15 @@ test("tools say what they did, in opencode's own shapes", () => {
   assert.equal(line(t("shell", { command: "x" }, "", { exit: 3 })), "Ran x exit code 3");
 });
 
+test("a quota is short for the model's own GPU, not for its tier's smallest", () => {
+  const big = { types: ["g7.4xlarge"] }, small = { types: ["g7.2xlarge", "g7.4xlarge"] };
+  const scores = { quotas: { r: { vcpus: 8, asked: 16, url: "u" }, unread: { vcpus: null } }, vcpus: { "g7.2xlarge": 8, "g7.4xlarge": 16 } };
+  assert.deepEqual({ ...VR.quotaShort(scores, big, "r") }, { have: 8, need: 16, asked: 16, url: "u" });
+  assert.equal(VR.quotaShort(scores, small, "r"), null);
+  assert.equal(VR.quotaShort(scores, big, "unread"), null);
+  assert.equal(VR.quotaShort({ ...scores, vcpus: {} }, big, "r"), null);
+});
+
 test("a place is the best scored type, then the cheapest", () => {
   const scores = { types: { g6: { r: { score: 9, price: 2 } }, gr6: { r: { score: 9, price: 1 } } } };
   assert.equal(VR.place(scores, setup.models[0], "r").type, "gr6");

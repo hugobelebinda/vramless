@@ -8,6 +8,7 @@ import (
 	"runtime"
 	"structs"
 	"sync"
+	"time"
 
 	"github.com/ebitengine/purego"
 	"github.com/ebitengine/purego/objc"
@@ -261,6 +262,7 @@ func quit() {
 func show(url string) {
 	if win == 0 {
 		makeWindow()
+		time.AfterFunc(2*time.Second, func() { post(warmPanel) }) // once the page is there
 	}
 	// Never log the url: it holds a key.
 	request := objc.ID(objc.GetClass("NSURLRequest")).Send(sel("requestWithURL:"),
@@ -309,6 +311,10 @@ func alert(text string) {
 	app.Send(sel("activateIgnoringOtherApps:"), true)
 	a.Send(sel("runModal"))
 }
+
+// warmPanel makes a folder dialog that is never shown. macOS draws the dialog in
+// a program of its own, and the first one of a process waits for it to start.
+func warmPanel() { objc.ID(objc.GetClass("NSOpenPanel")).Send(sel("openPanel")) }
 
 func pickFolder(title string) string {
 	panel := objc.ID(objc.GetClass("NSOpenPanel")).Send(sel("openPanel"))

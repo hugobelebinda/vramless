@@ -64,9 +64,14 @@
     if (S.saving) return h("div", { class: "faint" }, S.setup.configured ? "Saving" : "Checking your AWS account");
     if (S.scoresError) return h("div", { class: "faint" }, S.scoresError, " ", h("button", { class: "link", onclick: () => VR.loadScores(true) }, "Try again"));
     if (!S.scores) return h("div", { class: "faint" }, "Asking AWS where the GPUs are");
-    const quota = S.scores.quotas[c.region];
-    if (quota && quota.vcpus != null && !(quota.enough_for || []).includes(m.tier))
-      return h("div", { class: "faint" }, quota.asked ? "AWS is looking at your request for more quota in " + city(c.region) + ". " : "Your AWS quota is too low for it in " + city(c.region) + ". ", h("button", { class: "link", onclick: () => VR.openPage(quota.url) }, quota.asked ? "See the request" : "Ask AWS for more"));
+    const short = VR.quotaShort(S.scores, m, c.region);
+    if (short) {
+      // The same model with less context can fit on a smaller GPU.
+      const fits = S.setup.models.filter(x => x.tier === m.tier && !VR.quotaShort(S.scores, x, c.region)), other = fits.find(x => x.family === m.family) || fits[0];
+      return h("div", { class: "err" }, `Your AWS quota in ${city(c.region)} is ${short.have} vCPUs and this GPU needs ${short.need}. `,
+        other && [h("button", { class: "link", onclick: () => choose({ model: other.id }) }, `Use ${other.family}, ${other.context}`), " \u00a0 "],
+        h("button", { class: "link", onclick: () => VR.openPage(short.url) }, short.asked ? `See your request for ${short.asked}` : "Ask AWS for more"));
+    }
     if (!now || !now.score) return h("div", { class: "faint" }, "AWS gives no score for it yet");
     if (now.score >= LOW) return h("div", { class: "faint" }, now.type + (now.price ? `, up to ${money(now.price)} an hour` : ""));
     const fixed = c.canada || S.setup.deployed;
@@ -106,7 +111,12 @@
     if (!gpu) c.hybrid = "off";
     VR.set({ saving: true, setupError: null });
     try { S.setup = await VR.api.saveSetup(c); }
-    catch (e) { VR.set({ saving: false }); return VR.connects(e, () => finish(gpu)) || VR.set({ setupError: e.message }); }
+    catch (e) {
+      VR.set({ saving: false });
+      if (VR.connects(e, () => finish(gpu))) return;
+      if (e.needs === "quota") { await VR.loadScores(true); if (S.view !== "setup" || VR.quotaShort(S.scores, modelOf(S.choice), S.choice.region)) return; } // the hint says it, with what to do
+      return VR.set({ setupError: e.message });
+    }
     S.saving = false;
     VR.refreshGpu();
     if (first) VR.openNew(); else VR.go("settings");

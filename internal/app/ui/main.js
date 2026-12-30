@@ -333,8 +333,11 @@
   };
   // The system's folder dialog; a form where there is none.
   VR.pickProject = async () => {
+    if (S.picking) return; // a second click would open a second dialog after the first
+    VR.set({ picking: true }); // the dialog can take a moment
     try { const { folder } = await api.pickFolder(); if (folder) await VR.addProject(folder); }
     catch (e) { if (e.status === 501) VR.set({ addProject: { show: true, path: "", error: null } }); else VR.toast(e.message); }
+    finally { VR.set({ picking: false }); }
   };
   VR.removeProject = async folder => {
     try { await savePrefs({ projects: S.projects.filter(f => f !== folder) }); } catch (e) { return fail(e); }

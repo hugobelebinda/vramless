@@ -363,8 +363,8 @@ func (g *stackGPU) up() error {
 		}
 		g.running, g.starting = nil, false
 		if werr != nil {
-			// up's own last line is the reason; the exit error is the fallback.
-			if line := lastLogLine(g.log); line != "" {
+			// What up says is the reason; the exit error is the fallback.
+			if line := g.logged(); line != "" {
 				g.failure = line
 			} else {
 				g.failure = werr.Error()
@@ -448,7 +448,7 @@ func (g *stackGPU) down(args ...string) (ended <-chan error, err error) {
 		err := pr.Wait()
 		_ = out.Close()
 		if err != nil {
-			if line := lastLogLine(g.log); line != "" {
+			if line := g.logged(); line != "" {
 				err = errors.New(line)
 			}
 		}
@@ -457,20 +457,13 @@ func (g *stackGPU) down(args ...string) (ended <-chan error, err error) {
 	return done, nil
 }
 
-// lastLogLine is the last non-empty line of a log file, the reason up or
-// down gave for failing.
-func lastLogLine(path string) string {
-	data, err := os.ReadFile(path)
+// logged is the reason the last up or down gave for failing, from its log.
+func (g *stackGPU) logged() string {
+	data, err := os.ReadFile(g.log)
 	if err != nil {
 		return ""
 	}
-	lines := strings.Split(string(data), "\n")
-	for i := len(lines) - 1; i >= 0; i-- {
-		if line := strings.TrimSpace(lines[i]); line != "" {
-			return line
-		}
-	}
-	return ""
+	return logProblem(data)
 }
 
 // capitalize upper-cases the first letter, for a tier such as "budget".

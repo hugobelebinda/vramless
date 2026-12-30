@@ -346,6 +346,12 @@ VR.place = (scores, m, region) => {
   if (!scores || !m) return null;
   return m.types.filter(t => scores.types[t] && scores.types[t][region]).map(type => ({ type, ...scores.types[type][region] })).sort(better)[0] || null;
 };
+// What stops AWS from starting the model in the region: the quota is under what
+// its smallest GPU counts for. null when it's enough, or isn't known.
+VR.quotaShort = (scores, m, region) => {
+  const q = scores && scores.quotas[region], needs = m && scores ? m.types.map(t => (scores.vcpus || {})[t]).filter(Boolean) : [], need = Math.min(...needs);
+  return q && q.vcpus != null && needs.length && q.vcpus < need ? { have: q.vcpus, need, asked: q.asked, url: q.url } : null;
+};
 VR.bestPlace = list => list.filter(x => x && x.score).sort(better)[0] || null;
 // "Budget in Oregon", as the setup says it.
 VR.placeName = s => {

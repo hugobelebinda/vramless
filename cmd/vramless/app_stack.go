@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -171,7 +172,7 @@ func (g *stackGPU) Scores(ctx context.Context, fresh bool) (app.Scores, error) {
 	path := filepath.Join(filepath.Dir(g.log), "app-scores.json")
 	var kept app.Scores
 	if data, err := os.ReadFile(path); err == nil && json.Unmarshal(data, &kept) == nil {
-		if age := g.env.now().Sub(kept.At); age >= 0 && age < scoresAge && !fresh {
+		if age := g.env.now().Sub(kept.At); age >= 0 && age < scoresAge && !fresh && kept.VCPUs != nil {
 			return kept, nil
 		}
 	}
@@ -183,7 +184,7 @@ func (g *stackGPU) Scores(ctx context.Context, fresh bool) (app.Scores, error) {
 	if err != nil {
 		return app.Scores{}, g.orSignIn(ctx, err)
 	}
-	out := app.Scores{At: g.env.now().UTC(), Types: map[string]map[string]app.Score{}, Quotas: map[string]app.Quota{}}
+	out := app.Scores{At: g.env.now().UTC(), Types: map[string]map[string]app.Score{}, Quotas: map[string]app.Quota{}, VCPUs: map[string]int32{}}
 	for _, t := range v.Tiers {
 		for _, gpu := range t.GPUs {
 			row := map[string]app.Score{}
@@ -198,7 +199,13 @@ func (g *stackGPU) Scores(ctx context.Context, fresh bool) (app.Scores, error) {
 		}
 	}
 	for _, q := range v.Quotas {
-		out.Quotas[q.Region] = app.Quota{VCPUs: q.VCPUs, Asked: q.Asked, EnoughFor: q.EnoughFor, URL: q.URL}
+		out.Quotas[q.Region] = app.Quota{VCPUs: q.VCPUs, Asked: q.Asked, URL: q.URL}
+	}
+	// By type: a tier's models don't all run on its smallest one.
+	if clients, err := g.env.awsClients(ctx, config.Regions[0]); err == nil {
+		if vcpus, err := awsx.VCPUs(ctx, clients.EC2, slices.Sorted(maps.Keys(out.Types))); err == nil {
+			out.VCPUs = vcpus
+		}
 	}
 	if data, err := json.Marshal(out); err == nil && private.MkdirAll(filepath.Dir(path)) == nil {
 		_ = os.WriteFile(path, data, 0o600) // only a copy: the next question asks AWS again
@@ -252,10 +259,17 @@ func (g *stackGPU) Save(ctx context.Context, c app.SetupChange) error {
 	}
 	first := !config.Configured(r.path, r.name)
 	moved := first || c.GPU && (r.stack.NoGPU() || current != c.Model || r.stack.Region != c.Region)
-	if moved {
+	if moved || c.Start {
 		if out := g.signedOut(ctx); out != nil {
 			return out
 		}
+		if c.GPU {
+			if err := g.enoughQuota(ctx, cat, want); err != nil {
+				return err
+			}
+		}
+	}
+	if moved {
 		if err := g.runInit(ctx, r, want); err != nil {
 			return err
 		}
@@ -272,6 +286,33 @@ func (g *stackGPU) Save(ctx context.Context, c app.SetupChange) error {
 		return g.up()
 	}
 	return nil
+}
+
+// enoughQuota says when the account's Spot quota doesn't cover the stack's GPU:
+// init lets that pass and up refuses it, by when the person has left the setup,
+// and a GPU that ran is off. A quota that can't be read is left to up.
+func (g *stackGPU) enoughQuota(ctx context.Context, cat *catalog.Catalog, s config.Stack) error {
+	m, ok := cat.Find(s.Model)
+	if !ok {
+		return nil
+	}
+	clients, err := g.env.awsClients(ctx, s.Region)
+	if err != nil {
+		return nil //nolint:nilerr // up says it
+	}
+	need, err := awsx.SmallestVCPUs(ctx, clients.EC2, m.InstanceTypes)
+	if err != nil {
+		return nil //nolint:nilerr // up says it
+	}
+	have, asked, err := awsx.GPUSpotQuota(ctx, clients)
+	if err != nil || have >= need {
+		return nil //nolint:nilerr // up says it
+	}
+	text := fmt.Sprintf("Your AWS quota in %s is %d vCPUs and this GPU needs %d.", city(s.Region), have, need)
+	if asked > 0 {
+		text += fmt.Sprintf(" AWS is still looking at your request for %d.", asked)
+	}
+	return app.Needs{What: "quota", Text: text}
 }
 
 // changed is the stack with the person's choices, checked against the catalog.
@@ -425,15 +466,15 @@ func (g *stackGPU) runInit(ctx context.Context, r stackRef, want config.Stack) e
 		return nil
 	}
 	data, _ := os.ReadFile(path)
-	if why := initProblem(data); why != "" {
+	if why := logProblem(data); why != "" {
 		return errors.New(why)
 	}
 	return fmt.Errorf("check your account: %w", err)
 }
 
-// initProblem is what init's plain output says is wrong: the failed checks,
-// each with its fix, else its last line.
-func initProblem(out []byte) string {
+// logProblem is what the plain output of init, up or down says is wrong: the
+// failed checks, each with its fix, else its last line.
+func logProblem(out []byte) string {
 	var problems []string
 	last := ""
 	sc := bufio.NewScanner(bytes.NewReader(out))

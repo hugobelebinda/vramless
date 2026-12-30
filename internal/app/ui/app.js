@@ -128,7 +128,7 @@
     return h("section", { class: "gpu " + state, "aria-label": "GPU", title: g.state === "starting" && g.note ? g.note : null },
       h("div", { class: "row" }, h("span", { class: "lamp" }), h("div", { class: "grow", role: "status" }, h("div", { class: "word" }, word), place && h("div", { class: "l2 cut" }, place)), action),
       note && [cells, h("div", { class: "l2 cut" }, note)],
-      g.problem && !g.sign_in && h("div", { class: "l2 prob" }, g.problem),
+      g.problem && !g.sign_in && h("div", { class: "l2 prob" }, g.problem[0].toUpperCase() + g.problem.slice(1)),
       h("div", { class: "foot" },
         h("button", { class: S.view === "usage" ? "on" : "", "aria-label": "Usage", title: "Usage", onclick: () => VR.openUsage() }, g.today_usd != null ? [h("b", { class: "num" }, VR.usd(g.today_usd)), " today"] : "Usage"),
         VR.iconBtn("settings", "Settings", () => VR.openSettings(), S.view === "settings")));

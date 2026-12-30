@@ -98,6 +98,7 @@ type Scores struct {
 	At     time.Time                   `json:"at"`
 	Types  map[string]map[string]Score `json:"types"`
 	Quotas map[string]Quota            `json:"quotas"` // by region
+	VCPUs  map[string]int32            `json:"vcpus"`  // what a GPU type counts for in the quota; one that isn't known is left out
 }
 
 // Score is 1 (unlikely) to 10, 0 when AWS gave none; Price the highest Spot
@@ -109,10 +110,9 @@ type Score struct {
 
 // Quota is the account's Spot quota for these GPUs in a region.
 type Quota struct {
-	VCPUs     *int32   `json:"vcpus"` // null when it couldn't be read
-	Asked     int32    `json:"asked"`
-	EnoughFor []string `json:"enough_for"` // tiers
-	URL       string   `json:"url"`
+	VCPUs *int32 `json:"vcpus"` // null when it couldn't be read
+	Asked int32  `json:"asked"`
+	URL   string `json:"url"`
 }
 
 // SetupChange is what the person chose. Start also starts the GPU with it; on
@@ -183,7 +183,8 @@ func answer(w http.ResponseWriter, v any, err error) {
 }
 
 // Needs is an error that the person can fix in the window: by signing in to AWS
-// ("aws") or connecting OpenRouter ("openrouter").
+// ("aws"), connecting OpenRouter ("openrouter"), or choosing a GPU that the AWS
+// quota allows ("quota").
 type Needs struct{ What, Text string }
 
 func (n Needs) Error() string { return n.Text }

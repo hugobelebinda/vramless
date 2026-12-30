@@ -49,12 +49,12 @@
   VR.views.usage = () => {
     const actions = VR.seg("Period", [[7, "7 days"], [14, "14 days"]], S.range, v => VR.set({ range: v }));
     if (!S.usage) return { title: "Usage", actions, body: h("div", { class: "body" }, h("div", { class: "page wide" }, h("p", { class: "note" }, S.usageError || "Reading your usage…"))) };
-    const days = shownDays(), sum = k => days.reduce((n, d) => n + d[k], 0), unknown = days.some(d => d.total == null), least = unknown ? "at least " : "";
+    const days = shownDays(), sum = k => days.reduce((n, d) => n + d[k], 0), unknown = days.some(d => d.total == null);
     const tasks = Object.values(S.tasks).filter(t => S.usage.tasks[t.id] || t.cost).sort((a, b) => (VR.costOf(b) || 0) - (VR.costOf(a) || 0)).slice(0, 50);
     const fig = (name, value, sub) => h("div", {}, h("small", {}, name), h("b", { class: "num" }, value), h("small", {}, sub));
     return { title: "Usage", actions,
       body: h("div", { class: "body", "data-scroll": "usage" }, h("div", { class: "page wide" },
-        h("div", { class: "figs", style: "margin-top:0" }, fig("Total", VR.usd(sum("gpu") + sum("frontier")), `${least}, ${sum("requests").toLocaleString("en-US")} requests`.replace(/^, /, "")), (!S.usage.no_gpu || sum("hours") > 0) && fig([key("chart-1"), "GPU"], VR.usd(sum("gpu")), `${sum("hours").toFixed(1)} hours`), fig([key("chart-2"), "Frontier models"], VR.usd(sum("frontier")), "billed per token")),
+        h("div", { class: "figs", style: "margin-top:0" }, fig(unknown ? "Total, at least" : "Total", VR.usd(sum("gpu") + sum("frontier")), `${sum("requests").toLocaleString("en-US")} requests`), (!S.usage.no_gpu || sum("hours") > 0) && fig([key("chart-1"), "GPU"], VR.usd(sum("gpu")), `${sum("hours").toFixed(1)} hours`), fig([key("chart-2"), "Frontier models"], VR.usd(sum("frontier")), "billed per token")),
         S.table ? table(days) : h("div", { class: "chart", "data-keep": "chart", "data-draw": true }),
         h("div", { class: "row", style: "margin-top:10px" }, h("button", { class: "link", onclick: () => VR.set({ table: !S.table }) }, S.table ? "Show the chart" : "Show as a table"), unknown && h("span", { class: "faint", style: "font-size:var(--sm)" }, "Some prices aren't known, so the totals leave them out.")),
         h("section", { class: "sect" }, h("h2", {}, "By task"), tasks.length ? h("table", { style: "margin-top:6px" }, h("thead", {}, h("tr", {}, h("th", {}, "Task"), h("th", {}, "Project"), h("th", { class: "r" }, "GPU time"), h("th", { class: "r" }, "Cost"))),
