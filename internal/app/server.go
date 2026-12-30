@@ -60,6 +60,7 @@ type server struct {
 	release    string
 	ui         fs.FS
 	log        *slog.Logger
+	fetches    fetches
 	dir        string // ~/.vramless
 	stack      Stack
 	pickFolder func(context.Context) (string, error)
@@ -253,6 +254,8 @@ func (s *server) appRoutes() map[string]appRoute {
 		"/api/app/git":            {s.gitHandler, get},
 		"/api/app/changes":        {s.changesHandler, get},
 		"/api/app/copy":           {s.copyHandler, post},
+		"/api/app/branch":         {s.branchHandler, post},
+		"/api/app/fetch":          {s.fetchHandler, post},
 		"/api/app/github":         {s.githubHandler, get},
 		"/api/app/github/pr":      {s.pullHandler, post},
 		"/api/app/github/merge":   {s.mergeHandler, post},

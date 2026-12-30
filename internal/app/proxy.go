@@ -41,6 +41,7 @@ var (
 	ocPost = []ocRoute{
 		{"session"},
 		{"session", "{id}", "prompt"},
+		{"session", "{id}", "synthetic"}, // a note to the agent
 		{"session", "{id}", "interrupt"},
 		{"session", "{id}", "agent"},
 		{"session", "{id}", "model"},

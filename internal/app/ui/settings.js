@@ -70,7 +70,7 @@
       sect("Agents",
         line("Permissions", VR.accessById(p.access).sub, VR.accessMenu(false, p.access || "commands", v => VR.setAccess(null, v))),
         line("Effort", EFFORT[p.effort], VR.effortMenu(false, VR.newModel(), p.effort || "medium", v => VR.setEffort(null, v))),
-        line("Work in a separate copy", "Each new task gets its own git worktree", VR.switch("Work in a separate copy", !p.inplace, () => VR.setPref({ inplace: !p.inplace })))),
+        line("Work in a separate copy", "Each new task gets its own git worktree of the latest default branch", VR.switch("Work in a separate copy", !p.inplace, () => VR.setPref({ inplace: !p.inplace })))),
       S.projects.length > 0 && sect("Projects", S.projects.map(f => line(VR.base(f), VR.shortPath(f, S.info && S.info.home), h("button", { class: "btn plain", title: "The folder stays on your computer", "aria-label": "Remove " + VR.base(f) + " from the list", onclick: () => VR.removeProject(f) }, "Remove")))),
       sect("Connected", programRows()),
       sect("Your own editor", line("The vramless command", S.info && S.info.command === false ? "Use the same GPU with opencode in your editor or terminal" : "Run vramless up in a project folder: it opens opencode there, on the same GPU", S.info && S.info.command === false && h("button", { class: "btn", onclick: VR.installCommand }, "Install"))),

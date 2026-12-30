@@ -8,12 +8,22 @@
 
   function row(t) {
     const on = S.view === "task" && S.open === t.id, status = VR.statusOf(t), branch = VR.branchOf(S, t), pr = VR.pullOf(S, t), live = VR.liveCommand(t), d = VR.deltaOf(S, t);
-    return h("button", { class: "task" + (on ? " on" : "") + (status === "needs-you" ? " unread" : ""), title: VR.titleOf(t), onclick: () => VR.openTask(t.id) },
+    const idle = status === "idle";
+    return h("div", { class: "task-row" + (idle ? " can" : "") }, h("button", { class: "task" + (on ? " on" : "") + (status === "needs-you" ? " unread" : ""), title: VR.titleOf(t), onclick: () => VR.openTask(t.id) },
       h("span", { class: "l1" }, h("span", { class: "t cut" }, VR.titleOf(t)),
         status === "needs-you" ? h("span", { class: "ask-tag" }, "Approve") : status === "running" ? h("span", { class: "spin", title: "Working" }) : h("span", { class: "when" }, VR.ago(t.updated))),
       h("span", { class: "l2" }, I(branch ? "git-branch" : "folder", 12), h("span", { class: "grow cut" }, branch || VR.shortPath(VR.dirOf(t), S.info && S.info.home)),
         live && h("span", { class: "live", title: "Running " + live }, I("terminal", 13)),
-        pr ? VR.prMark(pr) : d.a + d.d > 0 && VR.delta(d.a, d.d), VR.modelLogo(t.model, 14)));
+        pr ? VR.prMark(pr) : d.a + d.d > 0 && VR.delta(d.a, d.d), VR.modelLogo(t.model, 14))),
+      idle && h("button", { class: "settle", "aria-label": "Settle " + VR.titleOf(t), title: "Settle: done with it for now", onclick: () => VR.settle(t, true) }, I("check", 15)));
+  }
+
+  // A settled task is one line: its title and its project.
+  function settledRow(f, t) {
+    const on = S.view === "task" && S.open === t.id;
+    return h("div", { class: "task-row can" }, h("button", { class: "task done" + (on ? " on" : ""), title: `${VR.titleOf(t)}, in ${VR.base(f)}`, onclick: () => VR.openTask(t.id) },
+      h("span", { class: "l1" }, h("span", { class: "t cut" }, VR.titleOf(t)), h("span", { class: "when cut" }, VR.base(f)))),
+      h("button", { class: "settle", "aria-label": "Take up again " + VR.titleOf(t), title: "Take it up again", onclick: () => VR.settle(t, false) }, I("undo", 15)));
   }
 
   // The folder's path by hand, where the system has no folder dialog.
@@ -28,7 +38,7 @@
     const q = S.query.trim().toLowerCase(), narrowed = q || S.show !== "all", gh = S.github;
     const all = Object.values(S.tasks).map(t => [VR.projectOf(S, t), t]).filter(x => x[0]).sort((a, b) => (b[1].updated || 0) - (a[1].updated || 0));
     const found = all.filter(([f, t]) => (S.show === "all" || VR.statusOf(t) === S.show) && (!q || VR.titleOf(t).toLowerCase().includes(q) || VR.base(f).toLowerCase().includes(q)));
-    const merged = t => (VR.pullOf(S, t) || {}).state === "merged";
+    const settled = found.filter(([, t]) => VR.isSettled(S, t)).sort((a, b) => (b[1].archived || b[1].updated || 0) - (a[1].archived || a[1].updated || 0)), open = S.showSettled || !!q;
     const page = (icon, name, tab, n) => h("button", { class: "page-row" + (S.view === "github" && S.tab === tab ? " on" : ""), onclick: () => VR.openGitHub(tab) }, I(icon, 15), h("span", { class: "grow" }, name), n != null && h("span", { class: "when" }, n));
     return h("aside", { class: "side" },
       h("div", { class: "top" },
@@ -39,14 +49,17 @@
         page("git-pull", "Pull requests", "prs", gh && !gh.problem ? gh.prs.filter(p => p.state === "open").length : null), page("issue", "Issues", "issues", gh && !gh.problem ? gh.issues.length : null)),
       h("div", { class: "tasks", "data-scroll": "side" },
         S.projects.map(p => {
-          const mine = found.filter(x => x[0] === p).map(x => x[1]), tasks = mine.filter(t => !merged(t)), done = mine.filter(merged), showDone = S.merged[p] || narrowed, folded = S.folded[p] && !narrowed;
-          return (mine.length > 0 || !narrowed) && [h("div", { class: "proj" },
+          const tasks = found.filter(x => x[0] === p && !settled.includes(x)).map(x => x[1]), folded = S.folded[p] && !narrowed;
+          return (tasks.length > 0 || !narrowed) && [h("div", { class: "proj" },
             h("button", { "aria-expanded": String(!folded), title: p, onclick: () => VR.set({ folded: { ...S.folded, [p]: !folded } }) }, h("span", { class: "turn" }, I("chevron-right", 15)), h("span", { class: "cut" }, VR.base(p)), folded && h("span", { class: "when num" }, tasks.length)),
             VR.iconBtn("plus", "New task in " + VR.base(p), () => VR.openNew(p))),
-            !folded && mine.length > 0 && h("div", { class: "branch" }, tasks.map(row), done.length > 0 && !narrowed && h("button", { class: "merged-row", "aria-expanded": String(!!showDone), onclick: () => VR.set({ merged: { ...S.merged, [p]: !showDone } }) }, done.length + " merged", I("chevron-down", 12)), showDone && done.map(row))];
+            !folded && tasks.length > 0 && h("div", { class: "branch" }, tasks.map(row))];
         }),
         !narrowed && (S.addProject.show ? VR.projectForm() : h("button", { class: "add-row", disabled: S.picking, onclick: () => VR.pickProject() }, S.picking ? h("span", { class: "spin" }) : I("plus", 14), "Add a project")),
         narrowed && !found.length && h("p", { class: "none-found" }, "Nothing found.")),
+      settled.length > 0 && h("section", { class: "settled", "aria-label": "Settled tasks" },
+        h("button", { class: "settled-row", "aria-expanded": String(open), onclick: () => VR.set({ showSettled: !S.showSettled }) }, I("check", 14), h("span", { class: "grow" }, "Settled"), h("span", { class: "when" }, settled.length), h("span", { class: "turn" }, I("chevron-right", 14))),
+        open && h("div", { class: "rows", "data-scroll": "settled" }, settled.map(([f, t]) => settledRow(f, t)))),
       S.update && h("button", { class: "update", onclick: () => VR.openPage(S.update.url) }, h("span", { class: "grow" }, `Vramless ${S.update.version.replace(/^v/, "")} is out`), I("external", 13)),
       VR.gpuBox());
   };

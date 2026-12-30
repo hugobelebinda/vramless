@@ -15,6 +15,7 @@ import (
 	"sync"
 	"testing"
 	"testing/fstest"
+	"time"
 )
 
 // project is a repository with one commit on main and a bare origin beside it.
@@ -116,11 +117,11 @@ func body(t *testing.T, v any) string {
 	return string(b)
 }
 
-func TestACopyHasItsOwnBranchAndCount(t *testing.T) {
+func TestACopyHasItsOwnCount(t *testing.T) {
 	t.Parallel()
 	dir := project(t)
 	s, _ := newGitServer(t, dir)
-	var made [2]struct{ Directory, Branch string }
+	var made [2]taskCopy
 	for i := range made {
 		w := ask(t, s, http.MethodPost, "/api/app/copy", body(t, map[string]string{"folder": dir, "name": "Fix the cart total, please: it's wrong"}))
 		if w.Code != http.StatusOK {
@@ -128,8 +129,8 @@ func TestACopyHasItsOwnBranchAndCount(t *testing.T) {
 		}
 		decodeJSON(t, w.Body.String(), &made[i])
 	}
-	if made[0].Branch != "task/fix-the-cart-total-please" || made[1].Branch != made[0].Branch+"-2" {
-		t.Errorf("branches %q and %q", made[0].Branch, made[1].Branch)
+	if filepath.Base(made[0].Directory) != "fix-the-cart-total-please" || made[1].Directory != made[0].Directory+"-2" {
+		t.Errorf("copies %q and %q", made[0].Directory, made[1].Directory)
 	}
 	write(t, made[0].Directory, "a.txt", "one\ntwo\n")
 	write(t, made[0].Directory, "b.txt", "new\nfile")
@@ -138,7 +139,7 @@ func TestACopyHasItsOwnBranchAndCount(t *testing.T) {
 	w := ask(t, s, http.MethodGet, "/api/app/git?dir="+url.QueryEscape(dir)+"&dir="+url.QueryEscape(made[0].Directory)+"&dir="+url.QueryEscape(t.TempDir()), "")
 	var got map[string]folderGit
 	decodeJSON(t, w.Body.String(), &got)
-	if want := (folderGit{Branch: made[0].Branch, Default: "main", Copy: true, Add: 3}); got[made[0].Directory] != want {
+	if want := (folderGit{Detached: true, Default: "main", Copy: true, Add: 3}); got[made[0].Directory] != want {
 		t.Errorf("the copy: %+v, want %+v", got[made[0].Directory], want)
 	}
 	if want := (folderGit{Branch: "main", Default: "main", Copies: filepath.Dir(made[0].Directory)}); got[dir] != want {
@@ -264,7 +265,7 @@ func TestATaskCountsOnlyItsOwnChanges(t *testing.T) {
 	gitIn(t, dir, "add", ".")
 	gitIn(t, dir, "commit", "-q", "-m", "feature")
 	s, _ := newGitServer(t, dir)
-	var made struct{ Directory, Branch string }
+	var made taskCopy
 	decodeJSON(t, ask(t, s, http.MethodPost, "/api/app/copy", body(t, map[string]string{"folder": dir, "name": "what model are you"})).Body.String(), &made)
 	read := func() (folderGit, []fileChange) {
 		t.Helper()
@@ -295,6 +296,11 @@ func TestATaskCountsOnlyItsOwnChanges(t *testing.T) {
 		}
 	}
 	check("committed and new")
+	gitIn(t, made.Directory, "switch", "-q", "-c", "fix/total")
+	if g, _ := read(); g.Branch != "fix/total" || g.Detached {
+		t.Errorf("the agent's branch: %+v", g)
+	}
+	check("on its branch")
 
 	// The feature is merged, and the agent moves the task's branch onto main.
 	gitIn(t, dir, "checkout", "-q", "main")
@@ -313,5 +319,135 @@ func TestOnlyACallThatTookLongIsLogged(t *testing.T) {
 		if tooLong(r, noticeable) != want || tooLong(r, noticeable-1) {
 			t.Errorf("%s: want %v, and never a fast one", path, want)
 		}
+	}
+}
+
+// Someone else pushed, and the project's folder is on a branch of its own.
+func TestATaskStartsFromTheLatestOrigin(t *testing.T) {
+	t.Parallel()
+	dir := project(t)
+	other := filepath.Join(t.TempDir(), "other")
+	gitIn(t, dir, "clone", "-q", filepath.Join(filepath.Dir(dir), "origin.git"), other)
+	push := func(name string) string {
+		t.Helper()
+		write(t, other, name, "x\n")
+		gitIn(t, other, "add", ".")
+		gitIn(t, other, "-c", "user.name=O", "-c", "user.email=o@example.com", "commit", "-q", "-m", name)
+		gitIn(t, other, "push", "-q", "origin", "main")
+		return gitIn(t, other, "rev-parse", "HEAD")
+	}
+	latest := push("theirs.txt")
+	gitIn(t, dir, "checkout", "-q", "-b", "feature")
+	write(t, dir, "mine.txt", "mine\n")
+	gitIn(t, dir, "add", ".")
+	gitIn(t, dir, "commit", "-q", "-m", "mine")
+	was := gitIn(t, dir, "rev-parse", "HEAD", "main")
+	s, _ := newGitServer(t, dir)
+	start := func() (taskCopy, string) {
+		t.Helper()
+		var made taskCopy
+		decodeJSON(t, ask(t, s, http.MethodPost, "/api/app/copy", body(t, map[string]string{"folder": dir, "name": "a task"})).Body.String(), &made)
+		return made, gitIn(t, made.Directory, "rev-parse", "HEAD")
+	}
+	if made, at := start(); at != latest || made.From != "origin/main" || made.Stale != "" {
+		t.Errorf("starts at %s, want %s: %+v", at, latest, made)
+	}
+	if now := gitIn(t, dir, "rev-parse", "HEAD", "main"); now != was || gitIn(t, dir, "symbolic-ref", "--short", "HEAD") != "feature" {
+		t.Error("the project's own branches moved")
+	}
+
+	// Opening the new task fetches; sending then doesn't wait for another one.
+	s.fetches.of[dir].at = time.Now().Add(-time.Hour)
+	latest = push("more.txt")
+	if w := ask(t, s, http.MethodPost, "/api/app/fetch", body(t, map[string]string{"folder": dir})); w.Code != http.StatusNoContent {
+		t.Fatalf("fetch: %d %s", w.Code, w.Body)
+	}
+	began := s.fetches.of[dir]
+	if _, at := start(); at != latest || s.fetches.of[dir] != began {
+		t.Errorf("after a fetch: at %s, want %s", at, latest)
+	}
+
+	// Offline it starts from what is known, and says so.
+	gitIn(t, dir, "remote", "set-url", "origin", filepath.Join(t.TempDir(), "gone"))
+	s.fetches.of[dir].at = time.Now().Add(-time.Hour)
+	if made, at := start(); at != latest || made.Stale == "" {
+		t.Errorf("offline: at %s, want %s: %+v", at, latest, made)
+	}
+
+	// Without an origin, from the project's own main.
+	gitIn(t, dir, "remote", "remove", "origin")
+	if made, at := start(); at != gitIn(t, dir, "rev-parse", "main") || made.From != "main" || made.Stale != "" {
+		t.Errorf("without an origin: at %s, %+v", at, made)
+	}
+}
+
+func TestOnlyAPlainBranchIsMadeWithoutAsking(t *testing.T) {
+	t.Parallel()
+	dir := project(t)
+	s, _ := newGitServer(t, dir)
+	var made taskCopy
+	decodeJSON(t, ask(t, s, http.MethodPost, "/api/app/copy", body(t, map[string]string{"folder": dir, "name": "a task"})).Body.String(), &made)
+	may := func(folder, command string) bool {
+		t.Helper()
+		var out struct{ OK bool }
+		decodeJSON(t, ask(t, s, http.MethodPost, "/api/app/branch", body(t, map[string]string{"folder": folder, "command": command})).Body.String(), &out)
+		return out.OK
+	}
+	for command, want := range map[string]bool{
+		"git switch -c fix/cart-total": true, "git checkout -b phase-12-x": true, "git switch -c fix/a origin/main": true,
+		"git switch -C main": false, "git switch -c fix/a > ../x": false, "git switch -c fix/a && rm -rf .": false, "git switch -c fix/a\nrm x": false,
+		"git switch -c $(x)": false, "git switch -c --orphan": false, "git switch -c fix/a --discard-changes": false, "git switch -c fix/a feature": false,
+		"git switch main": false, "GIT_DIR=x git switch -c a": false, "git -c core.hooksPath=x switch -c a": false, "git switch -c 'a'": false,
+	} {
+		if may(made.Directory, command) != want {
+			t.Errorf("%q: want %v", command, want)
+		}
+	}
+	const plain = "git switch -c fix/a"
+	if may(dir, plain) {
+		t.Error("in the project's own folder it is asked")
+	}
+	// A file the agent wrote may be a hook that git would run, also an ignored one.
+	exclude := gitIn(t, made.Directory, "rev-parse", "--path-format=absolute", "--git-path", "info/exclude")
+	write(t, filepath.Dir(exclude), filepath.Base(exclude), "hook\n")
+	write(t, made.Directory, "hook", "x")
+	if may(made.Directory, plain) {
+		t.Error("after a change it is asked")
+	}
+	if err := os.Remove(filepath.Join(made.Directory, "hook")); err != nil {
+		t.Fatal(err)
+	}
+	if !may(made.Directory, plain) {
+		t.Error("untouched again")
+	}
+
+	// An agent that forgot: its changes get a branch with the task's title, once.
+	write(t, made.Directory, "a.txt", "two\n")
+	name := func() (out struct{ Branch string }) {
+		t.Helper()
+		decodeJSON(t, ask(t, s, http.MethodPost, "/api/app/branch", body(t, map[string]string{"folder": made.Directory, "name": "Fix the total"})).Body.String(), &out)
+		return out
+	}
+	first, again := name(), name()
+	if first.Branch != "task/fix-the-total" || again != first || gitIn(t, made.Directory, "symbolic-ref", "--short", "HEAD") != "task/fix-the-total" {
+		t.Error("the changes have no branch of their own")
+	}
+	if may(made.Directory, "git switch -c another") {
+		t.Error("a second branch is asked")
+	}
+}
+
+func TestAPullRequestOfACopyWithoutABranch(t *testing.T) {
+	t.Parallel()
+	dir := project(t)
+	s, _ := newGitServer(t, dir)
+	var made taskCopy
+	decodeJSON(t, ask(t, s, http.MethodPost, "/api/app/copy", body(t, map[string]string{"folder": dir, "name": "a task"})).Body.String(), &made)
+	write(t, made.Directory, "a.txt", "two\n")
+	if w := ask(t, s, http.MethodPost, "/api/app/github/pr", body(t, map[string]string{"folder": made.Directory, "title": "Two"})); w.Code != http.StatusOK {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+	if got := gitIn(t, dir, "log", "-1", "--format=%s", "origin/task/two"); got != "Two" {
+		t.Errorf("pushed %q", got)
 	}
 }

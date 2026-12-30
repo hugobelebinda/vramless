@@ -130,3 +130,15 @@ button.who { max-width: 260px; } button.who:hover, button.who[aria-expanded="tru
   /* the conversation makes room, and stays in the middle once there is enough */
   .glance:not(.none) ~ .flow > div, .glance:not(.none) ~ .dock { margin-left: max(0px, min((100% - 760px) / 2, 100% - 760px - 254px)); margin-right: 0; width: calc(100% - 254px); }
 }
+
+/* Checking a task off, and the settled ones above the GPU. */
+.settle { position: absolute; top: 5px; right: 6px; width: 24px; height: 24px; display: inline-flex; align-items: center; justify-content: center; border-radius: var(--r); color: var(--muted); opacity: 0; }
+.settle:hover { background: var(--active); color: var(--ink); }
+.task-row:hover .settle, .settle:focus-visible { opacity: 1; }
+.task-row.can:hover .when, .task-row.can:has(.settle:focus-visible) .when { visibility: hidden; }
+.settled { flex: none; display: flex; flex-direction: column; min-height: 0; max-height: 40%; padding: 4px 8px 6px; border-top: 1px solid var(--line); }
+.settled-row { display: flex; align-items: center; gap: 11px; flex: none; width: 100%; height: 30px; padding: 0 9px; border-radius: var(--r); color: var(--muted); text-align: left; }
+.settled-row:hover { color: var(--ink); background: var(--hover); } .settled-row[aria-expanded="true"] .turn { transform: rotate(90deg); }
+.settled .rows { overflow-y: auto; min-height: 0; }
+.task.done { padding: 5px 10px; color: var(--faint); } .task.done:hover, .task.done.on { color: var(--ink); }
+.task.done .when { max-width: 90px; } .task.done + .settle { top: 3px; }

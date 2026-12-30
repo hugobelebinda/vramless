@@ -13,7 +13,7 @@ VR.newState = () => ({
   query: "",              // the sidebar search
   show: "all",            // the sidebar filter: "all" | "needs-you" | "running"
   folded: {},             // folder -> folded away
-  merged: {},             // folder -> its merged tasks are shown
+  showSettled: false,     // the settled tasks are shown
   projects: [],           // absolute folder paths, from the preferences
   prefs: { projects: [], model: null, access: "commands", effort: "medium", inplace: false, profile: "" },
   info: null,             // {version, opencode, home, copies}
@@ -34,7 +34,7 @@ VR.newState = () => ({
   usageError: null,
   account: null,          // {account, profile, profiles, problem, style}
   github: null,           // {repos, prs, issues, problem, sign_in}
-  gits: {},               // folder -> {branch, default, copy, add, del, copies}
+  gits: {},               // folder -> {branch, detached, default, copy, add, del, copies}
   tasks: {},              // sessionID -> the task
   children: {},           // a subagent's sessionID -> the task it works for
   working: {},            // a subagent's sessionID -> it works right now
@@ -155,6 +155,7 @@ function applyPermission(state, type, d) {
 
 VR.applyEvent = (state, e) => {
   const d = e.data || {}, id = findTask(state, d.sessionID);
+  if (id && (e.type === "session.archived" || e.type === "session.unarchived")) { id.archived = e.type === "session.archived" ? e.created || Date.now() : 0; return state; }
   if (e.type.startsWith("permission.")) return applyPermission(state, e.type, d);
   if (!id && e.type === "session.created" && d.parentID) { // a subagent: its questions go to the task on top
     state.children[d.sessionID] = state.children[d.parentID] || d.parentID;
@@ -298,13 +299,26 @@ VR.dirOf = t => (t && t.location && t.location.directory) || "";
 VR.projectOf = (state, t) => state.projects.find(f => VR.sameFolder(VR.dirOf(t), f))
   || state.projects.find(f => VR.within(VR.dirOf(t), (state.gits[f] || {}).copies)) || null;
 const ours = t => (t.metadata && t.metadata.vramless) || {};
-VR.branchOf = (state, t) => (state.gits[VR.dirOf(t)] || {}).branch || ours(t).branch || "";
+const ownBranch = (state, t) => (state.gits[VR.dirOf(t)] || {}).branch || "";
+// Until the agent makes its branch, a task is at the default one.
+VR.branchOf = (state, t) => { const g = state.gits[VR.dirOf(t)] || {}; return g.branch || (g.copy && g.detached ? g.default : ours(t).branch) || ""; };
 // Its pull request: the one of its own branch, or the one made from it.
 VR.pullOf = (state, t) => {
-  const all = (state.github && state.github.prs) || [], folder = VR.projectOf(state, t), copy = !VR.sameFolder(folder, VR.dirOf(t)), branch = VR.branchOf(state, t);
+  const all = (state.github && state.github.prs) || [], folder = VR.projectOf(state, t), copy = !VR.sameFolder(folder, VR.dirOf(t)), branch = ownBranch(state, t) || ours(t).branch;
   return all.find(p => VR.sameFolder(p.folder, folder) && (p.n === ours(t).pr || (copy && branch && p.branch === branch))) || null;
 };
 VR.taskOfIssue = (state, i) => Object.values(state.tasks).find(t => ours(t).issue === i.url) || null;
+// Done with: the person checked it off, or its pull request is merged and they didn't take it up again.
+VR.isSettled = (state, t) => VR.statusOf(t) === "idle" && (!!t.archived || (!ours(t).active && (VR.pullOf(state, t) || {}).state === "merged"));
+// What the agent is told in a copy of its own. It names the branch, since it knows the work.
+VR.branchNote = from => `You are in your own copy of this repository, at the latest ${from}, and no branch is checked out. Before you change a file, make a branch with this command alone: git switch -c <name>. Name it after the work: the way this project names its branches when its instructions say so, else like fix/cart-total. If you change nothing, make no branch. Don't mention this note.`;
+// A command that only makes a branch, asked for in the task's own folder. The app's server has the last word.
+VR.branchAsk = (t, req) => {
+  if (req.action !== "shell" || (req.resources || []).length !== 1 || !/^git (switch -c|checkout -b) /.test(req.resources[0])) return null;
+  const tool = t.msgs.flatMap(m => m.content || []).find(p => p.type === "tool" && req.source && p.id === req.source.id), input = (tool && tool.state.input) || {};
+  const here = !input.workdir || VR.sameFolder(input.workdir, VR.dirOf(t));
+  return here && String(input.command || "").trim() === req.resources[0] ? req.resources[0] : null;
+};
 VR.statusOf = t => t.asks.length ? "needs-you" : t.running ? "running" : "idle";
 // The command that runs now, if any.
 VR.liveCommand = t => {

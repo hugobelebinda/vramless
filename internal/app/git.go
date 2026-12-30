@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -33,6 +34,7 @@ func runProgram(ctx context.Context, dir, name string, args ...string) (string, 
 	cmd.Dir = dir
 	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "GH_PROMPT_DISABLED=1", "GH_NO_UPDATE_NOTIFIER=1", "NO_COLOR=1", "GIT_OPTIONAL_LOCKS=0")
 	ownConsole(cmd)
+	cmd.WaitDelay = 2 * time.Second // what it started (ssh) may outlive it, and would be waited for
 	var out, errOut strings.Builder
 	cmd.Stdout, cmd.Stderr = &out, &errOut
 	if err := cmd.Run(); err != nil {
@@ -54,12 +56,13 @@ func lastLine(s string) string {
 
 // folderGit is what the sidebar shows of a task's folder.
 type folderGit struct {
-	Branch  string `json:"branch"`  // empty when it isn't a repository
-	Default string `json:"default"` // main, as origin or the repository names it
-	Copy    bool   `json:"copy"`    // a task's own copy (git worktree)
-	Add     int    `json:"add"`     // lines since the task started in a copy, else uncommitted
-	Del     int    `json:"del"`
-	Copies  string `json:"copies,omitempty"` // for a project: the folder its tasks' copies are in
+	Branch   string `json:"branch"`             // empty when it isn't a repository, or detached
+	Detached bool   `json:"detached,omitempty"` // no branch yet: a task that changed nothing
+	Default  string `json:"default"`            // main, as origin or the repository names it
+	Copy     bool   `json:"copy"`               // a task's own copy (git worktree)
+	Add      int    `json:"add"`                // lines since the task started in a copy, else uncommitted
+	Del      int    `json:"del"`
+	Copies   string `json:"copies,omitempty"` // for a project: the folder its tasks' copies are in
 }
 
 // copiesDir is where the tasks' own copies are.
@@ -194,9 +197,12 @@ func (s *server) folderGit(ctx context.Context, dir string) folderGit {
 	if g.Copy = s.isCopy(dir); !g.Copy {
 		g.Copies = s.copiesOf(dir)
 	}
-	branch, err := s.git(ctx, dir, "symbolic-ref", "--short", "HEAD")
+	branch, err := s.git(ctx, dir, "symbolic-ref", "--quiet", "--short", "HEAD")
 	if err != nil {
-		return g
+		if _, err := s.git(ctx, dir, "rev-parse", "--verify", "--quiet", "HEAD"); err != nil {
+			return g
+		}
+		g.Detached = true
 	}
 	g.Branch, g.Default = branch, s.defaultBranch(ctx, dir)
 	out, err := s.git(ctx, dir, "diff", "--numstat", s.from(ctx, dir, g.Copy, g.Default))
@@ -370,44 +376,233 @@ func slug(text string) string {
 	return "work"
 }
 
-// newCopy makes a git worktree of folder on a branch of its own.
-func (s *server) newCopy(ctx context.Context, folder, name string) (dir, branch string, err error) {
+// fetches keeps the projects' view of origin fresh, one fetch per project at a time.
+type fetches struct {
+	mu sync.Mutex
+	of map[string]*fetching
+}
+
+type fetching struct {
+	at   time.Time // when it began: what was pushed later isn't in it
+	done chan struct{}
+	err  error // read after done
+}
+
+// How old origin's default branch may be when a task starts from it, and how
+// long a new task waits for it.
+const (
+	freshFor    = time.Minute
+	fetchWait   = 10 * time.Second
+	fetchAtMost = 2 * time.Minute
+)
+
+// fetch gets origin's default branch, unless that was done less than within
+// ago. It goes on when nobody waits for it any more.
+func (s *server) fetch(folder string, within time.Duration) *fetching {
+	s.fetches.mu.Lock()
+	defer s.fetches.mu.Unlock()
+	last := s.fetches.of[folder]
+	if last != nil && time.Since(last.at) < within {
+		select {
+		case <-last.done:
+			if last.err == nil {
+				return last
+			}
+		default:
+			return last
+		}
+	}
+	f := &fetching{at: time.Now(), done: make(chan struct{})}
+	if s.fetches.of == nil {
+		s.fetches.of = map[string]*fetching{}
+	}
+	s.fetches.of[folder] = f
+	go func() {
+		defer close(f.done)
+		if last != nil {
+			<-last.done // two at once would lock each other out
+		}
+		ctx, cancel := context.WithTimeout(s.life, fetchAtMost)
+		defer cancel()
+		f.err = s.fetchOrigin(ctx, folder)
+	}()
+	return f
+}
+
+func (s *server) fetchOrigin(ctx context.Context, folder string) error {
+	// Never a question in a window or a terminal: it runs by itself.
+	args := []string{"-c", "credential.interactive=false", "-c", "credential.https://github.com.helper=!gh auth git-credential",
+		"fetch", "--quiet", "--no-tags", "--no-recurse-submodules", "--no-auto-gc", "--no-write-fetch-head", "origin"}
+	_, err := s.git(ctx, folder, "symbolic-ref", "--quiet", "refs/remotes/origin/HEAD")
+	if known := err == nil; known {
+		branch := s.defaultBranch(ctx, folder)
+		_, err := s.git(ctx, folder, append(args, "+refs/heads/"+branch+":refs/remotes/origin/"+branch)...)
+		return err
+	}
+	if _, err := s.git(ctx, folder, args...); err != nil {
+		return err
+	}
+	// Which branch is the default one is asked once, and git remembers it.
+	_, _ = s.git(ctx, folder, "remote", "set-head", "origin", "--auto")
+	return nil
+}
+
+// start is the commit a new task starts from: origin's default branch as it is
+// now, without an origin the project's own, else the last commit. stale says
+// why it may not be the latest.
+func (s *server) start(ctx context.Context, folder string) (commit, from, stale string, err error) {
+	var refs []string
+	if _, err := s.git(ctx, folder, "remote", "get-url", "origin"); err == nil {
+		f := s.fetch(folder, freshFor)
+		slow := time.NewTimer(fetchWait)
+		defer slow.Stop()
+		select {
+		case <-f.done:
+			if f.err != nil {
+				stale = f.err.Error()
+			}
+		case <-slow.C:
+			stale = "origin takes long to answer"
+		case <-ctx.Done():
+			return "", "", "", ctx.Err()
+		}
+		if branch := s.defaultBranch(ctx, folder); branch != "" {
+			refs = append(refs, "origin/"+branch)
+		}
+	}
+	if branch := s.defaultBranch(ctx, folder); branch != "" {
+		refs = append(refs, branch)
+	}
+	for _, ref := range append(refs, "HEAD") {
+		if out, err := s.git(ctx, folder, "rev-parse", "--verify", "--quiet", ref+"^{commit}"); err == nil && out != "" {
+			return out, ref, stale, nil
+		}
+	}
+	return "", "", "", errors.New("the repository has no commit yet")
+}
+
+// taskCopy is a task's own git worktree. It has no branch: the agent makes one
+// when it changes something, and names it after the work.
+type taskCopy struct {
+	Directory string `json:"directory"`
+	From      string `json:"from"`            // origin/main
+	Stale     string `json:"stale,omitempty"` // why From may not be the latest
+}
+
+func (s *server) newCopy(ctx context.Context, folder, name string) (taskCopy, error) {
 	top, err := s.git(ctx, folder, "rev-parse", "--show-toplevel")
 	if err != nil {
-		return "", "", err
+		return taskCopy{}, err
 	}
 	if a, errA := os.Stat(top); errA == nil {
 		// A project inside a larger repository would open in the wrong folder.
 		if b, errB := os.Stat(folder); errB != nil || !os.SameFile(a, b) {
-			return "", "", errors.New("the project isn't the top folder of its repository")
+			return taskCopy{}, errors.New("the project isn't the top folder of its repository")
 		}
 	}
-	if _, err := s.git(ctx, folder, "rev-parse", "--verify", "--quiet", "HEAD"); err != nil {
-		return "", "", errors.New("the repository has no commit yet")
+	commit, from, stale, err := s.start(ctx, folder)
+	if err != nil {
+		return taskCopy{}, err
 	}
 	root := s.copiesOf(folder)
 	if err := private.MkdirAll(root); err != nil {
-		return "", "", fmt.Errorf("make %s: %w", root, err)
+		return taskCopy{}, fmt.Errorf("make %s: %w", root, err)
 	}
 	base := slug(name)
-	for i := 1; i <= 50; i++ {
-		n := base
+	for i := 1; i <= 200; i++ {
+		dir := filepath.Join(root, base)
 		if i > 1 {
-			n += "-" + strconv.Itoa(i)
+			dir += "-" + strconv.Itoa(i)
 		}
-		dir, branch = filepath.Join(root, n), "task/"+n
 		if _, err := os.Lstat(dir); err == nil {
 			continue
+		}
+		if _, err := s.git(ctx, folder, "worktree", "add", "--detach", dir, commit); err != nil {
+			return taskCopy{}, err
+		}
+		return taskCopy{Directory: dir, From: from, Stale: stale}, nil
+	}
+	return taskCopy{}, fmt.Errorf("too many copies named %s", base)
+}
+
+// newBranch puts the folder on a new branch named after title.
+func (s *server) newBranch(ctx context.Context, folder, title string) (string, error) {
+	base := "task/" + slug(title)
+	for i := 1; i <= 50; i++ {
+		branch := base
+		if i > 1 {
+			branch += "-" + strconv.Itoa(i)
 		}
 		if _, err := s.git(ctx, folder, "rev-parse", "--verify", "--quiet", "refs/heads/"+branch); err == nil {
 			continue
 		}
-		if _, err := s.git(ctx, folder, "worktree", "add", "-b", branch, dir, "HEAD"); err != nil {
-			return "", "", err
-		}
-		return dir, branch, nil
+		_, err := s.git(ctx, folder, "switch", "-c", branch)
+		return branch, err
 	}
-	return "", "", fmt.Errorf("too many copies named %s", base)
+	return "", fmt.Errorf("too many branches named %s", base)
+}
+
+// branchCommand is a command that makes a branch and does nothing else: one
+// plain name, and at most the default branch to start from.
+var branchCommand = regexp.MustCompile(`^git (?:switch -c|checkout -b) [A-Za-z0-9][A-Za-z0-9._/-]*(?: (?:origin/)?(?:main|master))?$`)
+
+// mayBranch reports whether the agent may run command without asking: it only
+// makes the first branch of a copy in which nothing was touched. After an edit
+// git could run a hook that the agent wrote, so then the person is asked.
+func (s *server) mayBranch(ctx context.Context, dir, command string) bool {
+	if !s.isCopy(dir) || !branchCommand.MatchString(command) {
+		return false
+	}
+	if _, err := s.git(ctx, dir, "symbolic-ref", "--quiet", "HEAD"); err == nil {
+		return false // it has a branch
+	}
+	head, err := s.git(ctx, dir, "rev-parse", "HEAD")
+	if err != nil || head != s.copiedFrom(ctx, dir) {
+		return false
+	}
+	out, err := s.git(ctx, dir, "status", "--porcelain", "--ignored", "--untracked-files=all")
+	return err == nil && out == ""
+}
+
+// branchHandler answers POST /api/app/branch. {"folder","command"} asks whether
+// the agent may run a command that makes its branch → {"ok"}. {"folder","name"}
+// gives a copy with changes and no branch one → {"branch"}.
+func (s *server) branchHandler(w http.ResponseWriter, r *http.Request) {
+	var in struct{ Folder, Command, Name string }
+	if !readJSON(w, r, &in) || !s.folderOK(w, in.Folder) {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 20*time.Second)
+	defer cancel()
+	dir := filepath.Clean(in.Folder)
+	if in.Command != "" {
+		writeJSON(w, http.StatusOK, map[string]bool{"ok": s.mayBranch(ctx, dir, in.Command)})
+		return
+	}
+	if g := s.folderGit(ctx, dir); !g.Copy || !g.Detached {
+		writeJSON(w, http.StatusOK, map[string]string{"branch": g.Branch})
+		return
+	}
+	branch, err := s.newBranch(ctx, dir, in.Name)
+	if err != nil {
+		writeError(w, http.StatusConflict, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"branch": branch})
+}
+
+// fetchHandler answers POST /api/app/fetch {"folder"} at once, and gets
+// origin's default branch meanwhile, so that a new task needn't wait for it.
+func (s *server) fetchHandler(w http.ResponseWriter, r *http.Request) {
+	var in struct{ Folder string }
+	if !readJSON(w, r, &in) || !s.folderOK(w, in.Folder) {
+		return
+	}
+	folder := filepath.Clean(in.Folder)
+	if _, err := s.git(r.Context(), folder, "remote", "get-url", "origin"); err == nil {
+		s.fetch(folder, 5*time.Second)
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 // copyHandler answers POST /api/app/copy {"folder","name"}.
@@ -418,12 +613,12 @@ func (s *server) copyHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 2*time.Minute) // a large checkout takes a while
 	defer cancel()
-	dir, branch, err := s.newCopy(ctx, filepath.Clean(in.Folder), in.Name)
+	made, err := s.newCopy(ctx, filepath.Clean(in.Folder), in.Name)
 	if err != nil {
 		writeError(w, http.StatusConflict, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]string{"directory": dir, "branch": branch})
+	writeJSON(w, http.StatusOK, made)
 }
 
 func (s *server) folderOK(w http.ResponseWriter, folder string) bool {

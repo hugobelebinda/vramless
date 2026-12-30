@@ -17,6 +17,7 @@ VR.iconPaths = {
   play: '<path d="M7 5.5v13l11-6.5z"/>',
   stop: '<rect x="6" y="6" width="12" height="12" rx="2"/>',
   check: '<path d="M20 6 9 17l-5-5"/>',
+  undo: '<path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>',
   x: '<path d="M18 6 6 18M6 6l12 12"/>',
   "arrow-up": '<path d="M12 19V5M5 12l7-7 7 7"/>',
   "arrow-left": '<path d="M19 12H5M12 19l-7-7 7-7"/>',

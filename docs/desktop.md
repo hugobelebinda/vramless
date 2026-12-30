@@ -22,7 +22,10 @@ A new AWS account has no GPU quota. The setup says so and links to AWS's request
 
 **Add a project** picks a folder. **New task** describes a change, and the agent starts on it. It uses your own models: one that opencode hosts is used only if you choose it.
 
-- Each task works in its own copy of the repository (a git worktree) on its own branch, so your folder stays as it was and several tasks can run at once. Files that git ignores, such as `.env`, aren't in the copy. Settings can turn this off.
+- Each task works in its own copy of the repository (a git worktree), so your folder stays as it was and several tasks can run at once. It starts from the latest `main` on GitHub, whatever branch your folder is on. Work you haven't pushed isn't in it.
+- The agent makes a branch when it starts to change something, and the task shows its name.
+- The check button settles a task you're done with, and a merged pull request does too. Settled tasks are at the bottom of the sidebar. The arrow takes one up again, or just write to it.
+- Files that git ignores, such as `.env`, aren't in the copy. Settings can turn this off.
 - **Build** writes code, **Plan** only reads it and proposes.
 - The model menu has Vramless's models first, then the ones opencode brings. From Amazon Bedrock it shows only the models in Vramless's catalog.
 - Under the text box are the effort and the permissions: ask for everything, ask before commands (the default), or full access.

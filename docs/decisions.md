@@ -614,6 +614,30 @@ Why Vramless is built the way it is: each decision, the reason, and what was tur
 
 **Why.** In a new project the first message could be refused, or go to a model outside the person's account without a word. And nothing moved between Enter and the task, so the app felt slower than it was.
 
+## D52: A task starts at the latest `origin/main`, and its agent makes the branch
+
+**Decision** (2026-12-29).
+
+- **The latest default branch.** A task's copy starts at the default branch of `origin` as it is now, whatever branch the project's folder is on. The app fetches it when a new task is opened and again while a long message is written, so that sending rarely waits. A fetch under a minute old counts as the latest. After 10 seconds, or offline, the task starts from what is known and the app says so. Without an `origin` it is the project's own default branch.
+- **The agent names the branch.** The copy has no branch at first. A note that the conversation doesn't show tells the agent to make one before its first change, named the way the project names its branches. The task then shows that branch. A question that changes nothing leaves no branch behind.
+- **One that forgets.** When an agent stops with changes and no branch, the app makes `task/<the task's title>`.
+- **No approval for that one command.** With "Ask before commands" the app itself agrees to `git switch -c <name>` or `git checkout -b <name>`: a plain name and nothing else, in the task's own copy, before anything in it was touched. "Ask for everything" still asks.
+
+**Why.** Tasks started from whatever the project's folder was on, so they carried unfinished work of other branches, and their branches were named after the first words of a message.
+
+**Turned down.** A permission rule in opencode such as `git switch -c *`: it also lets through `git switch -c x > file`, which empties a file, and any other option of the command. Agreeing after the agent has edited files: git could then run a hook that the agent wrote.
+
+## D53: Settled tasks
+
+**Decision** (2026-12-29).
+
+- **A check button** on each task in the sidebar and at the top of the open one settles it. Settled tasks are in a section at the bottom of the sidebar, closed at first. The arrow takes one up again, and so does writing to it.
+- **A merged pull request settles its task**, unless the person took it up again. This replaces the "merged" line under each project.
+- **A task that works or asks something is never settled**: it stays in sight.
+- **opencode keeps them**, as archived sessions. Nothing is deleted: the conversation, the copy and the branch stay.
+
+**Why.** The sidebar only grew, and what still needed the person was lost among what was done.
+
 ---
 
 ## Research behind the decisions

@@ -360,3 +360,39 @@ test("a new task never starts on a model that opencode hosts, unless the person 
   assert.ok(!VR.modelsWhole({ configured: true }, []) && !VR.modelsWhole({ configured: true }, [hosted, mine]) && VR.modelsWhole({ configured: true }, [hosted, gpu]));
   assert.ok(!VR.modelsWhole({ configured: false }, [hosted]) && VR.modelsWhole({ configured: false }, [hosted, mine]));
 });
+
+test("a task is settled by hand or by its merge, until it is taken up again", () => {
+  const dir = "C:\\v\\worktrees\\shop-aa\\fix", t = { location: { directory: dir }, metadata: {}, msgs: [], asks: [], archived: 0 };
+  const s = stateWith({ projects: ["C:\\code\\shop"], gits: { "C:\\code\\shop": { copies: "C:\\v\\worktrees\\shop-aa" }, [dir]: { branch: "fix/total", copy: true } }, github: { prs: [{ n: 7, folder: "C:\\code\\shop", branch: "fix/total", state: "open" }] } });
+  assert.equal(VR.isSettled(s, t), false);
+  assert.equal(VR.isSettled(s, { ...t, archived: 5 }), true);
+  assert.equal(VR.isSettled(s, { ...t, archived: 5, running: true }), false, "one that works is never hidden");
+  s.github.prs[0].state = "merged";
+  assert.equal(VR.isSettled(s, t), true);
+  assert.equal(VR.isSettled(s, { ...t, metadata: { vramless: { active: true } } }), false);
+  s.tasks = { a: Object.assign(t, { id: "a" }) };
+  VR.applyEvent(s, { type: "session.archived", created: 9, data: { sessionID: "a" } });
+  assert.equal(t.archived, 9);
+  VR.applyEvent(s, { type: "session.unarchived", created: 10, data: { sessionID: "a" } });
+  assert.equal(t.archived, 0);
+});
+
+test("a task shows the default branch until its agent makes one", () => {
+  const t = { location: { directory: "/w/fix" }, metadata: {}, msgs: [], asks: [] }, s = stateWith({ projects: ["/shop"], gits: { "/shop": { copies: "/w" }, "/w/fix": { branch: "", detached: true, default: "main", copy: true } } });
+  s.github = { prs: [{ n: 1, folder: "/shop", branch: "main", state: "merged" }] };
+  assert.equal(VR.branchOf(s, t), "main");
+  assert.equal(VR.pullOf(s, t), null, "a pull request from someone's main isn't this task's");
+  s.gits["/w/fix"] = { branch: "fix/total", default: "main", copy: true };
+  assert.equal(VR.branchOf(s, t), "fix/total");
+});
+
+test("only a branch command in the task's own folder is the app's to answer", () => {
+  const command = "git switch -c fix/total", req = { action: "shell", resources: [command], source: { type: "tool", id: "c1" } };
+  const t = input => ({ location: { directory: "/w/fix" }, asks: [], msgs: [{ kind: "assistant", content: [{ type: "tool", id: "c1", state: { input } }] }] });
+  assert.equal(VR.branchAsk(t({ command }), req), command);
+  assert.equal(VR.branchAsk(t({ command, workdir: "/w/fix" }), req), command);
+  assert.equal(VR.branchAsk(t({ command, workdir: "/other" }), req), null);
+  assert.equal(VR.branchAsk(t({ command: command + " && x" }), req), null);
+  assert.equal(VR.branchAsk({ ...t({ command }), msgs: [] }, req), null, "a command that isn't seen is asked");
+  assert.equal(VR.branchAsk(t({ command }), { ...req, resources: [command, "x"] }), null);
+});

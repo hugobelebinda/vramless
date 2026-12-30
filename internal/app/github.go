@@ -271,8 +271,8 @@ func (s *server) createPull(ctx context.Context, folder, title, body string) (nu
 	if err != nil {
 		return 0, "", err
 	}
-	branch, err := s.git(ctx, folder, "symbolic-ref", "--short", "HEAD")
-	if err != nil {
+	branch, err := s.git(ctx, folder, "symbolic-ref", "--quiet", "--short", "HEAD")
+	if err != nil && !s.isCopy(folder) {
 		return 0, "", errors.New("the folder isn't on a branch")
 	}
 	fresh, err := s.git(ctx, folder, "ls-files", "--others", "--exclude-standard", "-z")
@@ -284,9 +284,8 @@ func (s *server) createPull(ctx context.Context, folder, title, body string) (nu
 			return 0, "", fmt.Errorf("%s may hold a secret, so nothing was sent: add it to .gitignore, or commit it yourself", name)
 		}
 	}
-	if branch == repo.Branch {
-		branch = "task/" + slug(title)
-		if _, err := s.git(ctx, folder, "switch", "-c", branch); err != nil {
+	if branch == "" || branch == repo.Branch {
+		if branch, err = s.newBranch(ctx, folder, title); err != nil {
 			return 0, "", err
 		}
 	}

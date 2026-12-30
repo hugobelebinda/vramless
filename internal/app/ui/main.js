@@ -42,7 +42,7 @@
   const loadGitHub = VR.loadGitHub = async fresh => { try { S.github = await api.github(fresh); } catch (e) { S.github = S.github || { repos: [], prs: [], issues: [], problem: e.message }; } VR.set({}); };
   // The branches and changed lines of the projects and of the tasks' own copies.
   const loadGits = async only => {
-    const copies = S.info && S.info.copies, mine = Object.values(S.tasks).sort((a, b) => b.updated - a.updated).map(dirOf).filter(d => VR.within(d, copies));
+    const copies = S.info && S.info.copies, mine = Object.values(S.tasks).filter(t => !t.archived).sort((a, b) => b.updated - a.updated).map(dirOf).filter(d => VR.within(d, copies));
     const dirs = only || [...new Set([...S.projects, ...mine])].slice(0, 100);
     if (!dirs.length) return;
     try { const g = await api.git(dirs); S.gits = only ? { ...S.gits, ...g } : g; } catch { /* no git: paths are shown */ }
@@ -60,13 +60,15 @@
     t.metadata = s.metadata || t.metadata || {};
     t.cost = s.cost || 0;
     t.updated = (s.time && s.time.updated) || t.updated || 0;
+    t.archived = (s.time && s.time.archived) || 0;
     return t;
   };
   // A project's tasks: those in its folder, and those in the copies the app made of it, which
   // opencode knows by the repository.
   const loadSessions = async folder => {
     if (!VR.ocReady()) return; // they come when it has started
-    const list = query => api.oc("/session", query + "&parentID=null&limit=50&order=desc").then(r => r.data.forEach(takeSession));
+    // The settled ones apart, or many of them would leave no room for the others.
+    const list = query => Promise.all(["false", "true"].map(archived => api.oc("/session", query + "&parentID=null&limit=50&order=desc&archived=" + archived).then(r => r.data.forEach(takeSession))));
     try {
       const own = list(q(folder)), at = await api.oc("/location", q(folder)), id = at.project && at.project.id;
       await Promise.all([own, id && id !== "global" && list("?project=" + encodeURIComponent(id))]);
@@ -90,11 +92,24 @@
     }
     return null;
   };
+  // "git switch -c fix/total" in a copy nothing was done in: the app agrees by itself. The rest is asked.
+  const answered = new Set(); // requests that are over: a list read just before still has them
+  const agreed = {}; // request -> the answer under way: it can come as an event and in a list
+  const branches = (t, req) => agreed[req.id] = agreed[req.id] || askBranch(t, req);
+  const askBranch = async (t, req) => {
+    const command = VR.accessOf(t.permissions) !== "ask" && VR.within(dirOf(t), S.info && S.info.copies) && VR.branchAsk(t, req);
+    if (!command) return false;
+    try {
+      if (!(await api.mayBranch(dirOf(t), command)).ok) return false;
+      await api.ocPost(`/session/${req.sessionID}/permission/${req.id}/reply`, { decision: "once" });
+      return true;
+    } catch { return false; }
+  };
   const loadAsks = async folder => {
     try {
       const list = (await api.oc("/permission/request", q(folder))).data || [];
-      const owners = await Promise.all(list.map(r => taskOf(r.sessionID).catch(() => null)));
-      for (const t of Object.values(S.tasks)) if (VR.sameFolder(dirOf(t), folder)) t.asks = list.filter((_, i) => owners[i] === t);
+      const owners = await Promise.all(list.map(async r => { const t = await taskOf(r.sessionID).catch(() => null); return t && await branches(t, r) ? null : t; }));
+      for (const t of Object.values(S.tasks)) if (VR.sameFolder(dirOf(t), folder)) t.asks = list.filter((r, i) => owners[i] === t && !answered.has(r.id));
     } catch { /* leave what the events said */ }
   };
   const loadAll = async () => {
@@ -107,7 +122,7 @@
     VR.set({});
     // The lines a task changed in a shared folder come from its messages: read those of the latest.
     // Those of a working task say which command runs.
-    const unread = Object.values(S.tasks).filter(t => !t.syncedAt).sort((a, b) => b.updated - a.updated);
+    const unread = Object.values(S.tasks).filter(t => !t.syncedAt && !t.archived).sort((a, b) => b.updated - a.updated);
     for (const t of [...unread.filter(t => t.running), ...unread.filter(t => !t.running && S.projects.some(f => VR.sameFolder(dirOf(t), f))).slice(0, 8)]) try { await loadMessages(t); } catch { /* the row shows no lines */ }
     VR.set({});
   };
@@ -135,14 +150,14 @@
   const listed = new Set(), asking = {}; // folders whose list is whole, and the ones being asked about
   const loadModels = folder => VR.ocReady() ? asking[folder] = asking[folder] || readModels(folder).finally(() => { delete asking[folder]; }) : Promise.resolve();
   const readModels = async folder => {
-    const own = VR.expectsOwn(S.setup), until = Date.now() + (own ? 10000 : 2000);
+    const own = VR.expectsOwn(S.setup), until = Date.now() + (own ? 10000 : 5000);
     // The person's own GPU first, opencode's hosted models last.
     const rank = m => m.providerID === "vramless" ? 0 : m.providerID === "opencode" ? 2 : 1;
     try {
       for (;;) {
         const [all, def] = await Promise.all([api.oc("/model", q(folder)), api.oc("/model/default", q(folder))]), list = all.data || [];
-        const late = Date.now() >= until, done = listed.has(folder) || VR.modelsWhole(S.setup, list) || late;
-        if (done && !(own && late)) listed.add(folder);
+        const whole = VR.modelsWhole(S.setup, list), done = whole || listed.has(folder) || Date.now() >= until;
+        if (whole) listed.add(folder); // else it is asked again the next time
         if (folder === here() && (done || (!own && list.length))) VR.set({
           models: list.filter(m => m.enabled !== false).sort((a, b) => rank(a) - rank(b)),
           defaultModel: def.data ? { providerID: def.data.providerID, id: def.data.id } : null
@@ -176,10 +191,12 @@
     VR.go("task", { open: id, project: VR.projectOf(S, S.tasks[id]) || S.project, panel: panel || null, confirm: null });
     return refreshTask(S.tasks[id]);
   };
+  // origin's default branch is fetched while the person writes, so that sending needn't wait for it.
+  const freshen = folder => { if (!S.prefs.inplace) api.fetch(folder).catch(() => {}); };
   VR.openNew = folder => {
     const project = folder || S.project || S.projects[0] || null;
     VR.go("new", { project, guide: null, panel: null, newError: null, changes: [] });
-    if (project) loadModels(project);
+    if (project) { loadModels(project); freshen(project); }
   };
   VR.openGitHub = tab => { VR.go("github", { tab, confirm: null }); loadGitHub(); };
   VR.openUsage = () => { VR.go("usage"); loadUsage(); };
@@ -220,19 +237,21 @@
     try {
       if (!await ocThere(say)) { VR.openDialog("opencode"); throw new Error("Tasks need opencode."); }
       // Sent as soon as the page was there: what it depends on may still be on its way.
-      const branch = async () => (S.gits[folder] || {}).branch || (await loadGits([folder]), (S.gits[folder] || {}).branch);
-      if (!listed.has(folder)) say("Looking for your models");
-      const [onBranch] = await Promise.all([branch(), listed.has(folder) && S.models.length ? null : loadModels(folder)]);
+      const has = () => { const g = S.gits[folder] || {}; return !!(g.branch || g.detached); }, repository = async () => has() || (await loadGits([folder]), has());
+      const picked = S.prefs.model && knownModel(S.prefs.model), ready = S.models.length > 0 && (listed.has(folder) || (picked && picked.providerID === "opencode"));
+      if (!ready) say("Looking for your models");
+      const [isRepo] = await Promise.all([repository(), ready ? null : loadModels(folder)]);
       const chosen = VR.newModel();
       // Never without one: opencode would pick a model it hosts, and the code would leave this computer.
       if (!chosen) throw new Error(VR.expectsOwn(S.setup) ? "Your models aren't there yet. Try again in a moment, or choose another model." : "Choose a model first, or set up your GPU.");
       const agent = S.newAgent, model = withEffort(chosen, S.prefs.effort), own = {};
       let directory = folder;
-      if (!S.prefs.inplace && onBranch) {
-        say("Making the task's own copy");
+      if (!S.prefs.inplace && isRepo) {
+        say(`Getting the latest ${(S.gits[folder] || {}).default || "code"}`);
         try {
           copy = spare && spare.folder === folder ? spare : { folder, ...await api.copy(folder, issue ? `${issue.n} ${issue.title}` : text) };
-          spare = null; directory = copy.directory; own.branch = copy.branch;
+          spare = null; directory = copy.directory;
+          if (copy.stale) VR.toast(`Couldn't get the latest from GitHub. This task starts from the ${copy.from} of the last time.`);
         } catch (e) { VR.toast("Working in the project's folder: " + e.message); }
       }
       say("Working");
@@ -242,8 +261,10 @@
       const body = { location: { directory }, agent, model, permissions: VR.rulesOf(access), metadata: { vramless: own } };
       if (issue) body.title = issue.title;
       const s = (await api.ocPost("/session", body)).data;
-      try { await api.ocPost(`/session/${s.id}/prompt`, { text }); }
-      catch (e) { api.ocDelete("/session/" + s.id).catch(() => {}); throw e; } // no empty task is left behind
+      try {
+        if (copy) await api.ocPost(`/session/${s.id}/synthetic`, { text: VR.branchNote(copy.from), description: "Starts from " + copy.from, resume: false });
+        await api.ocPost(`/session/${s.id}/prompt`, { text });
+      } catch (e) { api.ocDelete("/session/" + s.id).catch(() => {}); throw e; } // no empty task is left behind
       const t = takeSession(s);
       t.running = true;
       if (!t.msgs.length) t.msgs = mine.msgs; // until opencode's own are read
@@ -269,8 +290,24 @@
   };
   VR.sendPrompt = async (t, text) => {
     t.error = null;
+    if (VR.isSettled(S, t)) VR.settle(t, false); // it goes on
     try { await api.ocPost(`/session/${t.id}/prompt`, { text }); } catch (e) { fail(e); throw e; }
     wake(t.model || S.defaultModel);
+  };
+  // Checks a task off, or takes it up again. opencode keeps it (an archived session).
+  VR.settle = async (t, on) => {
+    const before = [t.archived, t.metadata], metadata = { ...t.metadata, vramless: { ...(t.metadata || {}).vramless, active: !on } };
+    Object.assign(t, { archived: on ? Date.now() : 0, metadata });
+    VR.set({});
+    try { await api.ocPatch("/session/" + t.id, { archived: on, metadata }); } catch (e) { [t.archived, t.metadata] = before; return fail(e); }
+    if (!on) loadGits([dirOf(t)]);
+  };
+  // An agent that changed files without making a branch: the task's title names one.
+  const giveBranch = async t => {
+    const dir = dirOf(t), g = S.gits[dir];
+    if (!g || !g.copy || !g.detached || !(g.add + g.del) || t.running) return;
+    const first = t.msgs.find(m => m.kind === "user");
+    try { await api.branch(dir, t.title || (first && first.text) || "work"); await loadGits([dir]); } catch { /* git is in the middle of something: the pull request makes one */ }
   };
   VR.stopTask = async t => { try { await api.ocPost(`/session/${t.id}/interrupt`); } catch (e) { fail(e); } };
   const useModel = async (t, model) => { await api.ocPost(`/session/${t.id}/model`, { model }); t.model = model; };
@@ -306,6 +343,7 @@
   VR.reply = async (t, req, decision, save) => {
     try {
       await api.ocPost(`/session/${req.sessionID}/permission/${req.id}/reply`, { decision });
+      answered.add(req.id);
       t.asks = t.asks.filter(r => r.id !== req.id);
       if (decision === "always") VR.toast("Won't ask again in this project for: " + save);
     } catch (e) { fail(e); }
@@ -387,11 +425,16 @@
     es.onmessage = m => {
       let e;
       try { e = JSON.parse(m.data); } catch { return; }
-      VR.applyEvent(S, e);
       const id = e.data && e.data.sessionID;
+      if (e.type === "permission.replied") answered.add(e.data.requestID);
+      if (e.type === "permission.asked" && S.tasks[id] && VR.branchAsk(S.tasks[id], e.data)) {
+        branches(S.tasks[id], e.data).then(done => { if (!done) { VR.applyEvent(S, e); VR.set({}); } });
+        return;
+      }
+      VR.applyEvent(S, e);
       const t = S.tasks[id], shown = t && S.view === "task" && S.open === t.id;
       if (e.type === "permission.asked" && !t && !S.children[id]) taskOf(id).then(o => o && loadAsks(dirOf(o)).then(() => VR.set({})), () => {});
-      if (ENDS.includes(e.type)) { if (shown) refreshTask(t); else if (t) loadGits([dirOf(t)]); loadUsage(); } // the conversation and the changes come back whole
+      if (ENDS.includes(e.type)) { if (t) (shown ? refreshTask(t) : loadGits([dirOf(t)])).then(() => giveBranch(t)); loadUsage(); } // the conversation and the changes come back whole
       else if (shown && e.type === "session.step.ended") loadMessages(t).then(() => VR.set({}), () => {}); // heals an event lost during a fetch
       if (e.type === "vcs.branch.updated") loadGits();
       if (e.type === "model.updated" && here() && e.location && VR.sameFolder(e.location.directory, here())) loadModels(here());
@@ -423,8 +466,9 @@
     api.update().then(u => u && u.version && VR.set({ update: u }), () => {}); // offline, or not a release
     loadGitHub();
     // What changes outside the app: read again when the person comes back to it, and now and then.
-    const again = () => { if (!document.hidden) { loadGitHub(); loadGits(); if (S.view === "task") loadChanges(here()); } };
+    const again = () => { if (!document.hidden) { loadGitHub(); loadGits(); if (S.view === "task") loadChanges(here()); if (S.view === "new" && S.project) freshen(S.project); } };
     addEventListener("focus", again);
     setInterval(again, 2 * 60 * 1000);
+    setInterval(() => { if (!document.hidden && S.view === "new" && S.project && (S.drafts.new || "").trim()) freshen(S.project); }, 45 * 1000); // a long message
   })();
 })();
