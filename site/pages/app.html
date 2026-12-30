@@ -8,12 +8,12 @@ path: /app/
   <h1>Your agents. Your GPU.<br><span class="blue">One window.</span></h1>
   <p class="lede">Add a project and describe a change. An agent does the work on <strong>a GPU in your own AWS account</strong>, and you approve its commands, read the diff and merge.</p>
   <div class="actions">
-    <a class="btn" href="/install/">Get started</a>
+    <a class="btn" href="/install/">Download the app</a>
     <a class="btn ghost" href="/cli/">Prefer a terminal?</a>
   </div>
   <figure class="desktop-shot">
     <div class="mac-bar"><i></i><i></i><i></i><span>Vramless</span></div>
-    <img src="/assets/app-task.webp" width="2000" height="1250" decoding="async" alt="The Vramless app: projects and tasks on the left, a task that asks to run the cart tests in the middle, its two changed files on the right, and a GPU card that says ready with a Stop button.">
+    <img src="/assets/app-task.webp" width="2000" height="1250" decoding="async" alt="The Vramless app: projects and tasks on the left, each with its pull request and its model, and a task that asks to run the cart tests. A box shows its branch, its draft pull request with a Ready button, and its changes. A card says that the GPU is ready.">
     <figcaption>The app with sample projects.</figcaption>
   </figure>
 </section>
@@ -21,52 +21,80 @@ path: /app/
 <section class="wrap reveal" id="tasks">
   <div class="section-head">
     <h2>From an idea<br><span class="blue">to a merged change.</span></h2>
-    <p>The agent is <a href="https://opencode.ai">opencode</a>, which is open source. The app gives it a place to work and keeps you in charge.</p>
+    <p>Write a sentence, or pick one of your GitHub issues. The agent is <a href="https://opencode.ai">opencode</a>, which is open source, and you stay in charge.</p>
   </div>
   <div class="grid g3">
-    <div class="card"><h3>Several tasks at once.</h3><p>Each one works in its own copy of your repository, on its own branch. Your folder stays as you left it.</p></div>
+    <div class="card"><h3>Several tasks at once.</h3><p>Each one works in its own copy of your repository, and makes a branch when it changes something. Your folder stays as you left it.</p></div>
     <div class="card"><h3>You approve.</h3><p>The agent asks before it runs a command. Allow it once, always allow it, or give a task full access.</p></div>
-    <div class="card"><h3>Plan, then build.</h3><p>Plan reads the code and proposes. Build writes it. In hybrid mode a frontier model does the planning.</p></div>
-    <div class="card"><h3>Read every line.</h3><p>The changes are next to the conversation, file by file, and each tool call opens to show what it did.</p></div>
-    <div class="card"><h3>GitHub included.</h3><p>Start from an issue, open the pull request, follow its checks and merge it, without leaving the window.</p></div>
-    <div class="card"><h3>A terminal, too.</h3><p>It opens in the task's own folder, so you can run the code the agent just wrote.</p></div>
+    <div class="card"><h3>Plan, then build.</h3><p>Plan reads the code and proposes. Press Start building and Build writes it. Each can have its own model.</p></div>
+    <div class="card"><h3>Point at things.</h3><p>Type @ for a file and # for a pull request, or paste a screenshot. The app says so when a model can't read pictures.</p></div>
+    <div class="card"><h3>Your skills come along.</h3><p>The ones you made for Claude Code, Codex or opencode are already there. Type / to ask for one, or write a new one.</p></div>
+    <div class="card"><h3>Change your mind.</h3><p>Undo takes a task and its files back to before one of your messages.</p></div>
+  </div>
+  <figure class="desktop-shot">
+    <div class="mac-bar"><i></i><i></i><i></i><span>Vramless</span></div>
+    <img src="/assets/app-new.webp" width="2000" height="1250" loading="lazy" decoding="async" alt="The New task page: a text box with Build and Plan, the model, the effort, the permissions and the project, and below it a list of open GitHub issues to start from.">
+    <figcaption>A new task: a sentence, or one of your open issues.</figcaption>
+  </figure>
+</section>
+
+<section class="band reveal" id="review">
+  <div class="wrap">
+    <div class="section-head">
+      <h2>Read every line.<br><span class="blue">Answer on it.</span></h2>
+      <p>The changes open next to the conversation. Press a line to write a comment, and it goes to the agent.</p>
+    </div>
+    <figure class="desktop-shot">
+      <div class="mac-bar"><i></i><i></i><i></i><span>Vramless</span></div>
+      <img src="/assets/app-review.webp" width="2000" height="1250" loading="lazy" decoding="async" alt="A task with its changes open on the right: removed lines in red, added lines in green, and a comment being written under a line, with a Send to the agent button.">
+      <figcaption>A comment on a line, with sample code.</figcaption>
+    </figure>
+    <div class="grid g3 gap-top">
+      <div class="card"><h3>Pull requests included.</h3><p>Open one, follow its checks, mark it as ready for review and merge it, without leaving the window.</p></div>
+      <div class="card"><h3>A terminal, too.</h3><p>It opens in your project's folder, next to the task.</p></div>
+      <div class="card"><h3>Done is done.</h3><p>A merged task settles at the bottom of the list. Write to it, and it's back.</p></div>
+    </div>
   </div>
 </section>
 
-<section class="band reveal" id="setup">
-  <div class="wrap">
-    <div class="section-head">
-      <h2>Set up in the window.<br><span class="blue">No configuration files.</span></h2>
-      <p>If opencode isn't on your computer, one button installs it. Then you sign in to AWS and choose your GPU.</p>
-    </div>
-    <figure class="desktop-shot">
+<section class="wrap reveal" id="setup">
+  <div class="section-head">
+    <h2>Set up in the window.<br><span class="blue">No configuration files.</span></h2>
+    <p>The first time, the app takes you through it: the tools it needs, AWS, GitHub and your GPU. If opencode isn't on your computer, one button installs it.</p>
+  </div>
+  <figure class="desktop-shot">
     <div class="mac-bar"><i></i><i></i><i></i><span>Vramless</span></div>
     <img src="/assets/app-connect.webp" width="2000" height="750" loading="lazy" decoding="async" alt="The screen that connects an AWS account: a button to sign in with AWS, a sign-in through your company, and a button to create an account.">
     <figcaption>You sign in on AWS's own page, in your browser. Vramless never sees your password and never asks for an access key.</figcaption>
   </figure>
-    <figure class="desktop-shot">
+  <figure class="desktop-shot">
     <div class="mac-bar"><i></i><i></i><i></i><span>Vramless</span></div>
     <img src="/assets/app-setup.webp" width="2000" height="1250" loading="lazy" decoding="async" alt="The screen that chooses a GPU: Budget, Premium and Team in rows, Montreal, Virginia, Ohio and Oregon in columns, each with a score and a Spot price an hour, then a switch to keep data in Canada, the model and the frontier model.">
     <figcaption>How likely AWS is to have each GPU, from 1 to 10, and its highest Spot price an hour. Read on December 24, 2026; both change during the day.</figcaption>
   </figure>
+</section>
+
+<section class="band reveal" id="gpu">
+  <div class="wrap">
+    <div class="section-head">
+      <h2>The GPU stays<br><span class="blue">in the corner.</span></h2>
+      <p>You always see whether it's on and what today cost.</p>
+    </div>
+    <div class="grid g3">
+      <div class="card"><h3>Start and Stop.</h3><p>Or just send a message: a task for your GPU's model wakes it.</p></div>
+      <div class="card"><h3>It turns itself off.</h3><p>After 15 minutes without a request, even with the app closed or your computer asleep. Need longer? Press Keep it on.</p></div>
+      <div class="card"><h3>No waiting around.</h3><p>A frontier model answers while the GPU starts, and each answer shows the model that gave it.</p></div>
+      <div class="card"><h3>A limit for each day.</h3><p>Choose an amount. The app tells you when you reach it, or also stops the GPU.</p></div>
+      <div class="card"><h3>It calls you back.</h3><p>A notification when a task finishes or needs you, and when your GPU is ready.</p></div>
+      <div class="card"><h3>Updates in one click.</h3><p>With the macOS disk image or the Windows setup, the app downloads the new version, checks it and opens again.</p></div>
+    </div>
   </div>
 </section>
 
-<section class="wrap reveal" id="gpu">
+<section class="wrap reveal" id="open">
   <div class="section-head">
-    <h2>The GPU stays<br><span class="blue">in the corner.</span></h2>
-    <p>You always see whether it's on and what today cost.</p>
+    <h2>Ready when <span class="blue">you are.</span></h2>
+    <p>For macOS, Windows 11 and Linux. A new AWS account has no GPU quota: the app checks yours and links to the request. Until AWS answers, you can work with a frontier model and no GPU.</p>
   </div>
-  <div class="grid g3">
-    <div class="card"><h3>Start and Stop.</h3><p>Or just send a message: a task for your GPU's model wakes it.</p></div>
-    <div class="card"><h3>It turns itself off.</h3><p>After 15 minutes without a request, even with the app closed or your computer asleep.</p></div>
-    <div class="card"><h3>No waiting around.</h3><p>A frontier model answers while the GPU starts, and the app shows which model is answering.</p></div>
-  </div>
-</section>
-
-<section class="wrap prose narrow reveal">
-  <h2 id="open">Open it.</h2>
-  <p>The app comes with Vramless: <a href="/install/">install it</a> from the command line, on macOS, Windows 11 or Linux. Then open Vramless from your applications, or run:</p>
-  <div class="cmd"><span class="p">$</span> vramless app</div>
-  <p class="small">On Linux the window needs WebKitGTK 4.1. A new AWS account has no GPU quota: the app checks yours and links to the request, and until AWS answers you can work with a frontier model and no GPU. The <a href="https://github.com/momoElbn/vramless/blob/main/docs/desktop.md">app's guide</a> has the details.</p>
+  <div class="actions"><a class="btn" href="/install/">Download the app</a><a class="btn ghost" href="https://github.com/momoElbn/vramless/blob/main/docs/desktop.md">Read its guide</a></div>
 </section>

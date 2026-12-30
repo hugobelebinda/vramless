@@ -1,45 +1,68 @@
 ---
 title: Install · Vramless
-description: Install the vramless CLI, run init once and start a coding session. You need an AWS account and opencode.
+description: Download the Vramless app for macOS, Windows 11 or Linux, or install the vramless command. You need an AWS account.
 path: /install/
 ---
 <section class="hero wrap">
   <p class="eyebrow">Install</p>
-  <h1>Ten minutes to<br><span class="blue">your own GPU.</span></h1>
-  <p class="lede">Three commands. The first makes it available, the second checks your AWS account and asks a few questions once, the third starts a session.</p>
+  <h1>Download it.<br><span class="blue">Describe a change.</span></h1>
+  <p class="lede">The app takes you through the rest. You need an <strong>AWS account</strong>, and it can help you make one.</p>
+</section>
+
+<section class="wrap reveal" id="app">
+  <div class="grid g3">
+    <div class="card"><div class="kicker">macOS 12 or later</div><h2 class="h3">Mac</h2><p>For Apple silicon and Intel. Open the disk image and drag Vramless to Applications.</p><div class="actions"><a class="btn" href="https://github.com/momoElbn/vramless/releases/latest/download/Vramless-macOS.dmg">Download for Mac</a></div></div>
+    <div class="card"><div class="kicker">Windows 11</div><h2 class="h3">Windows</h2><p>It installs for you alone, without administrator rights. <a href="https://github.com/momoElbn/vramless/releases/latest/download/Vramless-Windows-arm64-Setup.exe">For Windows on Arm</a></p><div class="actions"><a class="btn" href="https://github.com/momoElbn/vramless/releases/latest/download/Vramless-Windows-x64-Setup.exe">Download for Windows</a></div></div>
+    <div class="card"><div class="kicker">Debian, Ubuntu, Fedora</div><h2 class="h3">Linux</h2><p>The button is for Debian and Ubuntu. For Fedora, take the <a href="https://github.com/momoElbn/vramless/releases/latest/download/Vramless-Linux-amd64.rpm">.rpm</a>. For Arm: <a href="https://github.com/momoElbn/vramless/releases/latest/download/Vramless-Linux-arm64.deb">.deb</a>, <a href="https://github.com/momoElbn/vramless/releases/latest/download/Vramless-Linux-arm64.rpm">.rpm</a></p><div class="actions"><a class="btn" href="https://github.com/momoElbn/vramless/releases/latest/download/Vramless-Linux-amd64.deb">Download the .deb</a></div></div>
+  </div>
+  <p class="source">Your computer may warn about an app it doesn't know yet. On macOS: System Settings, Privacy &amp; Security, <strong>Open Anyway</strong>. On Windows: <strong>More info</strong>, then <strong>Run anyway</strong>. You do this once. <code>checksums.txt</code> in each <a href="https://github.com/momoElbn/vramless/releases">release</a> has the SHA-256 of every download.</p>
+</section>
+
+<section class="wrap reveal" id="first">
+  <div class="section-head">
+    <h2>The first time <span class="blue">you open it.</span></h2>
+    <p>You can go back, skip a step, or do the rest later in the settings.</p>
+  </div>
+  <div class="steps">
+    <div class="card"><h3>Connect.</h3><p>Install opencode with one button, sign in to AWS in your browser, and connect GitHub if you use it.</p></div>
+    <div class="card"><h3>Pick your GPU.</h3><p>Each region shows how likely AWS is to have one for you, and its price an hour. What your quota doesn't allow is grey.</p></div>
+    <div class="card"><h3>Describe a change.</h3><p>Add a project and write what you want. A frontier model answers while the GPU starts.</p></div>
+  </div>
+  <div class="callout"><strong>Start without a GPU.</strong> A new AWS account has no GPU quota, and asking AWS for it can take from minutes to days. The app links to the request, and until then you can work with a frontier model on Bedrock.</div>
 </section>
 
 <section class="wrap prose narrow reveal">
+  <h2 id="cli">Prefer a terminal?</h2>
+  <p>The <code>vramless</code> command comes with every download above and uses the same GPU. If you used the macOS disk image, install it from the app: Settings, then <strong>Your own editor</strong>. A package manager installs both.</p>
+
   <h2 id="macos-linux">On macOS and Linux.</h2>
-  <p class="small">In a terminal, with Homebrew. The gateway runs as a user service: launchd on macOS, systemd on Linux.</p>
+  <p class="small">With Homebrew. The gateway runs as a user service: launchd on macOS, systemd on Linux.</p>
   <div class="cmd" id="quickstart"><span class="c"># install</span>
 <span class="p">$</span> brew install momoelbn/tap/vramless
 <span class="c"># once: check the account and answer a few questions</span>
 <span class="p">$</span> vramless init
 <span class="c"># each coding session</span>
 <span class="p">$</span> vramless up</div>
-  <p class="small">No Homebrew? Download the archive for macOS or Linux (arm64 or amd64) from the <a href="https://github.com/momoElbn/vramless/releases">releases page</a>, check it against <code>checksums.txt</code>, unpack it, and put <code>vramless</code> on your PATH. Keep the <code>linux-amd64</code> folder next to it: it holds the program the CLI installs on the GPU instance.</p>
+  <p class="small">No Homebrew? Download the archive for macOS or Linux (arm64 or amd64) from the <a href="https://github.com/momoElbn/vramless/releases">releases page</a>, check it against <code>checksums.txt</code>, unpack it, and put <code>vramless</code> on your PATH. Keep what is in the archive together: the <code>linux-amd64</code> folder holds the program that Vramless installs on the GPU machine.</p>
 </section>
 
 <section class="wrap prose narrow reveal">
   <h2 id="windows">On Windows 11.</h2>
-  <p class="small">In PowerShell, with WinGet (which comes with Windows 11) or Scoop. Then <code>vramless init</code> and <code>vramless up</code>, as above. The gateway runs as a Scheduled Task of your own account and needs no administrator rights.</p>
-  <div class="cmd"><span class="c"># with WinGet</span>
-<span class="p">$</span> winget install vramless
-<span class="c"># or with Scoop</span>
+  <p class="small">In PowerShell, with Scoop. Then <code>vramless init</code> and <code>vramless up</code>, as above. The gateway runs as a Scheduled Task of your own account and needs no administrator rights.</p>
+  <div class="cmd"><span class="c"># install</span>
 <span class="p">$</span> scoop bucket add vramless https://github.com/momoElbn/scoop-bucket
 <span class="p">$</span> scoop install vramless
 <span class="c"># then, as above</span>
 <span class="p">$</span> vramless init
 <span class="p">$</span> vramless up</div>
-  <p class="small">Neither? Download the <code>windows_amd64</code> or <code>windows_arm64</code> zip from the <a href="https://github.com/momoElbn/vramless/releases">releases page</a>, check it against <code>checksums.txt</code>, unzip it into a folder of its own and put that folder on your PATH. Keep the <code>linux-amd64</code> folder next to <code>vramless.exe</code>.</p>
+  <p class="small">No Scoop? Use the setup program above, or download the <code>windows_amd64</code> or <code>windows_arm64</code> zip from the <a href="https://github.com/momoElbn/vramless/releases">releases page</a>, check it against <code>checksums.txt</code>, unzip it into a folder of its own and put that folder on your PATH. Keep the <code>linux-amd64</code> folder next to <code>vramless.exe</code>.</p>
 </section>
 
 <section class="wrap prose narrow reveal">
-  <h2>What you need.</h2>
+  <h2>What the command needs.</h2>
   <ul>
-    <li><strong>An AWS account</strong> you can create resources in, and credentials on your laptop: <code>aws sso login</code> or <code>aws configure</code>. <code>vramless init</code> checks them and says how to fix what's missing.</li>
-    <li><strong><a href="https://opencode.ai">opencode</a> 2.x</strong>, the coding agent Vramless connects to the gateway.</li>
+    <li><strong>An AWS account</strong> you can create resources in, and a sign-in on your laptop: the app's, <code>aws login</code>, <code>aws sso login</code> or <code>aws configure</code>. <code>vramless init</code> checks it and says how to fix what's missing.</li>
+    <li><strong><a href="https://opencode.ai">opencode</a> 2.x</strong>, the coding agent that <code>vramless up</code> opens. The one the app installed works too.</li>
     <li><strong>macOS, Linux or Windows 11.</strong> The gateway runs as a user service: launchd, systemd or a Scheduled Task.</li>
     <li><strong>A GPU Spot quota</strong>, for a GPU stack. A new AWS account starts with none, and asking AWS for it can take from minutes to days. <code>init</code> checks it and links to the request. Frontier-only needs no quota: <code>vramless init --gpu off</code>.</li>
   </ul>

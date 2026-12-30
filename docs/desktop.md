@@ -4,7 +4,7 @@
 
 The app is where most people use Vramless: your projects, your coding tasks and your GPU in one window. [Install it](install.md), open it, and it takes you through the rest.
 
-<p align="center"><img src="assets/app.png" alt="The Vramless app with sample projects: a task that waits for the approval of a command, its changes, and the GPU, which is ready." width="900"></p>
+<p align="center"><img src="assets/app.png" alt="The Vramless app with sample projects: a task that waits for the approval of a command, its branch, pull request and changes, and the GPU, which is ready." width="900"></p>
 
 ## The first time
 

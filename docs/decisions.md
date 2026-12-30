@@ -31,7 +31,7 @@ Why Vramless is built the way it is: each decision, the reason, and what was tur
 - [D23: Amazon Ergo 1.0 by default, and models that work on a new account](#d23-amazon-ergo-10-by-default-and-models-that-work-on-a-new-account) · *Relaxed by D33; the backups changed in D36, the scores in D34.*
 - [D24: The budget tier on Strata, at 1M tokens](#d24-the-budget-tier-on-strata-at-1m-tokens) · *Instance types replaced by D28 and D29.*
 - [D25: Frontier only: a mode with no GPU](#d25-frontier-only-a-mode-with-no-gpu)
-- [D26: Scale mode: a pool of GPUs behind a load balancer](#d26-scale-mode-a-pool-of-gpus-behind-a-load-balancer) · *Planned for v1.0.*
+- [D26: Scale mode: a pool of GPUs behind a load balancer](#d26-scale-mode-a-pool-of-gpus-behind-a-load-balancer) · *Planned for after v1.0 (D65).*
 - [D27: The Terraform state lives in S3](#d27-the-terraform-state-lives-in-s3)
 - [D28: The budget tier's instance types, and CUDA 13](#d28-the-budget-tiers-instance-types-and-cuda-13) · *The g7.4xlarge moved to the Premium tier in D29.*
 - [D29: Tiers named Budget, Premium and Team](#d29-tiers-named-budget-premium-and-team)
@@ -332,7 +332,7 @@ Why Vramless is built the way it is: each decision, the reason, and what was tur
 
 ## D26: Scale mode: a pool of GPUs behind a load balancer
 
-> Planned for v1.0.
+> Planned for after v1.0 (D65).
 
 **Decision.** The fifth mode is **scale**: an Auto Scaling group per context class behind one Application Load Balancer (2026-12-17).
 
@@ -756,6 +756,16 @@ Why Vramless is built the way it is: each decision, the reason, and what was tur
 - **Showing a skill** opens the file manager at its file, never the file or its folder: macOS would run a folder named like an app.
 
 **Known limit.** A skill is instructions the agent follows, and one from the internet or from a repository can ask for anything. Commands still need the person's approval unless they chose full access.
+
+---
+
+## D65: v1.0.0 is the app, solid for one person or a small team
+
+**Decision.** (2026-12-30) The desktop app comes out as v0.6.0. v1.0.0 is when someone who isn't the author installs it on macOS, Windows or Linux, signs in and finishes a task without help. Scale mode (D26) moves to a version after it.
+
+**Why.** A 1.0 tells people that they can rely on it. The app has everything one person needs, but nobody else has installed it, its installers aren't signed, and it has never updated from one real release to the next. v0.6.x is for that. Scale mode is for a department, and the people Vramless is for today don't need it.
+
+**Turned down.** Calling the first release of the app v1.0.0 (its live checks are open). Waiting for scale mode (it says nothing about whether the app is ready).
 
 ---
 
