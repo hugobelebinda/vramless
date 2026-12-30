@@ -72,6 +72,7 @@ VR.api = (() => {
     awsPage: () => send("/api/app/aws/page", "POST"),
     awsRole: (account, role) => send("/api/app/aws/role", "POST", { account, role }),
     openRouter: () => send("/api/app/openrouter", "POST"),
+    erase: () => send("/api/app/erase", "POST"),
     removeSetup: weights => send("/api/app/setup/remove", "POST", { weights }),
     ghLogin: () => send("/api/app/github/connect"),
     ghConnect: () => send("/api/app/github/connect", "POST"),

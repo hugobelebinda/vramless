@@ -147,7 +147,7 @@
     const to = VR.suggest(mine(), S.scores, c, first, taken);
     if (to) choose({ ...to, decided });
   };
-  VR.closeSetup = () => { if (!S.saving) VR.go(["task", "github", "usage", "settings"].includes(S.back) ? S.back : "new", { choice: null, setupError: null }); };
+  VR.closeSetup = () => { if (S.saving) return; if (S.guide) VR.guide(null); else VR.go(["task", "github", "usage", "settings"].includes(S.back) ? S.back : "new", { choice: null, setupError: null }); };
   const running = () => S.gpu && ["starting", "ready"].includes(S.gpu.state);
   const moved = () => S.setup.team || S.setup.gpu !== S.choice.gpu || S.setup.model !== S.choice.model || S.setup.region !== S.choice.region;
   // A GPU, chosen by someone who worked without one: it answers again.
@@ -168,7 +168,7 @@
     S.saving = false;
     await chosen();
     VR.refreshGpu();
-    if (first) VR.openNew(); else VR.go("settings");
+    if (first || S.guide) VR.openNew(); else VR.go("settings");
     if (!start) VR.toast(gpu && first ? "Saved. Start your GPU when you need it" : "Saved");
   }
 
@@ -201,7 +201,7 @@
     await chosen();
     VR.refreshGpu();
     VR.loadTeams();
-    if (first) VR.openNew(); else VR.go("settings");
+    if (first || S.guide) VR.openNew(); else VR.go("settings");
     VR.toast(was && t.current ? "Saved" : "Joining your team");
   }
   function cards() {

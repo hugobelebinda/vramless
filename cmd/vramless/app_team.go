@@ -123,7 +123,7 @@ func (g *stackGPU) teamIn(ctx context.Context, cat *catalog.Catalog, r stackRef,
 		}
 	}
 	t, err := findTeam(ctx, clients, account, region, cat, prefer)
-	v := app.Team{Region: region, City: city(region), Connected: []string{}, Fits: []string{}}
+	v := app.Team{Region: region, City: city(region), Connected: []string{}, Others: []string{}, Fits: []string{}}
 	var unknown teamModelError
 	if errors.As(err, &unknown) {
 		v.Stack, v.Name = unknown.stack, unknown.served
@@ -146,6 +146,7 @@ func (g *stackGPU) teamIn(ctx context.Context, cat *catalog.Catalog, r stackRef,
 		v.Member, v.Current, v.Username, v.Context = true, t.stack == r.name, s.Team.Username, team.Context(s.Team.Context).String()
 	}
 	v.Connected = append(v.Connected, t.connected(user)...)
+	v.Others = others(t.members, user)
 	fits := team.Fits(t.members, user, currentCapacity(t.model.ID))
 	for _, c := range []team.Context{team.Context1M, team.Context512K} {
 		if fits.Has(c) {

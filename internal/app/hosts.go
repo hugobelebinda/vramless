@@ -34,6 +34,7 @@ var here = map[string]bool{
 	"/api/app/open":       true,
 	"/api/app/notify":     true,
 	"/api/app/folder":     true,
+	"/api/app/erase":      true,
 }
 
 // signIns are the calls after which a host may have a page to open here.
@@ -243,6 +244,39 @@ func (s *server) hostHandler(w http.ResponseWriter, r *http.Request) {
 		v.Problem = warning
 	}
 	writeJSON(w, http.StatusOK, v)
+}
+
+// unpairAll ends the pairings with other computers, in both directions.
+func (s *server) unpairAll(ctx context.Context) error {
+	if s.host != nil {
+		v, err := s.host.State()
+		if err != nil {
+			return err
+		}
+		if v.On {
+			if _, err := s.letIn(ctx, false); err != nil {
+				return err
+			}
+		}
+		for _, c := range v.Paired {
+			if err := s.host.Forget(c.ID); err != nil {
+				return err
+			}
+		}
+	}
+	if s.guest == nil {
+		return nil
+	}
+	list, err := s.guest.Hosts(ctx, false)
+	if err != nil {
+		return err
+	}
+	for _, c := range list {
+		if err := s.guest.Forget(c.ID); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // letIn turns the switch, and has the system start `vramless host` at the next

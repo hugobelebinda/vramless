@@ -304,7 +304,7 @@ func TestAPairedComputerCantLetOthersIn(t *testing.T) {
 		{http.MethodPut, "/api/app/host", `{"on":true}`}, {http.MethodPut, "/api/app/host", `{"code":true}`}, {http.MethodGet, "/api/app/host", ""},
 		{http.MethodPost, "/api/app/hosts/pair", `{}`}, {http.MethodPost, "/api/app/hosts/use", `{}`}, {http.MethodGet, "/api/app/hosts", ""},
 		{http.MethodPost, "/api/app/update", `{}`}, {http.MethodPost, "/api/app/command", ""}, {http.MethodPost, "/api/app/open", `{"url":"https://example.com"}`},
-		{http.MethodPost, "/api/app/notify", `{"title":"x"}`}, {http.MethodPost, "/api/app/folder", ""},
+		{http.MethodPost, "/api/app/notify", `{"title":"x"}`}, {http.MethodPost, "/api/app/folder", ""}, {http.MethodPost, "/api/app/erase", ""},
 	} {
 		if code, body := ask(c[0], c[1], c[2]); code != http.StatusForbidden {
 			t.Errorf("%s %s: %d %s", c[0], c[1], code, body)
