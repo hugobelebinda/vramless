@@ -28,10 +28,12 @@
 /* conversation */
 .chat { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .flow { flex: 1; overflow-y: auto; }
-.flow > div, .dock { max-width: 760px; margin: 0 auto; padding: 0 24px; width: 100%; }
+.flow > div, .dock { max-width: var(--col); margin: 0 auto; padding: 0 24px; width: 100%; }
 .flow > div { padding-top: 20px; padding-bottom: 28px; font-size: var(--text); line-height: 1.6; display: flex; flex-direction: column; gap: 16px; }
-.you { padding: 11px 14px; border-radius: var(--r-lg); background: var(--raise); border: 1px solid var(--line); }
-.tools { display: flex; flex-direction: column; margin: -4px 0; }
+/* the person on the right, the agent on the left */
+.you { align-self: flex-end; max-width: min(78%, 620px); padding: 9px 14px; border-radius: 16px 16px 4px 16px; background: var(--active); border: 1px solid var(--line-2); }
+.flow > div > :not(.you) { margin-right: 9%; }
+.tools { display: flex; flex-direction: column; margin-top: -4px; margin-bottom: -4px; }
 .tool { display: flex; align-items: center; gap: 9px; min-height: 28px; font-size: var(--md); color: #d4d4d4; border-radius: var(--r); width: 100%; text-align: left; }
 .tool > svg { color: var(--muted); flex: none; }
 /* tool calls and commands: light gray with a soft glow; the light moves while one runs */
@@ -49,7 +51,7 @@ button.tool:hover .name, button.tool[aria-expanded="true"] .name { color: #fff; 
 .result pre b { font-weight: 500; color: var(--ink); } .result pre .loc { color: var(--faint); }
 .result .diff { padding: 7px 0; } .result .more { padding: 0 13px 8px 56px; font-size: var(--xs); color: var(--faint); }
 .working { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: var(--md); }
-.changed { display: flex; align-items: center; gap: 10px; padding: 9px 14px; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--raise); font-size: var(--md); width: 100%; }
+.changed { display: flex; align-items: center; gap: 10px; padding: 9px 14px; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--raise); font-size: var(--md); }
 .changed:hover { background: var(--hover); }
 .dock { padding-bottom: 14px; flex: none; }
 .ask { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 12px; padding: 12px 14px; border: 1px solid var(--line-2); border-radius: var(--r-xl); background: var(--raise); margin-bottom: 8px; }
@@ -59,6 +61,7 @@ button.tool:hover .name, button.tool[aria-expanded="true"] .name { color: #fff; 
 .box:focus-within { border-color: var(--faint); }
 .box textarea { display: block; width: 100%; min-height: 48px; max-height: 160px; resize: none; background: none; border: 0; outline: none; padding: 13px 16px 4px; font-size: var(--text); line-height: 1.5; }
 .box .tools-row { display: flex; align-items: center; gap: 8px; padding: 6px 8px 8px 10px; }
+.who .aside { color: var(--faint); font-size: var(--xs); flex-shrink: 9; }
 .who { display: flex; align-items: center; justify-content: flex-end; gap: 8px; height: 28px; min-width: 0; font-size: var(--sm); color: var(--muted); border-radius: var(--r); padding: 0 8px; }
 .send { width: 30px; height: 30px; border-radius: var(--r); background: var(--primary); color: var(--on-primary); display: grid; place-items: center; flex: none; }
 .send:hover:not(:disabled) { background: var(--primary-2); }

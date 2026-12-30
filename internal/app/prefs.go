@@ -39,6 +39,7 @@ const maxProjects = 100
 type Prefs struct {
 	Projects []string  `json:"projects"`
 	Model    *ModelRef `json:"model"`
+	Plan     *ModelRef `json:"plan"` // the one chosen for Plan; nil: the hybrid mode's, else Model
 	Access   string    `json:"access"`
 	Effort   string    `json:"effort"`  // the model's own word for it, such as medium
 	InPlace  bool      `json:"inplace"` // new tasks work in the project's folder, not in a copy
@@ -50,6 +51,8 @@ type ModelRef struct {
 	ProviderID string `json:"providerID"`
 	ID         string `json:"id"`
 }
+
+func (m *ModelRef) valid() bool { return m == nil || m.ProviderID != "" && m.ID != "" }
 
 // defaultPrefs is what a missing file means: no projects, no model, access
 // "commands".
@@ -93,7 +96,7 @@ func parsePrefs(data []byte, path string) (Prefs, error) {
 	if !validAccess(p.Access) {
 		return Prefs{}, fmt.Errorf("%w: %s: unknown access %q", errBroken, path, p.Access)
 	}
-	if p.Model != nil && (p.Model.ProviderID == "" || p.Model.ID == "") {
+	if !p.Model.valid() || !p.Plan.valid() {
 		return Prefs{}, fmt.Errorf("%w: %s: model needs providerID and id", errBroken, path)
 	}
 	for _, proj := range p.Projects {
@@ -119,7 +122,7 @@ var errBroken = errors.New("broken preferences")
 // was saved before may be gone since (an unplugged drive): it stays, or nothing
 // else could be saved.
 func validatePrefs(p Prefs, before []string) (Prefs, error) {
-	out := Prefs{Projects: []string{}, Model: p.Model, Access: p.Access, Effort: p.Effort, InPlace: p.InPlace, Profile: p.Profile}
+	out := Prefs{Projects: []string{}, Model: p.Model, Plan: p.Plan, Access: p.Access, Effort: p.Effort, InPlace: p.InPlace, Profile: p.Profile}
 	if out.Effort == "" {
 		out.Effort = defaultEffort
 	}
@@ -151,7 +154,7 @@ func validatePrefs(p Prefs, before []string) (Prefs, error) {
 		}
 		out.Projects = append(out.Projects, proj)
 	}
-	if out.Model != nil && (out.Model.ProviderID == "" || out.Model.ID == "") {
+	if !out.Model.valid() || !out.Plan.valid() {
 		return Prefs{}, errors.New("model needs providerID and id")
 	}
 	return out, nil

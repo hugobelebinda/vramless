@@ -205,7 +205,7 @@
 
   // ---- tasks
   const knownModel = m => m && S.models.find(x => x.providerID === m.providerID && x.id === m.id);
-  VR.newModel = () => VR.modelFor(S, VR.startModel(S), S.newAgent);
+  VR.newModel = () => VR.newModelFor(S, S.newAgent);
   const withEffort = (m, effort) => VR.withEffort(S.models, m, effort);
   // A message for the person's own GPU starts it when it's off.
   const wake = model => {
@@ -314,17 +314,18 @@
   VR.setAgent = async (t, agent) => {
     if (!t) return VR.set({ newAgent: agent });
     try {
+      const from = t.agent || "build", now = t.model || S.defaultModel, model = VR.switchModel(S, t, agent);
       await api.ocPost(`/session/${t.id}/agent`, { agent });
       t.agent = agent;
-      const now = t.model || S.defaultModel, model = VR.modelFor(S, now, agent);
-      if (model !== now) await useModel(t, withEffort(model, now.variant || S.prefs.effort));
+      t.models = { ...t.models, [from]: now };
+      if (model && !(now && now.providerID === model.providerID && now.id === model.id)) await useModel(t, model.variant ? model : withEffort(model, (now && now.variant) || S.prefs.effort));
     } catch (e) { return fail(e); }
     VR.set({});
   };
   VR.setModel = async (t, model) => {
     try {
       if (t) await useModel(t, withEffort(model, (t.model && t.model.variant) || S.prefs.effort));
-      await savePrefs({ model }); // remembered for new tasks
+      await savePrefs((t ? t.agent : S.newAgent) === "plan" ? { plan: model } : { model }); // remembered for new tasks, for this mode
     } catch (e) { return fail(e); }
     VR.set({});
   };
@@ -374,9 +375,11 @@
   VR.saveSetup = async patch => {
     const before = S.setup;
     VR.set({ setup: { ...before, ...patch } }); // at once; the server's answer follows
-    try { S.setup = await api.saveSetup({ ...VR.changeOf(S.setup), start: false }); VR.toast("Saved"); } catch (e) { S.setup = before; VR.connects(e, () => VR.saveSetup(patch)) || VR.toast(e.message); }
+    try { S.setup = await api.saveSetup({ ...VR.changeOf(S.setup), start: false }); await VR.planAsSaved(before); VR.toast("Saved"); } catch (e) { S.setup = before; VR.connects(e, () => VR.saveSetup(patch)) || VR.toast(e.message); }
     VR.set({});
   };
+  // Another choice of who plans, in the settings, goes before one made in a task's menu.
+  VR.planAsSaved = async before => { if (S.prefs.plan && before && before.hybrid !== S.setup.hybrid) await savePrefs({ plan: null }).catch(() => {}); };
   VR.setProfile = async name => {
     try { await savePrefs({ profile: name }); } catch (e) { return fail(e); }
     VR.set({ account: null, scores: null });

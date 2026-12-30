@@ -93,24 +93,8 @@ Needs opencode ` + fmt.Sprint(opencode.SupportedMajor) + `.x. With another versi
 			if stack.NoGPU() {
 				return configureFrontierOnly(cmd, env, load, cfg, stackName, stack, project)
 			}
-			model, err := findModel(load, stack.Model)
-			if err != nil {
-				return fmt.Errorf("stack %q: %w", stackName, err)
-			}
-			var hybrid *opencode.Model
-			if stack.Hybrid != config.HybridOff {
-				cat, err := load()
-				if err != nil {
-					return err
-				}
-				h, err := resolveHybrid(cat, cfg, stack)
-				if err != nil {
-					return fmt.Errorf("stack %q: %w", stackName, err)
-				}
-				hybrid = hybridModel(h)
-			}
 			out := cmd.OutOrStdout()
-			note, err := configureOpencode(cmd.Context(), env, stack, model, hybrid, project, out, cmd.ErrOrStderr())
+			note, err := configureStack(cmd.Context(), env, load, cfg, stackName, stack, project, out, cmd.ErrOrStderr())
 			if err != nil {
 				return err
 			}
@@ -139,6 +123,29 @@ func gatewayBaseURL(listen string) string {
 		host = "127.0.0.1"
 	}
 	return "http://" + net.JoinHostPort(host, port) + "/v1"
+}
+
+// configureStack is configureOpencode with the models of a stack that has a GPU,
+// as its settings are now.
+func configureStack(ctx context.Context, env opencodeEnv, load catalogLoader, cfg *config.Config, name string, stack config.Stack,
+	project bool, out, errOut io.Writer) (hybridNote string, err error) {
+	model, err := findModel(load, stack.Model)
+	if err != nil {
+		return "", fmt.Errorf("stack %q: %w", name, err)
+	}
+	var hybrid *opencode.Model
+	if stack.Hybrid != config.HybridOff {
+		cat, err := load()
+		if err != nil {
+			return "", err
+		}
+		h, err := resolveHybrid(cat, cfg, stack)
+		if err != nil {
+			return "", fmt.Errorf("stack %q: %w", name, err)
+		}
+		hybrid = hybridModel(h)
+	}
+	return configureOpencode(ctx, env, stack, model, hybrid, project, out, errOut)
 }
 
 // configureOpencode merges the provider block of the stack's gateway and model

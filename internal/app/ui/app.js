@@ -59,7 +59,7 @@
     return h("button", { class: cls, "data-key": "menu-" + m.key, "aria-label": m.label, title: m.title || m.label, "aria-haspopup": "menu", "aria-expanded": String(open), disabled: m.disabled,
       onclick: () => VR.set({ menu: open ? null : m.key }) },
       m.icon && I(m.icon, m.iconOnly ? 16 : 14), !m.who && !m.iconOnly && now && VR.modelLogo(now.logo || "", 15),
-      !m.iconOnly && [h("span", { class: "cut" }, m.text || (now ? now.name : "…")), m.who ? VR.modelLogo(m.logo, 17) : I("chevron-down", 12)]);
+      !m.iconOnly && [h("span", { class: "cut" }, m.text || (now ? now.name : "…")), m.aside && h("span", { class: "aside cut" }, m.aside), m.who ? VR.modelLogo(m.logo, 17) : I("chevron-down", 12)]);
   };
   const closeMenu = () => { const key = S.menu; VR.set({ menu: null }); app.querySelector(`[data-key="menu-${key}"]`)?.focus(); };
   function drawMenu() {

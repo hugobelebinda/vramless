@@ -189,12 +189,12 @@
         onkeydown: e => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); go(); } } }),
       h("div", { class: "tools-row" },
         VR.seg("Mode", [["build", "Build"], ["plan", "Plan"]], agent, v => VR.setAgent(t, v)), h("span", { class: "grow" }),
-        VR.menu({ key: "model", label: "Model", title: who.why, who: true, text: who.text, logo: who.logo, value: idOf(model),
+        VR.menu({ key: "model", label: "Model", title: who.why, who: true, text: who.text, aside: who.now && who.now + " for now", logo: who.logo, value: idOf(model),
           options: modelOptions(),
           pick: v => { const m = S.models.find(x => idOf(x) === v); VR.setModel(t, { providerID: m.providerID, id: m.id }); } }),
         t && t.running && !t.asks.length && !value.trim() ? h("button", { class: "send", "aria-label": "Stop", title: "Stop the agent", onclick: () => VR.stopTask(t) }, I("stop", 16))
           : h("button", { class: "send", "aria-label": "Send", title: "Send (Enter)", disabled: !value.trim() || !onSend, onclick: go }, I("arrow-up", 16)))),
-      h("div", { class: "under" }, VR.effortMenu(true, model, effort, v => VR.setEffort(t, v)), VR.accessMenu(true, access, v => VR.setAccess(t, v)), under)];
+      h("div", { class: "under" }, VR.effortMenu(model, effort, v => VR.setEffort(t, v)), VR.accessMenu(true, access, v => VR.setAccess(t, v)), under)];
   }
 
   // ---- the right panel

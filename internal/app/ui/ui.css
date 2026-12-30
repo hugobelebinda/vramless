@@ -12,7 +12,7 @@
 @keyframes gpu-slide { from { transform: translateX(-60%); } to { transform: translateX(360%); } }
 
 /* who answers opens the models; a repository's name opens GitHub */
-button.who { max-width: 260px; } button.who:hover, button.who[aria-expanded="true"] { color: var(--ink); background: var(--active); }
+button.who { max-width: 420px; } button.who:hover, button.who[aria-expanded="true"] { color: var(--ink); background: var(--active); }
 .quiet:hover { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
 .layer .note { padding: 6px 10px 8px; margin: 4px 0 0; border-top: 1px solid var(--line); font-size: var(--xs); width: 0; min-width: 100%; }
 .score.none { color: var(--faint); font-weight: 400; }
@@ -115,7 +115,7 @@ button.who { max-width: 260px; } button.who:hover, button.who[aria-expanded="tru
 @keyframes thought { from { opacity: 0; } } @keyframes thought-2 { from { opacity: 0; } }
 
 /* the task at a glance: a row over the conversation, a box beside it where there is room */
-.chat { position: relative; container: chat / inline-size; }
+.chat { --col: 860px; position: relative; container: chat / inline-size; }
 .glance { display: flex; align-items: center; gap: 4px; flex: none; padding: 5px 18px; border-bottom: 1px solid var(--line); font-size: var(--sm); }
 .glance .line { display: flex; align-items: center; gap: 9px; height: 28px; padding: 0 8px; min-width: 0; border-radius: var(--r); color: #c9c9c9; }
 .glance .line > svg { color: var(--faint); } .glance button.line:hover { background: rgba(255,255,255,.07); color: var(--ink); }
@@ -128,7 +128,7 @@ button.who { max-width: 260px; } button.who:hover, button.who[aria-expanded="tru
   .glance .one .spin { width: 11px; height: 11px; margin: 0 1px; }
   .glance .line + .agents { margin-top: 5px; padding-top: 5px; border-top: 1px solid rgba(255,255,255,.08); }
   /* the conversation makes room, and stays in the middle once there is enough */
-  .glance:not(.none) ~ .flow > div, .glance:not(.none) ~ .dock { margin-left: max(0px, min((100% - 760px) / 2, 100% - 760px - 254px)); margin-right: 0; width: calc(100% - 254px); }
+  .glance:not(.none) ~ .flow > div, .glance:not(.none) ~ .dock { margin-left: max(0px, min((100% - var(--col)) / 2, 100% - var(--col) - 254px)); margin-right: 0; width: calc(100% - 254px); }
 }
 
 /* Checking a task off, and the settled ones above the GPU. */

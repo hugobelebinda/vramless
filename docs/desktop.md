@@ -26,9 +26,10 @@ A new AWS account has no GPU quota. The setup says so and links to AWS's request
 - The agent makes a branch when it starts to change something, and the task shows its name.
 - The check button settles a task you're done with, and a merged pull request does too. Settled tasks are at the bottom of the sidebar. The arrow takes one up again, or just write to it.
 - Files that git ignores, such as `.env`, aren't in the copy. Settings can turn this off.
-- **Build** writes code, **Plan** only reads it and proposes.
+- **Build** writes code, **Plan** only reads it and proposes. Each has its own model, and the message box shows the one that is on. With hybrid mode, the frontier model plans until you choose another one there.
+- While your GPU is off or starting, the box also says who answers for now.
 - The model menu has Vramless's models first, then the ones opencode brings. From Amazon Bedrock it shows only the models in Vramless's catalog.
-- Under the text box are the effort, with the levels that the chosen model has ("Fixed effort" when it has none), and the permissions: ask for everything, ask before commands (the default), or full access.
+- Under the text box are the effort, with the levels that the chosen model has ("Fixed effort" when it has none), and the permissions. New tasks start with the effort you last chose on the New task page. The permissions are: ask for everything, ask before commands (the default), or full access.
 - While the agent works, a line next to a small brain says what it is thinking, one sentence at a time.
 - The box at the top right shows the task's branch, what it changed since it started, its pull request and its subagents. Press one to open it.
 - The changes, the pull request and a terminal open next to the task.
@@ -50,7 +51,7 @@ Closing the window ends the agents and the gateway they use. The GPU then turns 
 | **GPU** | Another GPU or model, when it turns itself off, and deleting everything from AWS |
 | **Frontier model** | Which one, what it does and where it runs |
 | **AWS** | The account or the profile |
-| **Agents** | The permissions and effort that new tasks start with, and separate copies |
+| **Agents** | The permissions that new tasks start with, and separate copies |
 | **Connected** | opencode, GitHub and git |
 | **Your own editor** | The `vramless` command |
 

@@ -7,6 +7,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"log/slog"
 	"maps"
 	"os"
 	"path/filepath"
@@ -316,8 +318,25 @@ func (g *stackGPU) Save(ctx context.Context, c app.SetupChange) error {
 		return g.restart(ctx)
 	case state == "ready", c.Start && (state == "off" || state == "not_deployed"):
 		return g.up()
+	case deployed.Region != "" && state != "starting": // else the end of the start does it
+		g.applySaved(ctx)
 	}
 	return nil
+}
+
+// applySaved gives opencode the models of the settings as they are now, and has
+// the app start opencode and the gateway again with them: with the GPU off, no
+// `vramless up` does it. The settings are saved whatever comes of it, and the
+// next Start does the same.
+func (g *stackGPU) applySaved(ctx context.Context) {
+	if r, err := g.env.loadStack(g.flag); err == nil && !r.stack.NoGPU() && !r.stack.IsTeam() {
+		if _, err := configureStack(ctx, g.env.opencodeEnv, g.load, r.cfg, r.name, r.stack, false, io.Discard, io.Discard); err != nil {
+			slog.Warn("opencode doesn't have the new settings yet", "error", err)
+		}
+	}
+	if g.started != nil {
+		g.started()
+	}
 }
 
 // withoutGPU runs `vramless up` for a stack that has no GPU any more, or never

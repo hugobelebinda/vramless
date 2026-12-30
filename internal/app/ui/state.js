@@ -15,7 +15,7 @@ VR.newState = () => ({
   folded: {},             // folder -> folded away
   showSettled: false,     // the settled tasks are shown
   projects: [],           // absolute folder paths, from the preferences
-  prefs: { projects: [], model: null, access: "commands", effort: "medium", inplace: false, profile: "" },
+  prefs: { projects: [], model: null, plan: null, access: "commands", effort: "medium", inplace: false, profile: "" },
   info: null,             // {version, opencode, home, copies}
   programs: [],           // opencode, gh and git: {name, state, version, done, total, error}
   dialog: null,           // the open pop-up: {kind, ...}
@@ -394,7 +394,7 @@ VR.BRANDS = { qwen: ["Qwen", /qwen/i], muse: ["Muse", /muse/i], claude: ["Claude
   minimax: ["MiniMax", /minimax/i], kimi: ["Kimi", /kimi|moonshot/i], amazon: ["Amazon", /amazon|ergo|\bnova\b/i] };
 VR.brand = id => Object.keys(VR.BRANDS).find(b => VR.BRANDS[b][1].test(id || "")) || null;
 VR.frontierBrand = f => f ? VR.brand(f.id + " " + f.name) : null;
-// {text, logo, why, own}: own says that the person's GPU has to answer.
+// {text, logo, why, own, now}: own says that the person's GPU has to answer, now who answers in its place.
 VR.answers = (state, m) => {
   const s = state.setup, gpu = state.gpu || {}, own = VR.ownModel(s, m), known = m && state.models.find(x => x.providerID === m.providerID && x.id === m.id);
   if (!m) return { text: state.models.length ? "Choose a model" : "…", logo: null, why: "Choose who answers" };
@@ -405,7 +405,7 @@ VR.answers = (state, m) => {
   }
   const mine = { text: own.family, logo: own.brand, own: true }, f = VR.frontierOf(s, s.fallback);
   if (gpu.state === "ready") return { ...mine, why: "Answers now" };
-  return f ? { text: f.name, logo: VR.frontierBrand(f), own: true, why: "Answers until your GPU is ready" } : { ...mine, why: "Waits for your GPU" };
+  return f ? { ...mine, now: f.name, why: `${f.name} answers until your GPU is ready` } : { ...mine, why: "Waits for your GPU" };
 };
 // How much a model thinks, from the least to the most, in words.
 VR.EFFORTS = [{ id: "default", name: "Default", sub: "The model decides" }, { id: "none", name: "Off", sub: "Answers without thinking" }, { id: "minimal", name: "Minimal", sub: "Hardly thinks" }, { id: "low", name: "Low", sub: "Quick answers" },
@@ -421,14 +421,23 @@ VR.effortsOf = (models, m) => {
 VR.effortText = (efforts, value) => value === "none" && efforts.some(e => e.id === value) ? "No thinking" : (efforts.find(e => e.id === value) || VR.EFFORTS[0]).name + " effort";
 // A model with an effort, if it has that one: opencode refuses a message for an effort the model doesn't have.
 VR.withEffort = (models, m, effort) => m && { providerID: m.providerID, id: m.id, ...(effort !== "default" && (VR.effortsOf(models, m) || []).some(e => e.id === effort) ? { variant: effort } : {}) };
-// The model for an agent: with hybrid on, a frontier model plans and the GPU does the rest.
-VR.modelFor = (state, m, agent) => {
-  const s = state.setup;
-  if (!s || !s.gpu || !m || m.providerID !== "vramless") return m;
-  const f = VR.frontierOf(s, s.hybrid), gpu = s.models.find(x => x.id === s.model);
-  if (f && agent === "plan" && VR.ownModel(s, m)) return { ...m, id: f.served };
-  if (f && gpu && agent !== "plan" && m.id === f.served) return { ...m, id: gpu.served };
-  return m;
+// Build and Plan have a model each. The one that plans where build builds: the one chosen for
+// Plan, else the frontier model of the hybrid mode in the GPU's place, else the same.
+const same = (a, b) => !!a && !!b && a.providerID === b.providerID && a.id === b.id;
+VR.planModel = (state, build) => {
+  const s = state.setup, has = m => m && state.models.some(x => same(x, m)), f = s && s.gpu && VR.frontierOf(s, s.hybrid);
+  if (has(state.prefs.plan)) return { providerID: state.prefs.plan.providerID, id: state.prefs.plan.id };
+  const hybrid = f && VR.ownModel(s, build) && { providerID: "vramless", id: f.served };
+  return has(hybrid) ? hybrid : build; // an older opencode doesn't get it: then the GPU's model plans
+};
+VR.newModelFor = (state, agent) => { const m = VR.startModel(state); return agent === "plan" ? VR.planModel(state, m) : m; };
+// The model a task goes on with in another mode: the one it had there, else what a new task would
+// have. A task that never had another model for Plan keeps its own.
+VR.switchModel = (state, t, agent) => {
+  const now = t.model || state.defaultModel, had = (t.models || {})[agent], build = VR.startModel(state);
+  if (had) return had;
+  if (agent === "plan") return VR.planModel(state, now);
+  return build && same(now, VR.planModel(state, build)) ? build : now;
 };
 
 // ---- the setup screen

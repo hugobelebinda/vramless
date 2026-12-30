@@ -670,6 +670,18 @@ Why Vramless is built the way it is: each decision, the reason, and what was tur
 
 **Known limits.** Checked in the documents and with a pretend model, not yet on a GPU or with Claude on Bedrock. opencode's config changes at the next `up` or Start.
 
+## D57: Build and Plan have a model each, and the box shows the one that is chosen
+
+**Decision** (2026-12-29).
+
+- **Each mode has its own model.** What the person chooses in Plan is for Plan, and in Build for Build, in a task and for new tasks (`plan` next to `model` in the preferences). Without a choice, the frontier model of the hybrid mode plans in the GPU's place, and without hybrid mode the same model does both. A change of the hybrid mode in the settings goes before an older choice for Plan.
+- **The message box names the chosen model**, and next to it who answers for now while the GPU isn't ready.
+- **Settings saved while the GPU is off reach opencode and the gateway at once**, not only at the next Start: opencode's config is written and both start again, opencode once no task is working. Settings saved during a start are applied when it ends.
+- **The effort is chosen under the message box only.** The settings no longer have it.
+- **A conversation reads like a chat:** the person's messages on the right, everything of the agent on the left.
+
+**Why.** While the GPU was off the box named the fallback in both modes, so Plan and Build looked the same and nothing said that a message would start the GPU. With hybrid mode on, a frontier model chosen for Build was silently replaced by the GPU's. And hybrid mode turned on while the GPU was off named a model that opencode didn't have yet.
+
 ---
 
 ## Research behind the decisions

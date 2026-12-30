@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"net"
 	"os"
@@ -355,4 +356,55 @@ func TestAppSaveWithoutAGPURunsUp(t *testing.T) {
 	}
 	fs.proc(0).release <- errors.New("exit status 1")
 	waitGPU(t, "the problem", func() bool { st := g.Status(t.Context()); return st.State == "none" && st.Problem != "" })
+}
+
+// With the GPU off no `up` runs, and opencode still gets the model that plans.
+// A start that was under way when they were saved doesn't leave the old ones.
+func TestAppSaveReachesOpencodeWhileTheGPUIsOff(t *testing.T) {
+	h := newHarness(t)
+	h.env.run = func(context.Context, string, ...string) ([]byte, error) { return []byte("2.5.1\n"), nil }
+	h.mustUp("--model", "dev-tiny", "--yes", "--no-code")
+	h.mustDown("--keep-gateway")
+	g, fs := newTestGPU(t, h)
+	reloads := make(chan struct{}, 9)
+	g.started = func() { reloads <- struct{}{} }
+	plans := func() bool {
+		file, err := os.ReadFile(filepath.Join(h.home, ".config", "opencode", "opencode.json"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strings.Contains(string(file), `"vramless/ergo"`)
+	}
+	save := func(hybrid string) {
+		t.Helper()
+		s := savedStack(t)
+		if err := g.Save(t.Context(), choice(func(c *app.SetupChange) { c.Region, c.Model, c.Hybrid = s.Region, s.Model, hybrid })); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if plans() {
+		t.Fatal("it plans before the hybrid mode is on")
+	}
+	save("ergo")
+	if fs.count() != 0 || len(reloads) != 1 || !plans() {
+		t.Fatalf("ran %d programs, %d reloads, plans: %v", fs.count(), len(reloads), plans())
+	}
+	<-reloads
+	if err := g.up(); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(20 * time.Millisecond) // for a file time that differs
+	save("off")
+	if !plans() {
+		t.Error("changed under the start")
+	}
+	fs.proc(0).release <- nil
+	select {
+	case <-reloads:
+	case <-time.After(5 * time.Second):
+		t.Fatal("no reload after the start")
+	}
+	if plans() {
+		t.Error("the end of the start left the settings of before")
+	}
 }

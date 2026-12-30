@@ -158,8 +158,8 @@ const gpuModel = { providerID: "vramless", id: "qwen4-35b" };
 const stateWith = extra => Object.assign(VR.newState(), { setup, gpu: { state: "off" }, models: [{ providerID: "local", id: "m", name: "Mine" }] }, extra);
 
 test("who answers follows the GPU and the frontier model", () => {
-  const who = (extra, m) => { const a = VR.answers(stateWith(extra), m); return [a.text, a.logo, !!a.own]; };
-  same(who({}, gpuModel), ["Ergo", "amazon", true]);
+  const who = (extra, m) => { const a = VR.answers(stateWith(extra), m); return [a.text, a.logo, !!a.own, ...(a.now ? [a.now] : [])]; };
+  same(who({}, gpuModel), ["Qwen4", "qwen", true, "Ergo"], "the chosen model, and who answers for now");
   same(who({ gpu: { state: "ready" } }, gpuModel), ["Qwen4", "qwen", true]);
   same(who({ setup: { ...setup, fallback: "off" } }, gpuModel), ["Qwen4", "qwen", true]);
   same(who({ setup: { ...setup, gpu: false } }, gpuModel), ["Ergo", "amazon", false], "without a GPU nothing is started");
@@ -175,12 +175,24 @@ test("every frontier model of the catalog has its maker's logo", () => {
   for (const brand of Object.keys(VR.BRANDS)) assert.ok(readFileSync(path.join(here, "..", "ui", "logos", brand + ".svg"), "utf8").startsWith("<svg"));
 });
 
-test("with hybrid on, plan and build change the model, and only Vramless's own", () => {
-  const s = stateWith({ setup: { ...setup, hybrid: "ergo" } }), other = { providerID: "local", id: "m" };
-  assert.equal(VR.modelFor(s, gpuModel, "plan").id, "vramless/ergo");
-  assert.equal(VR.modelFor(s, { providerID: "vramless", id: "vramless/ergo" }, "build").id, "qwen4-35b");
-  assert.equal(VR.modelFor(s, other, "plan"), other);
-  assert.equal(VR.modelFor(stateWith({}), gpuModel, "plan"), gpuModel);
+test("Build and Plan have a model each, and the one shown is the one that answers", () => {
+  const ergo = { providerID: "vramless", id: "vramless/ergo" }, other = { providerID: "local", id: "m" }, models = [gpuModel, ergo, { ...other, name: "Mine" }];
+  const at = (hybrid, prefs, more) => { const s = stateWith({ setup: { ...setup, hybrid }, models, ...more }); Object.assign(s.prefs, prefs); return s; };
+  const both = s => ["build", "plan"].map(a => VR.newModelFor(s, a).id);
+  same(both(at("off", { model: gpuModel })), ["qwen4-35b", "qwen4-35b"]);
+  same(both(at("ergo", { model: gpuModel })), ["qwen4-35b", "vramless/ergo"], "the hybrid mode's model plans");
+  same(both(at("ergo", { model: ergo })), ["vramless/ergo", "vramless/ergo"], "a frontier model chosen for Build builds");
+  same(both(at("ergo", { model: other })), ["m", "m"], "only the GPU's model has another one plan");
+  same(both(at("ergo", { model: gpuModel, plan: other })), ["qwen4-35b", "m"], "one chosen for Plan plans");
+  same(both(at("ergo", { model: gpuModel, plan: { providerID: "gone", id: "x" } })), ["qwen4-35b", "vramless/ergo"]);
+  same(both(at("ergo", { model: gpuModel }, { models: [gpuModel] })), ["qwen4-35b", "qwen4-35b"], "opencode doesn't have the hybrid mode's model");
+  // In a task: what it had in the mode it goes back to, and a model that nothing replaced stays.
+  const s = at("ergo", { model: gpuModel }), to = (t, agent) => VR.switchModel(s, t, agent).id;
+  assert.equal(to({ model: gpuModel }, "plan"), "vramless/ergo");
+  assert.equal(to({ model: ergo }, "build"), "qwen4-35b", "after a restart, when what it had isn't known");
+  assert.equal(to({ model: ergo, models: { build: other } }, "build"), "m");
+  assert.equal(to({ model: other }, "plan"), "m");
+  assert.equal(to({ model: other }, "build"), "m");
 });
 
 test("a task belongs to its project's folder or to a copy of it", () => {

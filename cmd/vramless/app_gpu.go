@@ -416,6 +416,7 @@ func (g *stackGPU) up() error {
 		return failed(err)
 	}
 	args := []string{"up", "--stack", r.name, "--yes", "--no-code", "--on-capacity", "wait", "--keep-gateway"}
+	saved := modTime(r.path)
 	p, err := g.start(args, out)
 	if err != nil {
 		_ = out.Close()
@@ -455,11 +456,21 @@ func (g *stackGPU) up() error {
 			}
 			return
 		}
-		if g.started != nil {
+		if !modTime(r.path).Equal(saved) {
+			go g.applySaved(context.Background()) // it started with the settings of before
+		} else if g.started != nil {
 			go g.started()
 		}
 	}()
 	return nil
+}
+
+func modTime(path string) time.Time {
+	info, err := os.Stat(path)
+	if err != nil {
+		return time.Time{}
+	}
+	return info.ModTime()
 }
 
 // Stop kills a running start (that isn't a failure) and brings the stack
