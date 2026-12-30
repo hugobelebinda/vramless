@@ -827,6 +827,14 @@ Why Vramless is built the way it is: each decision, the reason, and what was tur
 
 **Turned down.** Opening the server's port as it is: its checks are for one computer, and a cookie over plain HTTP can be read by others on the network. A relay of ours: code would pass through a server of the maker's. SSH as the way in: Windows desktops rarely run it, and setting it up is what the app should spare people. A short code of six digits: a computer in the middle could try them all.
 
+## D71: Homebrew first on a Mac
+
+**Decision.** (2026-12-30) The site, the README and the docs give Mac users the Homebrew command first. The disk image comes second, with the steps that macOS then asks for. It stays on every release: the cask installs it, and some people don't have Homebrew.
+
+**Why.** The app isn't notarized, so macOS blocks a downloaded copy, and its message has no button that opens it. The cask removes the mark that macOS checks (`com.apple.quarantine`), so the app opens at once. This costs nothing, where notarization needs a paid Apple account.
+
+**Turned down.** Homebrew only: a person without it would have to install it first, in a terminal. Homebrew's own list of casks, as other apps use: it needs a signed app.
+
 ---
 
 ## Research behind the decisions

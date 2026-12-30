@@ -6,9 +6,9 @@ You need an [AWS account](https://aws.amazon.com/); the app can start making one
 
 ## The app
 
-| Your computer | Download | Or with a package manager |
+| Your computer | Download | With a package manager |
 |---|---|---|
-| **macOS** 12 or later | [Vramless-macOS.dmg](https://github.com/momoElbn/vramless/releases/latest/download/Vramless-macOS.dmg) | `brew install momoelbn/tap/vramless` |
+| **macOS** 12 or later | [Vramless-macOS.dmg](https://github.com/momoElbn/vramless/releases/latest/download/Vramless-macOS.dmg), but Homebrew is easier | **`brew install momoelbn/tap/vramless`** |
 | **Windows 11** | [Vramless-Windows-x64-Setup.exe](https://github.com/momoElbn/vramless/releases/latest/download/Vramless-Windows-x64-Setup.exe) | `scoop install vramless` ([below](#windows-11-with-scoop)) |
 | Windows 11 on Arm | [Vramless-Windows-arm64-Setup.exe](https://github.com/momoElbn/vramless/releases/latest/download/Vramless-Windows-arm64-Setup.exe) | the same |
 | **Debian, Ubuntu** | [amd64](https://github.com/momoElbn/vramless/releases/latest/download/Vramless-Linux-amd64.deb) or [arm64](https://github.com/momoElbn/vramless/releases/latest/download/Vramless-Linux-arm64.deb) `.deb` | `sudo apt install ./Vramless-Linux-amd64.deb` |
@@ -16,7 +16,7 @@ You need an [AWS account](https://aws.amazon.com/); the app can start making one
 
 Then open Vramless from your applications. [The desktop app](desktop.md) says what comes next.
 
-**macOS.** Open the disk image and drag Vramless to Applications. If macOS says it can't check the app, open System Settings, then Privacy & Security, and press **Open Anyway**. You do this once. With Homebrew it isn't needed.
+**macOS.** Install it with [Homebrew](https://brew.sh): the app then opens without a warning. Without Homebrew, open the disk image and drag Vramless to Applications. macOS blocks it the first time, since Apple hasn't checked it: press **Done**, open System Settings, then Privacy & Security, and press **Open Anyway**. You do this once.
 
 **Windows.** It installs for you alone, without administrator rights. If SmartScreen says "Windows protected your PC", press **More info**, then **Run anyway**: the setup program isn't signed yet. `winget install momoelbn.vramless` will work once Microsoft has approved the package.
 
