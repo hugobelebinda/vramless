@@ -560,7 +560,7 @@ Why Vramless is built the way it is: each decision, the reason, and what was tur
 
 - **What the agent thinks is one line.** Under the conversation, next to a small brain, stands the last whole sentence of the model's reasoning. The next one takes its place; it never takes more than two lines, and it goes when the agent is done. Each sentence stays 1.8 seconds at least, so that a fast model can be read.
 - **A task at a glance.** A box at the top right shows the branch, its pull request with the checks (and Ready on a draft), the changes against the default branch, and the subagents (order and Ready: 2026-12-30). A task in the project's own folder shows the pull request and the changes of the branch that folder is on. Its lines open the panel, or the subagent's call. While the panel is open the box is away, and in a narrow window it is one row above the conversation.
-- **The app looks like Vramless.** A faint light in the website's colors lies behind a conversation and a new task, never behind the sidebar. The buttons that do something (Send, Stop, Allow, Start, Merge) have the logo's blue, its sheen and its round corners. Tool calls and thoughts are quiet gray, and the same blue passes over what runs. Short messages come from the top middle, on black (2026-12-30).
+- **The app looks like Vramless.** A faint light in the website's colors lies behind a conversation and a new task, never behind the sidebar. The buttons that do something (Send, Stop, Allow, Start, Merge) have a thin line in the logo's blue with a small glow around it, and its round corners (2026-12-30; filled with the blue before, which looked heavy). Tool calls and thoughts are quiet gray, and the same blue passes over what runs. Short messages come from the top middle, on black (2026-12-30).
 
 **Why.** A person follows the agent step by step without a wall of text, and sees what a task is about without opening the panel. The mockup was gray on purpose, but nothing in it said which product it was.
 
@@ -766,6 +766,20 @@ Why Vramless is built the way it is: each decision, the reason, and what was tur
 **Why.** A 1.0 tells people that they can rely on it. The app has everything one person needs, but nobody else has installed it, its installers aren't signed, and it has never updated from one real release to the next. v0.6.x is for that. Scale mode is for a department, and the people Vramless is for today don't need it.
 
 **Turned down.** Calling the first release of the app v1.0.0 (its live checks are open). Waiting for scale mode (it says nothing about whether the app is ready).
+
+## D66: The app finds the account's team and offers to join it
+
+**Decision.** (2026-12-30)
+- **It looks by itself.** Once AWS is connected, the app looks for a team in every region Vramless has GPUs in, while the person is at the steps in between. The GPU step then opens on "Join your team", next to "Your own GPU". It only reads.
+- **What a member chooses is theirs.** The context they reserve, the name teammates see, and their frontier model: fallback, hybrid, both or neither. The model, the region and the idle time are the team's, and still change only with `vramless up --team-update`.
+- **One window, one GPU.** The app is on the team's stack or on the person's own, and `~/.vramless/app-stack` remembers which. Moving to the team turns the person's own GPU off. Moving back disconnects them from the team, and the membership stays.
+- **Connected means the app is open.** Closing the window frees the place for teammates, and opening it takes it again, unless the GPU filled up meanwhile, which the card says. After Disconnect the app doesn't connect by itself.
+- **The Team GPU is always a team's.** Choosing it in the app makes a team that others in the account can join, not a big GPU for one person.
+- **A colleague's own GPU is left alone.** When the account already has a GPU for one person under the default name, the app asks whose it is, as `init` does.
+
+**Why.** Someone whose colleagues had a team wasn't told, and the app offered to rent a second big GPU or stopped with an error from the terminal's world. Only `vramless init` knew about teams. The look at AWS takes a moment, so it runs before it is needed.
+
+**Turned down.** Joining by default without asking (it shares a GPU and a name with others). Showing the team's GPU and one's own at the same time (opencode has one provider named vramless, and one gateway is what the card can explain). Changing the team's GPU in the app (it turns the GPU off for everyone).
 
 ---
 

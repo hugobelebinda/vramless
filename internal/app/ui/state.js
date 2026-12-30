@@ -29,6 +29,8 @@ VR.newState = () => ({
   choice: null,           // the setup screen: what is chosen and not saved yet
   saving: false,          // the setup is being saved
   setupError: null,
+  teams: null,            // the teams in the AWS account [app.Team]; null: not looked yet
+  teamsError: null,
   scores: null,           // AWS's Spot scores and prices (app.Scores)
   scoresError: null,
   usage: null,            // {days, tasks, no_gpu} (app.Usage)
@@ -657,11 +659,11 @@ VR.fitModel = (models, scores, now, tier, region) => {
 };
 // What the setup starts from, or moves to when its choice is over the quota: the
 // same tier in the same region if it can, then the same tier, the same region, and
-// anything that is allowed. best: the region is open too. null when nothing is.
-VR.suggest = (setup, scores, choice, best) => {
+// anything that is allowed. best: the region is open too. taken: what someone else has. null when nothing is.
+VR.suggest = (setup, scores, choice, best, taken = () => false) => {
   const now = setup.models.find(m => m.id === choice.model), open = r => (!choice.canada || r.id === "ca-central-1") && (!setup.deployed || r.id === setup.region);
   const all = setup.regions.filter(open).flatMap(r => setup.tiers.map(t => ({ region: r.id, tier: t.id, m: VR.fitModel(setup.models, scores, now, t.id, r.id) })))
-    .filter(x => x.m && !VR.quotaShort(scores, x.m, x.region)).map(x => ({ region: x.region, tier: x.tier, model: x.m.id, score: 0, ...VR.place(scores, x.m, x.region) }));
+    .filter(x => x.m && !taken(x.tier, x.region) && !VR.quotaShort(scores, x.m, x.region)).map(x => ({ region: x.region, tier: x.tier, model: x.m.id, score: 0, ...VR.place(scores, x.m, x.region) }));
   const tier = x => x.tier === now.tier, region = x => x.region === choice.region;
   for (const want of [x => !best && tier(x) && region(x), tier, region, () => true]) {
     const some = all.filter(want), one = VR.bestPlace(some) || some[0];
@@ -677,6 +679,26 @@ VR.placeName = s => {
   const m = s && s.gpu && s.models.find(x => x.id === s.model), t = m && s.tiers.find(x => x.id === m.tier), r = s && s.regions.find(x => x.id === s.region);
   return t && r ? `${t.name} in ${r.city}` : "";
 };
+// ---- the team in the account (app.Team)
+// Why a team can't be chosen, in a few words; empty when it can.
+VR.teamWhy = (t, canada) => t.problem ? "Update Vramless" : canada && t.region !== "ca-central-1" ? "Not in Canada" : !t.fits.length && !t.current ? "Full now" : "";
+VR.teamNow = S => (S.teams || []).find(t => t.current) || null;
+VR.teamToJoin = (S, canada) => (S.teams || []).find(t => !t.current && !VR.teamWhy(t, canada)) || null;
+VR.teamKey = t => t.region + "/" + t.stack;
+// Who shares its GPU now. Someone with the name of the person's own computer is
+// often the person: another folder or an earlier setup of theirs.
+VR.whoIsOn = t => {
+  const names = t.connected.map(x => !t.member && x === t.username ? x + " (your user name)" : x), n = names.length, more = n - 2;
+  return n === 0 ? "Nobody else is connected now" : n === 1 ? names[0] + " is connected" : n === 2 ? names.join(" and ") + " are connected" : `${names.slice(0, 2).join(", ")} and ${more} ${more === 1 ? "other" : "others"} are connected`;
+};
+// What the frontier model does beside the GPU: helpOf reads it, helpChoice writes it.
+VR.HELP = [
+  { id: "fallback", name: "Fallback", sub: "Answers while your GPU starts or is busy" },
+  { id: "both", name: "Fallback and hybrid", sub: "Answers while your GPU starts, and plans" },
+  { id: "hybrid", name: "Hybrid only", sub: "Plans. Your GPU does everything else" },
+  { id: "none", name: "Neither", sub: "Every request waits for your GPU" }
+];
+VR.helpChoice = (v, model) => ({ fallback: ["both", "fallback"].includes(v) ? model : "off", hybrid: ["both", "hybrid"].includes(v) ? model : "off" });
 VR.helpOf = s => { const f = s.fallback !== "off", h = s.hybrid !== "off"; return f && h ? "both" : f ? "fallback" : h ? "hybrid" : "none"; };
 
 const EDIT = ["edit", "write", "patch", "multiedit"];

@@ -13,7 +13,8 @@ The app opens on a welcome. Press **Get Started** and follow the steps at the to
 1. **Tools.** opencode is the open source agent that reads your code, edits it and runs commands. `gh` is GitHub's command line tool. Press **Install** next to what your computer doesn't have. Vramless uses your own opencode when it is recent enough.
 2. **AWS.** Press **Sign in with AWS**. Your browser opens AWS's page, and the window goes on when you're done. If your company gives you AWS access, choose **Through your company** and enter its address, such as `company.awsapps.com/start`. New to AWS? **Create an account** starts there.
 3. **GitHub.** Press **Connect GitHub**, and enter the code that the app shows you on GitHub's page.
-4. **GPU.** Pick a GPU and a region. Each has a score from 1 to 10, how likely AWS is to have one for you now, and its price an hour. If your data must stay in Canada, turn on **Keep my data in Canada**.
+4. **GPU.** If your AWS account has a team, the app offers to join it: see [Share a GPU with your team](#share-a-gpu-with-your-team). For a GPU of your own, pick a GPU and a region. Each has a score from 1 to 10, how likely AWS is to have one for you now, and its price an hour. If your data must stay in Canada, turn on **Keep my data in Canada**.
+   A frontier model helps your GPU. **What it does** is yours to choose: answer while the GPU starts or is busy (fallback), plan (hybrid), both or neither.
    Then press **Start**. This is where AWS starts billing. To start later, press **Save**: **Start** is then on the card at the bottom left. The GPU takes a while to be ready, longer the first time because the model is copied to your account. A frontier model answers in the meantime.
 
 A new AWS account has no GPU quota. The setup says so and links to AWS's request, which takes minutes to days. Until then you can save your choice. The setup starts from a GPU and a context that your quota allows, and what needs more is grey.
@@ -61,11 +62,24 @@ AWS counts a GPU in your quota until it is really off. If your quota fits one, *
 
 Closing the window ends the agents and the gateway they use. The GPU then turns itself off after its idle time: press **Stop** first if you're done for the day.
 
+## Share a GPU with your team
+
+A team is one big GPU in an AWS account that several people use. The app looks for one as soon as you sign in to AWS, so when you reach the GPU step it is there: which model it runs, where, whether it is on and who is connected.
+
+To join, choose the context you reserve (512K leaves room for more teammates), the name your teammates see, and what the frontier model does for you: fallback, hybrid, both or neither. Then press **Join**. If the GPU is off, this starts it, and AWS bills it to the account.
+
+- If you already have a GPU of your own, the team is in **Settings**, under **GPU**. Your own GPU then turns off, and **Use it** goes back to it.
+- **Disconnect** on the card gives your place to your teammates. The GPU stays on for them, and turns itself off when nobody uses it. Closing the app does the same, and opening it connects you again if there is still room.
+- No team yet? Choose a GPU of the **Team** row. Anyone in your AWS account can then join it.
+- The model and the idle time are the team's: `vramless up --team-update` in a terminal changes them for everyone.
+
+If your account already has a GPU that one person set up, the app asks if it is yours. Say it's a colleague's, and yours is set up next to it.
+
 ## Settings
 
 | Part | What you can change |
 |---|---|
-| **GPU** | Another GPU or model, when it turns itself off, and deleting everything from AWS |
+| **GPU** | Your team, another GPU or model, when it turns itself off, and deleting everything from AWS |
 | **Frontier model** | Which one, what it does and where it runs |
 | **Spending** | A limit for each day: the app tells you, or also stops the GPU. It watches while it is open |
 | **AWS** | The account or the profile |
@@ -92,7 +106,7 @@ When there is a new version, a row above the GPU card says so. If you installed 
 
 ## What it keeps, and where
 
-- `~/.vramless`: the settings, your usage, the tasks' copies (`worktrees`), and the opencode and `gh` that the app installed (`tools`).
+- `~/.vramless`: the settings (`config.yaml`, and `app-stack` for the GPU the app is on), your usage, the tasks' copies (`worktrees`), and the opencode and `gh` that the app installed (`tools`).
 - `~/.aws`: your AWS sign-in, where AWS's own tools keep it. It is temporary, and Vramless never sees your password.
 - Your tasks' conversations are in opencode, on this computer.
 

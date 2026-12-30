@@ -3,6 +3,7 @@
 package main
 
 import (
+	_ "embed"
 	"fmt"
 	"os"
 	"runtime"
@@ -50,6 +51,9 @@ var (
 	win      objc.ID
 	view     objc.ID // the WKWebView
 
+	shown  bool // the window is on the screen
+	warmed bool // a folder dialog was made
+
 	sels map[string]objc.SEL // every selector, registered once in start()
 
 	postMu   sync.Mutex
@@ -69,11 +73,12 @@ func start() error {
 	// Dark whatever the system's setting is, the dialogs too.
 	app.Send(sel("setAppearance:"), objc.ID(objc.GetClass("NSAppearance")).Send(sel("appearanceNamed:"), nsString("NSAppearanceNameDarkAqua")))
 
-	// The two methods below are the process's only native callbacks: purego
+	// The methods below are the process's only native callbacks: purego
 	// can make about 2000, so post() reuses vramlessRun: instead of making a
 	// callback per post.
 	class, err := objc.RegisterClass("VramlessDelegate", objc.GetClass("NSObject"), delegateProtocols(), nil, []objc.MethodDef{
 		{Cmd: sel("applicationShouldTerminateAfterLastWindowClosed:"), Fn: closeEndsApp},
+		{Cmd: sel("applicationDidResignActive:"), Fn: wentAway},
 		{Cmd: sel("vramlessRun:"), Fn: runPosted},
 	})
 	if err != nil {
@@ -95,6 +100,23 @@ func delegateProtocols() []*objc.Protocol {
 
 func closeEndsApp(_ objc.ID, _ objc.SEL, _ objc.ID) bool { return true }
 
+// wentAway runs when the person goes to another app, as signing in to AWS in
+// the browser does. The folder dialog is made ready then: it stops the main
+// thread for about a second, and in front of the person macOS shows its spinning
+// cursor for that. Someone who comes right back gets it the next time.
+func wentAway(_ objc.ID, _ objc.SEL, _ objc.ID) {
+	if win == 0 || warmed {
+		return
+	}
+	time.AfterFunc(time.Second, func() {
+		post(func() {
+			if !warmed && !objc.Send[bool](app, sel("isActive")) {
+				warmPanel()
+			}
+		})
+	})
+}
+
 // sel is a selector registered in start(): RegisterName takes the global ObjC
 // lock, so the results are cached instead of registered per call.
 func sel(name string) objc.SEL { return sels[name] }
@@ -114,12 +136,12 @@ func registerSelectors() {
 	names := []string{
 		// NSApplication
 		"sharedApplication", "setActivationPolicy:", "setDelegate:", "setMainMenu:",
-		"setWindowsMenu:", "activateIgnoringOtherApps:", "run", "terminate:",
+		"setWindowsMenu:", "activateIgnoringOtherApps:", "isActive", "run", "terminate:",
 		// NSObject, NSAutoreleasePool
 		"alloc", "init", "drain",
 		// waking the main thread, and the delegate's own methods
 		"performSelectorOnMainThread:withObject:waitUntilDone:",
-		"applicationShouldTerminateAfterLastWindowClosed:", "vramlessRun:",
+		"applicationShouldTerminateAfterLastWindowClosed:", "applicationDidResignActive:", "vramlessRun:",
 		// NSWindow
 		"initWithContentRect:styleMask:backing:defer:", "setReleasedWhenClosed:",
 		"setTitle:", "setContentMinSize:", "setAppearance:", "setBackgroundColor:",
@@ -138,7 +160,7 @@ func registerSelectors() {
 		// WebKit
 		"setWebsiteDataStore:", "nonPersistentDataStore",
 		"initWithFrame:configuration:", "setUnderPageBackgroundColor:",
-		"setValue:forKey:", "numberWithBool:", "loadRequest:",
+		"setValue:forKey:", "numberWithBool:", "loadRequest:", "loadHTMLString:baseURL:",
 		// NSURL, NSURLRequest
 		"URLWithString:", "requestWithURL:",
 		// NSAlert, NSOpenPanel
@@ -259,18 +281,40 @@ func quit() {
 	os.Exit(0)                              // a dialog that is still open can refuse to terminate
 }
 
+// loading is the page until the app sends its own: the logo on black.
+//
+//go:embed loading.html
+var loading string
+
+// prepare makes the window. That and WebKit's start hold the main thread for a
+// second or two. Before loop, macOS counts the app as opening, with its icon
+// bouncing in the Dock; later it would show its spinning cursor.
+func prepare(visible bool) {
+	makeWindow()
+	view.Send(sel("loadHTMLString:baseURL:"), nsString(loading), objc.ID(0))
+	if visible {
+		front()
+	}
+}
+
+func front() {
+	shown = true
+	win.Send(sel("makeKeyAndOrderFront:"), objc.ID(0))
+	win.Send(sel("makeFirstResponder:"), view)
+}
+
 func show(url string) {
 	if win == 0 {
 		makeWindow()
-		time.AfterFunc(2*time.Second, func() { post(warmPanel) }) // once the page is there
 	}
 	// Never log the url: it holds a key.
 	request := objc.ID(objc.GetClass("NSURLRequest")).Send(sel("requestWithURL:"),
 		objc.ID(objc.GetClass("NSURL")).Send(sel("URLWithString:"), nsString(url)))
 	view.Send(sel("loadRequest:"), request)
-	win.Send(sel("makeKeyAndOrderFront:"), objc.ID(0))
-	win.Send(sel("makeFirstResponder:"), view)
-	app.Send(sel("activateIgnoringOtherApps:"), true)
+	if !shown { // or the person may be in another app by now
+		front()
+		app.Send(sel("activateIgnoringOtherApps:"), true)
+	}
 }
 
 func makeWindow() {
@@ -314,9 +358,13 @@ func alert(text string) {
 
 // warmPanel makes a folder dialog that is never shown. macOS draws the dialog in
 // a program of its own, and the first one of a process waits for it to start.
-func warmPanel() { objc.ID(objc.GetClass("NSOpenPanel")).Send(sel("openPanel")) }
+func warmPanel() {
+	warmed = true
+	objc.ID(objc.GetClass("NSOpenPanel")).Send(sel("openPanel"))
+}
 
 func pickFolder(title string) string {
+	warmed = true
 	panel := objc.ID(objc.GetClass("NSOpenPanel")).Send(sel("openPanel"))
 	panel.Send(sel("setCanChooseFiles:"), false)
 	panel.Send(sel("setCanChooseDirectories:"), true)

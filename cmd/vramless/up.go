@@ -1605,8 +1605,8 @@ func startGateway(ctx context.Context, u *ui.UI, env cloudEnv, services service.
 
 func gatewayLog(dir string) string { return filepath.Join(dir, "gateway.log") }
 
-// serviceEnv is what the gateway service needs from this shell: which stack,
-// and which AWS profile. Never a key.
+// serviceEnv is what the gateway service needs from here: which stack, in which
+// region, and which AWS profile. Never a key.
 func serviceEnv(env cloudEnv, d deployment) map[string]string {
 	out := map[string]string{config.EnvStack: d.name}
 	for _, k := range []string{
@@ -1618,6 +1618,11 @@ func serviceEnv(env cloudEnv, d deployment) map[string]string {
 		if v := env.getenv(k); v != "" && !strings.Contains(v, "@") {
 			out[k] = v
 		}
+	}
+	// The gateway reads the config, which may have lost the stack or name another
+	// region than the one the stack is in (loadStack).
+	if d.cfg != nil && d.stack.Region != d.cfg.Stacks[d.name].Region {
+		out[config.EnvRegion] = d.stack.Region
 	}
 	return out
 }

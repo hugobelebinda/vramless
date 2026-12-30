@@ -37,7 +37,7 @@ Good coding models need a big GPU. You can rent one all month and pay for the ho
 - **Pay only while you code.** The GPU turns itself off after 15 minutes without a request, even if your laptop is asleep.
 - **Keep your code in your account.** There is no Vramless server, no sign-up and no telemetry.
 - **Don't wait for the GPU.** A frontier model on Amazon Bedrock answers while it starts, or if AWS takes it back.
-- **Share it.** One GPU holds up to [10 people](bench/results/team-capacity-2026-12-24.json), and joining is one command.
+- **Share it.** One GPU holds up to [10 people](bench/results/team-capacity-2026-12-24.json), and the app finds your team when you sign in to AWS.
 - **Choose where it runs.** Canada, or one of three US regions.
 
 ## Quickstart

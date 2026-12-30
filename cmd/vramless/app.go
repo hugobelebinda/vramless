@@ -165,7 +165,7 @@ func runApp(ctx context.Context, out, errOut io.Writer, load catalogLoader, env 
 		FindOpencode: func(ctx context.Context) (app.Opencode, error) { return findOpencode(ctx, env, toolsDir) },
 		Install:      app.InstallTool(toolsDir),
 		Environ: func(ctx context.Context) []string {
-			environ, note := gpuEnviron(ctx, env, load, flag)
+			environ, note := gpuEnviron(ctx, env, load, gpu.which())
 			if note != "" {
 				fmt.Fprintln(out, note)
 				return environ

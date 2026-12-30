@@ -97,7 +97,7 @@ vramless down --purge      # the same, and the weights too
 
 Then remove the program: `brew uninstall vramless`, drag Vramless to the Trash, Installed apps in Windows' settings, `scoop uninstall vramless`, `sudo apt remove vramless` or `sudo dnf remove vramless`.
 
-On a team's stack, `--remove` and `--purge` delete it for everyone. To leave a team, run `vramless team leave`.
+On a team's stack, `--remove` and `--purge` delete it for everyone. To leave a team, run `vramless team leave`. `vramless down --remove --stack <name>` also deletes a stack that this computer's settings no longer have.
 
 Your settings, your usage history and the tasks' own copies of your code are in `~/.vramless`. Delete that folder last if you don't want them; look in `~/.vramless/worktrees` first for work you haven't pushed.
 

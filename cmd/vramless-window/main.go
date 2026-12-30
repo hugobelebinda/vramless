@@ -24,9 +24,10 @@ import (
 )
 
 // Each system's file has these. All but post belong to the main thread, and
-// they are called in this order: start, then post or loop.
+// they are called in this order: start, prepare, then post or loop.
 //
 //	start() error                   makes the application; no window yet
+//	prepare(visible bool)           does the window's slow work before loop, where the system waits for it (macOS)
 //	post(f func())                  runs f on the main thread, from any goroutine
 //	loop()                          runs until quit, or until the person closes the window
 //	show(url string)                opens the window at url, in front
@@ -51,6 +52,7 @@ func run(args []string) error {
 	}
 	if len(args) == 1 && args[0] == "--pipe" {
 		go follow(window.NewConn(os.Stdin, os.Stdout), "")
+		prepare(false)
 		loop()
 		return nil
 	}
@@ -59,6 +61,7 @@ func run(args []string) error {
 		post(func() { alert(err.Error()); quit() })
 	} else {
 		go follow(conn, "Vramless didn't start. The reason is in ~/.vramless/app.log.")
+		prepare(true) // the CLI starts meanwhile
 	}
 	loop()
 	return nil

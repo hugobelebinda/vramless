@@ -32,11 +32,20 @@
   let known; // the projects have been read once: tasks are looked for in them
   const loadPrefs = VR.loadPrefs = async () => { try { takePrefs(await api.prefs()); } catch (e) { fail(e); } };
   VR.loadSetup = async () => { try { S.setup = await api.setup(); S.setupError = null; } catch (e) { S.setupError = e.message; } VR.set({}); };
-  VR.loadScores = async fresh => {
+  VR.loadScores = async (fresh, ahead) => {
     VR.set({ scoresError: null, ...(fresh ? { scores: null } : {}) });
-    try { S.scores = await api.scores(fresh); VR.suggestRegion(); } catch (e) { if (VR.connects(e, () => VR.loadScores())) return; S.scoresError = e.message; }
+    try { S.scores = await api.scores(fresh); VR.suggestRegion(); } catch (e) { if (ahead) return; if (VR.connects(e, () => VR.loadScores())) return; S.scoresError = e.message; }
     VR.set({});
   };
+  // The teams in the account. It is asked ahead of the setup, which then needn't wait; only the last question counts.
+  let teamAsk = 0;
+  VR.loadTeams = async () => {
+    const mine = ++teamAsk;
+    try { const teams = await api.teams(); if (mine !== teamAsk) return; S.teams = teams; S.teamsError = null; VR.suggestTeam(); } catch (e) { if (mine !== teamAsk) return; S.teamsError = e.message; }
+    VR.set({});
+  };
+  // What the GPU step needs from AWS, while the person is still at the steps before it.
+  VR.lookAhead = () => { if (S.account && S.account.account) { VR.loadTeams(); VR.loadScores(false, true); } };
   const loadUsage = async () => { try { S.usage = await api.usage(30); S.usageError = null; } catch (e) { S.usageError = e.message; } VR.set({}); };
   const loadAccount = VR.loadAccount = async () => { try { S.account = await api.account(); } catch (e) { S.account = { account: "", profile: S.prefs.profile || "default", profiles: [S.prefs.profile || "default"], problem: e.message }; } VR.set({}); };
   const loadGitHub = VR.loadGitHub = async fresh => { try { S.github = await api.github(fresh); } catch (e) { S.github = S.github || { repos: [], prs: [], issues: [], problem: e.message }; } VR.set({}); };
@@ -232,7 +241,7 @@
   };
   VR.openGitHub = tab => { VR.go("github", { tab, confirm: null }); loadGitHub(); };
   VR.openUsage = () => { VR.go("usage"); loadUsage(); };
-  VR.openSettings = () => { VR.go("settings"); loadCopies(); if (!S.setup) VR.loadSetup(); if (!S.account || S.account.problem) loadAccount(); if (S.project && !S.models.length) loadModels(S.project); };
+  VR.openSettings = () => { VR.go("settings"); if (!S.teams || (S.setup && S.setup.team)) VR.loadTeams(); loadCopies(); if (!S.setup) VR.loadSetup(); if (!S.account || S.account.problem) loadAccount(); if (S.project && !S.models.length) loadModels(S.project); };
   // ---- a new version
   const lookForUpdate = async () => { try { const u = await api.update(); VR.set({ update: u && u.version ? u : null }); } catch { /* offline, or not a release */ } };
   // What a restart would lose or cut off.
@@ -629,16 +638,17 @@
   // ---- the settings
   VR.setPref = async patch => { try { await savePrefs(patch); } catch (e) { return fail(e); } VR.set({}); };
   VR.saveSetup = async patch => {
-    const before = S.setup;
+    const before = S.setup, team = VR.teamNow(S);
+    if (before.team && !team) return VR.toast(S.teamsError || "Looking for your team. Try again in a moment");
     VR.set({ setup: { ...before, ...patch } }); // at once; the server's answer follows
-    try { S.setup = await api.saveSetup({ ...VR.changeOf(S.setup), start: false }); VR.toast("Saved"); } catch (e) { S.setup = before; VR.connects(e, () => VR.saveSetup(patch)) || VR.toast(e.message); }
+    try { S.setup = before.team ? await api.join(VR.teamChange(team, { context: team.context, ...S.setup })) : await api.saveSetup({ ...VR.changeOf(S.setup), start: false }); if (before.team) VR.loadTeams(); VR.toast("Saved"); } catch (e) { S.setup = before; VR.connects(e, () => VR.saveSetup(patch)) || VR.toast(e.message); }
     VR.set({});
   };
   VR.setProfile = async name => {
     try { await savePrefs({ profile: name }); } catch (e) { return fail(e); }
-    VR.set({ account: null, scores: null });
+    VR.set({ account: null, scores: null, teams: null });
     VR.refreshGpu();
-    loadAccount();
+    loadAccount().then(VR.lookAhead);
   };
   VR.addProject = async path => {
     const p = String(path || "").trim().replace(/^"(.*)"$/, "$1"); // Windows' "Copy as path" adds quotes
@@ -719,7 +729,7 @@
     VR.pollPrograms();
     await Promise.all([known, VR.loadSetup()]);
     if (S.view === "new") VR.openNew(); // or the person was faster
-    if (S.view === "new" && VR.isNew(S)) { VR.guide("hello"); loadAccount(); }
+    if (S.view === "new" && VR.isNew(S)) { VR.guide("hello"); loadAccount().then(VR.lookAhead); }
     S.settled = true;
     VR.startGpu();
     loadUsage();

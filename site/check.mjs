@@ -19,11 +19,11 @@ const pages = files.filter((f) => f.endsWith(".html"));
 const name = (f) => "/" + relative(dist, f).replaceAll("\\", "/").replace(/index\.html$/, ""); // "/" on Windows too
 
 // ---- required files and size budgets ------------------------------------------
-for (const f of ["index.html", "404.html", "privacy/index.html", "product/index.html", "models/index.html", "how-it-works/index.html", "install/index.html", "app/index.html", "cli/index.html", "open-source/index.html", "sitemap.xml", "robots.txt", "assets/site.css", "assets/site.js", "assets/favicon.svg", "assets/logo.svg", "assets/og-image.png", "assets/opencode-handover.webp", "assets/app-task.webp", "assets/app-new.webp", "assets/app-review.webp", "assets/app-connect.webp", "assets/app-setup.webp"]) {
+for (const f of ["index.html", "404.html", "privacy/index.html", "product/index.html", "models/index.html", "how-it-works/index.html", "install/index.html", "app/index.html", "cli/index.html", "open-source/index.html", "sitemap.xml", "robots.txt", "assets/site.css", "assets/site.js", "assets/favicon.svg", "assets/logo.svg", "assets/og-image.png", "assets/opencode-handover.webp", "assets/app-task.webp", "assets/app-new.webp", "assets/app-review.webp", "assets/app-connect.webp", "assets/app-setup.webp", "assets/app-team.webp"]) {
   if (!existsSync(join(dist, f))) bad(f, "missing from the build");
 }
 const size = (f) => statSync(join(dist, f)).size;
-for (const [f, max] of [["assets/site.css", 40_000], ["assets/site.js", 10_000], ["assets/opencode-handover.webp", 200_000], ["assets/app-task.webp", 200_000], ["assets/app-new.webp", 200_000], ["assets/app-review.webp", 200_000], ["assets/app-connect.webp", 200_000], ["assets/app-setup.webp", 200_000]]) if (existsSync(join(dist, f)) && size(f) > max) bad(f, `${size(f)} bytes, over the ${max} budget`);
+for (const [f, max] of [["assets/site.css", 40_000], ["assets/site.js", 10_000], ["assets/opencode-handover.webp", 200_000], ["assets/app-task.webp", 200_000], ["assets/app-new.webp", 200_000], ["assets/app-review.webp", 200_000], ["assets/app-connect.webp", 200_000], ["assets/app-setup.webp", 200_000], ["assets/app-team.webp", 200_000]]) if (existsSync(join(dist, f)) && size(f) > max) bad(f, `${size(f)} bytes, over the ${max} budget`);
 for (const f of pages) if (statSync(f).size > 120_000) bad(name(f), "over 120 KB");
 const total = files.reduce((n, f) => n + statSync(f).size, 0);
 if (total > 1_500_000) bad("dist", `${total} bytes in all, over 1.5 MB`);

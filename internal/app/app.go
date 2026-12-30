@@ -49,6 +49,7 @@ type GPUStatus struct {
 	TodayUSD *float64 `json:"today_usd"`           // null when unknown, never 0
 	Problem  string   `json:"problem,omitempty"`
 	SignIn   bool     `json:"sign_in,omitempty"` // signing in to AWS fixes it
+	Team     string   `json:"team,omitempty"`    // a team's GPU: connected, or away: Start connects, and Stop disconnects
 	Boot     *GPUBoot `json:"boot,omitempty"`    // while it starts
 }
 

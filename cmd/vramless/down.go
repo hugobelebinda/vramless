@@ -19,6 +19,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/momoElbn/vramless/internal/awsx"
+	"github.com/momoElbn/vramless/internal/config"
 	"github.com/momoElbn/vramless/internal/meter"
 	"github.com/momoElbn/vramless/internal/openrouter"
 	"github.com/momoElbn/vramless/internal/stackstate"
@@ -69,6 +70,9 @@ func runDown(ctx context.Context, cmd *cobra.Command, env cloudEnv, o downOption
 	defer u.Stop()
 	say := sayer(u)
 	r, err := env.loadStack(o.stack)
+	if o.remove && errors.Is(err, config.ErrStackNotFound) {
+		r, err = env.findStack(ctx, r, err)
+	}
 	if err != nil {
 		return err
 	}
@@ -115,6 +119,9 @@ func runDown(ctx context.Context, cmd *cobra.Command, env cloudEnv, o downOption
 	// stays for teammates and turns itself off when idle, and the membership
 	// and usage history stay. Only --remove deletes the stack (Phase 12).
 	if isTeam && !o.remove {
+		if err := os.Remove(filepath.Join(r.dir, appFile)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return fmt.Errorf("leave the gateway stopped: %w", err) // the app would connect them again
+		}
 		u.Linef("")
 		u.Notef("%s", say("The team's GPU stays for your teammates · `vramless up` reconnects",
 			"Your gateway is stopped. The team's GPU stays for teammates and turns itself off when idle; your membership and usage history stay. `vramless down --remove` deletes the whole team."))
@@ -187,6 +194,50 @@ func runDown(ctx context.Context, cmd *cobra.Command, env cloudEnv, o downOption
 		return nil
 	}
 	return remove(ctx, u, env, clients, r, account, deployed, o.purge)
+}
+
+// findStack looks in AWS for a stack that this computer's config doesn't have:
+// it was made from another computer, or the config was started over. notFound is
+// the error when AWS doesn't have it either.
+func (e cloudEnv) findStack(ctx context.Context, r stackRef, notFound error) (stackRef, error) {
+	regions := config.Regions
+	if region := e.getenv(config.EnvRegion); region != "" {
+		regions = []string{region}
+	}
+	r.stack = config.Defaults()
+	r.dir = tf.StackDir(r.home, r.name)
+	var found []string
+	var errs []error
+	for _, region := range regions {
+		r.stack.Region = region
+		clients, account, err := downAccount(ctx, e, r)
+		if err != nil {
+			return r, err
+		}
+		_, err = awsx.DescribeGroup(ctx, clients.ASG, awsx.GroupName(r.name))
+		if errors.Is(err, awsx.ErrNotFound) { // or what an unfinished removal left
+			var rec *tf.Vars
+			if rec, err = recordedVars(ctx, clients, account, region, r.name); err == nil && rec == nil {
+				continue
+			}
+		}
+		if err != nil {
+			errs = append(errs, fmt.Errorf("look for stack %s in %s: %w", r.name, region, err))
+			continue
+		}
+		found = append(found, region)
+	}
+	switch {
+	case len(found) == 1:
+		r.stack.Region = found[0]
+		return r, nil
+	case len(found) > 1:
+		return r, fmt.Errorf("stack %q is in %s: name one with %s", r.name, strings.Join(found, " and "), config.EnvRegion)
+	case len(errs) > 0:
+		return r, errors.Join(append(errs, notFound)...)
+	default:
+		return r, fmt.Errorf("%w, and AWS has none by that name in %s", notFound, strings.Join(regions, ", "))
+	}
 }
 
 // downAccount signs in to the stack's account.

@@ -641,3 +641,31 @@ test("the pull requests # offers and the ones a text names", () => {
   same(VR.pullsIn("Like #81, (#8) and #81 again, not #800, a#80 or #80px", list).map(x => [x.text, x.start, x.end]), [["#81", 5, 8], ["#8", 11, 13]]);
   assert.match(VR.pullNote(VR.pullsIn("#82", list)), /- #82 "The app": a draft, branch b82 into main, https:\/\/x\/82\n/);
 });
+
+test("the team a person can join, and who is on it", () => {
+  const team = more => ({ stack: "dev", region: "us-east-1", fits: ["1M", "512K"], connected: [], ...more });
+  same([team(), team({ fits: [] }), team({ fits: [], current: true }), team({ problem: "x" })].map(t => VR.teamWhy(t, false)), ["", "Full now", "", "Update Vramless"]);
+  same([VR.teamWhy(team(), true), VR.teamWhy(team({ region: "ca-central-1" }), true)], ["Not in Canada", ""]);
+  const full = team({ stack: "full", fits: [] }), mine = team({ stack: "mine", current: true }), open = team({ stack: "open", region: "us-west-2" });
+  assert.equal(VR.teamToJoin({ teams: null }, false), null, "not looked yet");
+  assert.equal(VR.teamToJoin({ teams: [full, mine] }, false), null);
+  assert.equal(VR.teamToJoin({ teams: [full, mine, open] }, false).stack, "open");
+  assert.equal(VR.teamNow({ teams: [full, mine, open] }).stack, "mine");
+  assert.equal(VR.teamKey(open), "us-west-2/open");
+  same([[], ["a"], ["a", "b"], ["a", "b", "c"], ["a", "b", "c", "d"]].map(connected => VR.whoIsOn({ connected })),
+    ["Nobody else is connected now", "a is connected", "a and b are connected", "a, b and 1 other are connected", "a, b and 2 others are connected"]);
+  assert.equal(VR.whoIsOn({ connected: ["a", "me"], username: "me" }), "a and me (your user name) are connected");
+  assert.equal(VR.whoIsOn({ connected: ["me"], username: "me", member: true }), "me is connected", "a teammate with the same name");
+});
+
+test("the frontier model is the fallback, plans, does both or neither", () => {
+  for (const { id } of VR.HELP) assert.equal(VR.helpOf(VR.helpChoice(id, "ergo")), id);
+  same(VR.helpChoice("hybrid", "ergo"), { fallback: "off", hybrid: "ergo" });
+});
+
+test("the setup never suggests a GPU that is the team's", () => {
+  const setup = { deployed: false, region: "a", tiers: [{ id: "budget" }, { id: "team" }], regions: [{ id: "a" }], models: [{ id: "b1", tier: "budget", types: ["s"] }, { id: "t1", tier: "team", types: ["l"] }] };
+  const scores = { types: { s: { a: { score: 2 } }, l: { a: { score: 9 } } }, quotas: { a: { vcpus: 100 } }, vcpus: { s: 4, l: 8 } };
+  same(VR.suggest(setup, scores, { model: "t1", region: "a" }, true), { region: "a", model: "t1" });
+  same(VR.suggest(setup, scores, { model: "t1", region: "a" }, true, tier => tier === "team"), { region: "a", model: "b1" });
+});
