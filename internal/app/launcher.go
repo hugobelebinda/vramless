@@ -31,6 +31,44 @@ var sign = func(bundle string) error {
 	return nil
 }
 
+// wholeCLI is where the CLI is in a Vramless.app that was downloaded or installed
+// (packaging/macos). The bundle that installBundle makes has none.
+const wholeCLI = "Contents/Resources/bin/vramless"
+
+// bundleDir is the folder for the bundle that installBundle makes: the person's
+// Applications, for the Dock and Spotlight. When the whole app is installed, there
+// or in system, a second Vramless beside it would only confuse, and the bundle
+// goes to a folder that macOS doesn't list.
+func bundleDir(home, system string) string {
+	own := filepath.Join(home, "Applications")
+	for _, dir := range []string{system, own} {
+		if _, err := os.Stat(filepath.Join(dir, "Vramless.app", filepath.FromSlash(wholeCLI))); err == nil {
+			return filepath.Join(home, ".vramless", "window")
+		}
+	}
+	return own
+}
+
+// RemoveSpareBundle deletes the Vramless.app that installBundle once made in the
+// person's Applications folder. The whole app calls it, which takes its place. It
+// deletes nothing else: not a whole app, nor another program's.
+func RemoveSpareBundle(home string) error {
+	bundle := filepath.Join(home, "Applications", "Vramless.app")
+	if fi, err := os.Lstat(bundle); err != nil || !fi.IsDir() {
+		return nil // none, or a link to somewhere else
+	}
+	if _, err := os.Stat(filepath.Join(bundle, filepath.FromSlash(wholeCLI))); err == nil {
+		return nil
+	}
+	if _, err := os.Stat(filepath.Join(bundle, "Contents", "Resources", "stamp")); err != nil {
+		return nil // not one that installBundle made
+	}
+	if _, err := checkBundle(bundle, ""); err != nil {
+		return nil // another program's
+	}
+	return os.RemoveAll(bundle)
+}
+
 // installBundle makes <dir>/Vramless.app: the bundle macOS runs the
 // window from, with the window program inside and the CLI's path in
 // Resources, so the bundle can start the app again. It changes nothing

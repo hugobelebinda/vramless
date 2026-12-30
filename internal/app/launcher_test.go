@@ -280,3 +280,63 @@ func decodeExec(v string) string {
 	}
 	return c.String()
 }
+
+// TestOneVramlessInApplications: next to the whole app the made bundle goes out of
+// sight, and the whole app removes the one that was made before it.
+func TestOneVramlessInApplications(t *testing.T) {
+	home, program, _, icon, cli := bundleFixture(t)
+	fakeSign(t)
+	system, own := t.TempDir(), filepath.Join(home, "Applications")
+	made := filepath.Join(own, "Vramless.app")
+	whole := func(dir string) {
+		t.Helper()
+		path := filepath.Join(dir, "Vramless.app", filepath.FromSlash(wholeCLI))
+		if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte("cli"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	there := func(path string) bool { _, err := os.Stat(path); return err == nil }
+
+	if dir := bundleDir(home, system); dir != own {
+		t.Errorf("without the whole app the bundle goes to %s, want %s", dir, own)
+	}
+	if err := RemoveSpareBundle(home); err != nil {
+		t.Errorf("nothing to remove: %v", err)
+	}
+	if _, err := installBundle(own, program, cli, icon); err != nil {
+		t.Fatal(err)
+	}
+	whole(system)
+	if dir := bundleDir(home, system); dir != filepath.Join(home, ".vramless", "window") {
+		t.Errorf("next to the whole app the bundle goes to %s", dir)
+	}
+	if err := RemoveSpareBundle(home); err != nil || there(made) {
+		t.Errorf("the spare bundle is still there: %v", err)
+	}
+
+	// Another program's, and the whole app itself, stay.
+	if err := os.MkdirAll(filepath.Join(made, "Contents", "Resources"), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	for name, text := range map[string]string{"Info.plist": "com.example.other", "Resources/stamp": "x"} {
+		if err := os.WriteFile(filepath.Join(made, "Contents", filepath.FromSlash(name)), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := RemoveSpareBundle(home); err != nil || !there(made) {
+		t.Errorf("another program's bundle was removed (%v)", err)
+	}
+	if err := os.WriteFile(filepath.Join(made, "Contents", "Info.plist"), infoPlist, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	whole(own)
+	if err := RemoveSpareBundle(home); err != nil || !there(made) {
+		t.Errorf("the whole app was removed (%v)", err)
+	}
+	if dir := bundleDir(home, t.TempDir()); dir != filepath.Join(home, ".vramless", "window") {
+		t.Errorf("next to the whole app in the person's folder the bundle goes to %s", dir)
+	}
+}

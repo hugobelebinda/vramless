@@ -33,7 +33,7 @@ lipo -create -output "$app/Contents/MacOS/Vramless" "$work/arm64/vramless-window
 lipo -create -output "$app/Contents/Resources/bin/vramless" "$work/arm64/vramless" "$work/amd64/vramless"
 cp "$work/arm64/linux-amd64/vramless-agent" "$app/Contents/Resources/bin/linux-amd64/"
 cp "$root/LICENSE" "$app/Contents/Resources/"
-cp "$root/internal/notify/macos/Vramless.app/Contents/Resources/Vramless.icns" "$app/Contents/Resources/"
+cp "$root/internal/app/window/Vramless.icns" "$app/Contents/Resources/"
 cp "$root/internal/app/window/Info.plist" "$app/Contents/"
 plutil -replace CFBundleShortVersionString -string "$number" "$app/Contents/Info.plist"
 plutil -replace CFBundleVersion -string "$number" "$app/Contents/Info.plist"
