@@ -602,6 +602,18 @@ Why Vramless is built the way it is: each decision, the reason, and what was tur
 
 **Why.** A light that moved the same way for the whole start didn't tell a working start from a stuck one.
 
+## D51: A message is on the screen at once, and goes to the person's own model
+
+**Decision** (2026-12-29).
+
+- **Enter opens the task.** The message is drawn at once, with what it waits for: opencode, the models, the task's copy. A message sent while opencode starts goes out by itself. If it can't, the text goes back into the box with the reason.
+- **Never a hosted model by default.** A new task starts on the remembered model, or on Vramless's or the person's own. A model that opencode hosts is used only when the person chose it, and a task is never created without a model, since opencode would then pick one of its own.
+- **The list of models is waited for.** In a new folder opencode first answers with no models, or with its hosted ones only. The app asks again until the person's own are there.
+- **A task counts its own changes**, from the commit where its copy was made. Counting from the default branch gave a task all the work of the branch that the project was on.
+- **What is slow is logged.** A call of a second or more is a line in `app.log`, without its content.
+
+**Why.** In a new project the first message could be refused, or go to a model outside the person's account without a word. And nothing moved between Enter and the task, so the app felt slower than it was.
+
 ---
 
 ## Research behind the decisions

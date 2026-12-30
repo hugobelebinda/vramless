@@ -254,3 +254,64 @@ func TestSlug(t *testing.T) {
 		}
 	}
 }
+
+// The project is on a branch with work of its own: that isn't the task's.
+func TestATaskCountsOnlyItsOwnChanges(t *testing.T) {
+	t.Parallel()
+	dir := project(t)
+	gitIn(t, dir, "checkout", "-q", "-b", "feature")
+	write(t, dir, "feature.txt", "a\nb\nc\n")
+	gitIn(t, dir, "add", ".")
+	gitIn(t, dir, "commit", "-q", "-m", "feature")
+	s, _ := newGitServer(t, dir)
+	var made struct{ Directory, Branch string }
+	decodeJSON(t, ask(t, s, http.MethodPost, "/api/app/copy", body(t, map[string]string{"folder": dir, "name": "what model are you"})).Body.String(), &made)
+	read := func() (folderGit, []fileChange) {
+		t.Helper()
+		var g map[string]folderGit
+		var c []fileChange
+		at := url.QueryEscape(made.Directory)
+		decodeJSON(t, ask(t, s, http.MethodGet, "/api/app/git?dir="+at, "").Body.String(), &g)
+		decodeJSON(t, ask(t, s, http.MethodGet, "/api/app/changes?dir="+at, "").Body.String(), &c)
+		return g[made.Directory], c
+	}
+	if g, c := read(); g.Add != 0 || g.Del != 0 || c == nil || len(c) != 0 {
+		t.Errorf("a task that changed nothing: %+v %+v", g, c)
+	}
+	write(t, made.Directory, "a.txt", "one\ntwo\n")
+	write(t, made.Directory, "new.txt", "x\ny")
+	gitIn(t, made.Directory, "commit", "-q", "-a", "-m", "two")
+	check := func(when string) {
+		t.Helper()
+		g, c := read()
+		if g.Add != 3 || g.Del != 0 || len(c) != 2 {
+			t.Fatalf("%s: %+v %+v", when, g, c)
+		}
+		if c[0].File != "a.txt" || c[0].Additions != 1 || !strings.Contains(c[0].Patch, "\n+two") {
+			t.Errorf("%s: %+v", when, c[0])
+		}
+		if want := (fileChange{File: "new.txt", Additions: 2, Patch: "@@ -0,0 +1,2 @@\n+x\n+y\n"}); c[1] != want {
+			t.Errorf("%s: %+v, want %+v", when, c[1], want)
+		}
+	}
+	check("committed and new")
+
+	// The feature is merged, and the agent moves the task's branch onto main.
+	gitIn(t, dir, "checkout", "-q", "main")
+	gitIn(t, dir, "merge", "-q", "--no-ff", "-m", "merge", "feature")
+	write(t, dir, "later.txt", "later\n")
+	gitIn(t, dir, "add", ".")
+	gitIn(t, dir, "commit", "-q", "-m", "later")
+	gitIn(t, made.Directory, "rebase", "-q", "main")
+	check("rebased")
+}
+
+func TestOnlyACallThatTookLongIsLogged(t *testing.T) {
+	t.Parallel()
+	for path, want := range map[string]bool{"/api/app/copy": true, "/api/oc/session": true, "/api/app/folder": false, "/api/oc/event": false} {
+		r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, path, nil)
+		if tooLong(r, noticeable) != want || tooLong(r, noticeable-1) {
+			t.Errorf("%s: want %v, and never a fast one", path, want)
+		}
+	}
+}

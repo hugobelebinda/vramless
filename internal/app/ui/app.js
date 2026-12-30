@@ -26,7 +26,7 @@
   let queued = false;
   const schedule = () => { if (queued) return; queued = true; requestAnimationFrame(() => { queued = false; render(); }); };
   VR.set = patch => { Object.assign(S, patch); schedule(); };
-  VR.go = (view, extra) => VR.set(Object.assign({ view, menu: null }, extra));
+  VR.go = (view, extra) => VR.set(Object.assign({ view, menu: null, sending: null }, extra));
 
   VR.iconBtn = (icon, label, fn, on) => h("button", { class: "icon" + (on ? " on" : ""), "aria-label": label, title: label, onclick: fn }, I(icon, 16));
   VR.switch = (label, on, fn) => h("button", { class: "switch" + (on ? " on" : ""), role: "switch", "aria-checked": String(on), "aria-label": label, onclick: fn });

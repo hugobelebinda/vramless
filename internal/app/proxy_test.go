@@ -140,7 +140,6 @@ func TestProxyAllowList(t *testing.T) {
 		{"GET", "/api/oc/session/abc/message"},
 		{"GET", "/api/oc/vcs"},
 		{"GET", "/api/oc/vcs/status"},
-		{"GET", "/api/oc/vcs/diff"},
 		{"GET", "/api/oc/location"},
 		{"POST", "/api/oc/pty"},
 		{"PUT", "/api/oc/pty/pty_1"},

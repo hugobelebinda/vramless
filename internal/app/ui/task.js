@@ -115,7 +115,7 @@
     if (t.running && !t.asks.length && !openText) {
       const thinks = t.retry ? "" : thought(t);
       if (thinks) add(h("div", { class: "thought" + (movingTool ? "" : " working") + (seen.turn ? " turned" : ""), title: thinks }, I("brain", 15), h("span", { class: "name" }, thinks)));
-      else if (!movingTool) add(h("div", { class: "working" }, h("span", { class: "name" }, t.retry ? "Trying again: " + t.retry : "Working")));
+      else if (!movingTool) add(h("div", { class: "working" }, h("span", { class: "name" }, t.retry ? "Trying again: " + t.retry : t.step || "Working")));
     }
     if ((!t.running || t.asks.length) && S.changes.length) add(h("button", { class: "changed", onclick: () => VR.set({ panel: "changes" }) },
       h("span", { class: "grow" }, S.changes.length === 1 ? "1 file changed" : S.changes.length + " files changed"), VR.delta(...total(S.changes)), I("chevron-right", 14)));
@@ -174,7 +174,7 @@
     const value = S.drafts[key] || "", agent = t ? t.agent || "build" : S.newAgent, model = t ? t.model || S.defaultModel : VR.newModel(), who = VR.answers(S, model);
     const go = async () => {
       const text = (S.drafts[key] || "").trim();
-      if (!text) return;
+      if (!text || !onSend) return;
       S.drafts[key] = ""; // at once: a second Enter must not send it twice
       VR.set({});
       try { await onSend(text); }
@@ -193,7 +193,7 @@
           options: modelOptions(),
           pick: v => { const m = S.models.find(x => idOf(x) === v); VR.setModel(t, { providerID: m.providerID, id: m.id }); } }),
         t && t.running && !t.asks.length && !value.trim() ? h("button", { class: "send", "aria-label": "Stop", title: "Stop the agent", onclick: () => VR.stopTask(t) }, I("stop", 16))
-          : h("button", { class: "send", "aria-label": "Send", title: "Send (Enter)", disabled: !value.trim(), onclick: go }, I("arrow-up", 16)))),
+          : h("button", { class: "send", "aria-label": "Send", title: "Send (Enter)", disabled: !value.trim() || !onSend, onclick: go }, I("arrow-up", 16)))),
       h("div", { class: "under" }, VR.effortMenu(true, model, effort, v => VR.setEffort(t, v)), VR.accessMenu(true, access, v => VR.setAccess(t, v)), under)];
   }
 
@@ -242,7 +242,12 @@
     };
   };
 
+  // A new task on its way, drawn as the task it becomes: what is typed meanwhile goes along.
+  const sending = t => ({ project: VR.base(t.folder), title: "New task",
+    body: h("div", { class: "chat glow" }, h("aside", { class: "glance none" }), flow(t), h("div", { class: "dock" }, ask(t), box(null, "next", "Ask for a change", null, [h("span", { class: "grow" })]))) });
+
   VR.views.new = () => {
+    if (S.sending) return sending(S.sending);
     const h1 = h("h1", {}, "What should we work on?"), page = (...kids) => ({ title: "New task", body: h("div", { class: "body glow", "data-scroll": "new" }, h("div", { class: "start" }, h1, kids)) });
     if (!S.projects.length) return page(h("div", { style: "display:flex;justify-content:center" }, S.addProject.show ? VR.projectForm() : h("button", { class: "btn primary", disabled: S.picking, onclick: () => VR.pickProject() }, S.picking && h("span", { class: "spin" }), "Add a project")));
     const folder = S.project || S.projects[0], home = S.info && S.info.home, gh = S.github;

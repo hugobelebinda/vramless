@@ -261,7 +261,7 @@ test("Vramless's models come first, and only the catalog's from Bedrock", () => 
   same(ids(VR.modelGroups(null, models.slice(0, 1).concat(models.slice(3)))), [[], ["free", "mine"]], "before the setup is read");
   const start = (model, def) => (VR.startModel({ setup: s, models, prefs: { model }, defaultModel: def }) || {}).id;
   assert.equal(start(m("local", "mine"), null), "mine");
-  assert.equal(start(m("amazon-bedrock", "us.other"), m("opencode", "free")), "free", "a hidden one isn't used");
+  assert.equal(start(m("amazon-bedrock", "us.other"), m("opencode", "free")), "gpu", "neither a hidden one nor one that opencode hosts");
   assert.equal(start(null, m("amazon-bedrock", "us.other")), "gpu");
 });
 
@@ -348,4 +348,15 @@ test("a start of the GPU is a bar: its steps, its bytes, and never backwards", (
   assert.equal(VR.bootBar({ step: "gpu", refused: "last" }).text, "Waiting for your last GPU to turn off");
   assert.equal(VR.bootBar({ step: "load", crashes: 1 }).text, "The model crashed, trying again");
   assert.ok(VR.bootFill(plain.at(-1), { step: "gpu" }).fill < .1, "AWS took the machine away");
+});
+
+test("a new task never starts on a model that opencode hosts, unless the person chose it", () => {
+  const m = (providerID, id) => ({ providerID, id, name: id, enabled: true }), hosted = m("opencode", "big-pickle"), gpu = m("vramless", "qwen4-35b"), mine = m("local", "mine");
+  const state = (models, defaultModel, model = null) => ({ setup: { configured: true, models: [], frontier: [], bedrock: [] }, models, defaultModel, prefs: { model } });
+  assert.equal(VR.startModel(state([hosted], hosted)), null, "a new folder's first answer");
+  same(VR.startModel(state([gpu, hosted], hosted)), { providerID: "vramless", id: "qwen4-35b" });
+  same(VR.startModel(state([mine, hosted], hosted)), { providerID: "local", id: "mine" });
+  same(VR.startModel(state([gpu, hosted], gpu, { providerID: "opencode", id: "big-pickle" })), { providerID: "opencode", id: "big-pickle" });
+  assert.ok(!VR.modelsWhole({ configured: true }, []) && !VR.modelsWhole({ configured: true }, [hosted, mine]) && VR.modelsWhole({ configured: true }, [hosted, gpu]));
+  assert.ok(!VR.modelsWhole({ configured: false }, [hosted]) && VR.modelsWhole({ configured: false }, [hosted, mine]));
 });

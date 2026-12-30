@@ -1,15 +1,19 @@
 package app
 
 import (
+	"bufio"
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -53,7 +57,7 @@ type folderGit struct {
 	Branch  string `json:"branch"`  // empty when it isn't a repository
 	Default string `json:"default"` // main, as origin or the repository names it
 	Copy    bool   `json:"copy"`    // a task's own copy (git worktree)
-	Add     int    `json:"add"`     // lines against the default branch in a copy, else uncommitted
+	Add     int    `json:"add"`     // lines since the task started in a copy, else uncommitted
 	Del     int    `json:"del"`
 	Copies  string `json:"copies,omitempty"` // for a project: the folder its tasks' copies are in
 }
@@ -109,15 +113,73 @@ func (s *server) defaultBranch(ctx context.Context, dir string) string {
 	return ""
 }
 
-// base is the commit a copy's changes are counted from: where its branch left
-// the default one.
+// base is the commit a copy's changes are counted from: where the task
+// started, or where its branch left the default one when that is later (the
+// agent rebased it). The project may itself be on a branch with work of its
+// own, which isn't the task's.
 func (s *server) base(ctx context.Context, dir, branch string) string {
-	for _, ref := range []string{"origin/" + branch, branch} {
-		if out, err := s.git(ctx, dir, "merge-base", "HEAD", ref); err == nil && out != "" {
-			return out
+	refs := []string{s.copiedFrom(ctx, dir)}
+	if branch != "" {
+		refs = append(refs, "origin/"+branch, branch) // either may be behind the other
+	}
+	var from []string
+	for _, ref := range refs {
+		if ref == "" {
+			continue
+		}
+		if out, err := s.git(ctx, dir, "merge-base", "HEAD", ref); err == nil && out != "" && !slices.Contains(from, out) {
+			from = append(from, out)
 		}
 	}
+	if len(from) == 0 {
+		return "HEAD"
+	}
+	if len(from) > 1 {
+		// Leaves out a commit that another one already contains.
+		if out, err := s.git(ctx, dir, append([]string{"merge-base", "--independent"}, from...)...); err == nil && out != "" {
+			if last := strings.Fields(out); !slices.Contains(last, from[0]) {
+				return last[0]
+			}
+		}
+	}
+	return from[0]
+}
+
+// copiedFrom is the commit a copy was made at: the first line of the copy's
+// own log of HEAD, which git writes with the copy. Empty once git has dropped
+// that line (after 90 days).
+func (s *server) copiedFrom(ctx context.Context, dir string) string {
+	path, err := s.git(ctx, dir, "rev-parse", "--git-path", "logs/HEAD")
+	if err != nil {
+		return ""
+	}
+	if !filepath.IsAbs(path) {
+		path = filepath.Join(dir, path)
+	}
+	f, err := os.Open(path) //nolint:gosec // G304: git's own file of the person's project
+	if err != nil {
+		return ""
+	}
+	defer func() { _ = f.Close() }()
+	line, _ := bufio.NewReader(io.LimitReader(f, 4096)).ReadString('\n')
+	if part := strings.Fields(line); len(part) > 1 && strings.Trim(part[0], "0") == "" && strings.Trim(part[1], "0123456789abcdef") == "" {
+		return part[1]
+	}
+	return ""
+}
+
+// from is the commit a folder's changes are counted from: a copy's base, and
+// in the project's own folder the last commit.
+func (s *server) from(ctx context.Context, dir string, copied bool, branch string) string {
+	if copied {
+		return s.base(ctx, dir, branch)
+	}
 	return "HEAD"
+}
+
+func (s *server) isCopy(dir string) bool {
+	rel, err := filepath.Rel(s.copiesDir(), dir)
+	return err == nil && filepath.IsLocal(rel)
 }
 
 // maxUntracked is how many new files the line count opens, and maxCounted how
@@ -129,8 +191,7 @@ const (
 
 func (s *server) folderGit(ctx context.Context, dir string) folderGit {
 	var g folderGit
-	rel, err := filepath.Rel(s.copiesDir(), dir)
-	if g.Copy = err == nil && filepath.IsLocal(rel); !g.Copy {
+	if g.Copy = s.isCopy(dir); !g.Copy {
 		g.Copies = s.copiesOf(dir)
 	}
 	branch, err := s.git(ctx, dir, "symbolic-ref", "--short", "HEAD")
@@ -138,11 +199,7 @@ func (s *server) folderGit(ctx context.Context, dir string) folderGit {
 		return g
 	}
 	g.Branch, g.Default = branch, s.defaultBranch(ctx, dir)
-	from := "HEAD"
-	if g.Copy && g.Default != "" {
-		from = s.base(ctx, dir, g.Default)
-	}
-	out, err := s.git(ctx, dir, "diff", "--numstat", from)
+	out, err := s.git(ctx, dir, "diff", "--numstat", s.from(ctx, dir, g.Copy, g.Default))
 	if err != nil {
 		return g // no commit yet
 	}
@@ -152,9 +209,15 @@ func (s *server) folderGit(ctx context.Context, dir string) folderGit {
 			g.Add, g.Del = g.Add+a, g.Del+d
 		}
 	}
+	s.eachNew(ctx, dir, func(_ string, data []byte) { g.Add += countLines(data) })
+	return g
+}
+
+// eachNew calls do with each new text file that git doesn't know yet.
+func (s *server) eachNew(ctx context.Context, dir string, do func(name string, data []byte)) {
 	fresh, err := s.git(ctx, dir, "ls-files", "--others", "--exclude-standard", "-z")
 	if err != nil {
-		return g
+		return
 	}
 	for i, name := range strings.Split(strings.Trim(fresh, "\x00"), "\x00") {
 		if name == "" || i >= maxUntracked {
@@ -165,14 +228,92 @@ func (s *server) folderGit(ctx context.Context, dir string) folderGit {
 			!info.Mode().IsRegular() || info.Size() > maxCounted {
 			continue
 		}
-		if data, err := os.ReadFile(path); err == nil && !strings.ContainsRune(string(data), 0) { //nolint:gosec // G703: as above
-			g.Add += strings.Count(string(data), "\n")
-			if len(data) > 0 && data[len(data)-1] != '\n' {
-				g.Add++
-			}
+		if data, err := os.ReadFile(path); err == nil && !bytes.ContainsRune(data, 0) { //nolint:gosec // G703: as above
+			do(name, data)
 		}
 	}
-	return g
+}
+
+func countLines(data []byte) int {
+	n := bytes.Count(data, []byte("\n"))
+	if len(data) > 0 && data[len(data)-1] != '\n' {
+		n++
+	}
+	return n
+}
+
+// fileChange is one file in the Changes panel. A patch that is too long is
+// left out, and the counts stay.
+type fileChange struct {
+	File      string `json:"file"`
+	Patch     string `json:"patch"`
+	Additions int    `json:"additions"`
+	Deletions int    `json:"deletions"`
+}
+
+// maxPatch is how long one file's patch may be, and maxPatches all of them.
+const (
+	maxPatch   = 256 << 10
+	maxPatches = 4 << 20
+)
+
+// changes lists what folderGit counts, file by file.
+func (s *server) changes(ctx context.Context, dir string) []fileChange {
+	out := []fileChange{}
+	copied, branch := s.isCopy(dir), ""
+	if copied {
+		branch = s.defaultBranch(ctx, dir)
+	}
+	from := s.from(ctx, dir, copied, branch)
+	diff := func(how string) (string, error) {
+		return s.run(ctx, dir, "git", "-c", "core.quotePath=false", "diff", "--no-ext-diff", "--no-color", "--no-renames", how, from)
+	}
+	left := maxPatches
+	add := func(f fileChange) {
+		if len(f.Patch) > min(maxPatch, left) {
+			f.Patch = ""
+		}
+		left -= len(f.Patch)
+		out = append(out, f)
+	}
+	if stat, err := diff("--numstat"); err == nil && stat != "" {
+		var patches []string
+		if text, err := diff("--patch"); err == nil {
+			// Inside a patch every line starts with a sign, so this starts a file.
+			patches = strings.Split("\n"+text, "\ndiff --git ")[1:]
+		}
+		rows := strings.Split(strings.TrimSpace(stat), "\n")
+		for i, row := range rows {
+			part := strings.SplitN(row, "\t", 3)
+			if len(part) < 3 {
+				continue
+			}
+			f := fileChange{File: part[2]}
+			f.Additions, _ = strconv.Atoi(part[0]) // "-" for a binary file
+			f.Deletions, _ = strconv.Atoi(part[1])
+			if len(patches) == len(rows) {
+				f.Patch = "diff --git " + patches[i]
+			}
+			add(f)
+		}
+	}
+	s.eachNew(ctx, dir, func(name string, data []byte) {
+		n := countLines(data)
+		text := strings.TrimSuffix(string(data), "\n")
+		add(fileChange{File: name, Additions: n, Patch: fmt.Sprintf("@@ -0,0 +1,%d @@\n+%s\n", n, strings.ReplaceAll(text, "\n", "\n+"))})
+	})
+	return out
+}
+
+// changesHandler answers GET /api/app/changes?dir=… with the folder's changes.
+func (s *server) changesHandler(w http.ResponseWriter, r *http.Request) {
+	dir := r.URL.Query().Get("dir")
+	if !s.folderOK(w, dir) {
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
+	defer cancel()
+	writeJSON(w, http.StatusOK, s.changes(ctx, filepath.Clean(dir)))
 }
 
 // gitHandler answers GET /api/app/git?dir=…&dir=… with each folder's branch

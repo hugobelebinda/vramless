@@ -12,6 +12,7 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
+	"time"
 )
 
 // maxJSONBody is the limit for the JSON bodies the app itself takes
@@ -180,10 +181,10 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		case !methodIs(r, route.methods...):
 			methodNotAllowed(w)
 		default:
-			s.slow.patiently(w, r, answerWithin, route.serve)
+			s.slow.patiently(w, r, answerWithin, s.timed(route.serve))
 		}
 	case strings.HasPrefix(r.URL.Path, "/api/oc/"):
-		s.serveOc(w, r)
+		s.timed(s.serveOc)(w, r)
 	case strings.HasPrefix(r.URL.Path, "/api/"):
 		http.NotFound(w, r)
 	default:
@@ -198,6 +199,27 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		http.FileServerFS(s.ui).ServeHTTP(w, r)
 	}
+}
+
+// noticeable is how long a call may take before the log says so.
+const noticeable = time.Second
+
+// timed writes a call that took long to the log, so that a slow app can be
+// looked into: its path, never what was asked or answered.
+func (s *server) timed(serve http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		start := time.Now()
+		serve(w, r)
+		if d := time.Since(start); s.log != nil && tooLong(r, d) {
+			s.log.Info("slow", slog.String("call", r.Method+" "+r.URL.Path), slog.Int64("ms", d.Milliseconds()))
+		}
+	}
+}
+
+// tooLong leaves out the folder dialog, which waits for the person, and the
+// calls that stay open.
+func tooLong(r *http.Request, d time.Duration) bool {
+	return d >= noticeable && r.URL.Path != "/api/app/folder" && r.URL.Path != "/api/oc/event" && r.Header.Get("Upgrade") == ""
 }
 
 type appRoute struct {
@@ -229,6 +251,7 @@ func (s *server) appRoutes() map[string]appRoute {
 		"/api/app/usage":          {s.usageHandler, get},
 		"/api/app/account":        {s.accountHandler, get},
 		"/api/app/git":            {s.gitHandler, get},
+		"/api/app/changes":        {s.changesHandler, get},
 		"/api/app/copy":           {s.copyHandler, post},
 		"/api/app/github":         {s.githubHandler, get},
 		"/api/app/github/pr":      {s.pullHandler, post},

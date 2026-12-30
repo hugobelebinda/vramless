@@ -35,6 +35,7 @@ VR.api = (() => {
     usage: days => send("/api/app/usage?days=" + days),
     account: () => send("/api/app/account"),
     git: dirs => send("/api/app/git?" + dirs.map(d => "dir=" + encodeURIComponent(d)).join("&")),
+    changes: dir => send("/api/app/changes?dir=" + encodeURIComponent(dir)),
     copy: (folder, name) => send("/api/app/copy", "POST", { folder, name }),
     github: fresh => send("/api/app/github" + (fresh ? "?fresh" : "")),
     createPull: (folder, title, body) => send("/api/app/github/pr", "POST", { folder, title, body }),

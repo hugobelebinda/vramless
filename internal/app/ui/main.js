@@ -130,25 +130,32 @@
     t.syncedAt = Date.now(); // events older than this are already in the fetch
   };
 
-  const loadModels = async folder => {
-    if (!VR.ocReady()) return;
-    let models = [], standard = null;
+  // opencode answers about a new folder before it has read its settings: at first nothing, then only the
+  // models it hosts itself, with one of them as the default. The list counts once the person's own are in it.
+  const listed = new Set(), asking = {}; // folders whose list is whole, and the ones being asked about
+  const loadModels = folder => VR.ocReady() ? asking[folder] = asking[folder] || readModels(folder).finally(() => { delete asking[folder]; }) : Promise.resolve();
+  const readModels = async folder => {
+    const own = VR.expectsOwn(S.setup), until = Date.now() + (own ? 10000 : 2000);
+    // The person's own GPU first, opencode's hosted models last.
+    const rank = m => m.providerID === "vramless" ? 0 : m.providerID === "opencode" ? 2 : 1;
     try {
-      const read = () => Promise.all([api.oc("/model", q(folder)), api.oc("/model/default", q(folder))]);
-      let [all, def] = await read();
-      // opencode reads a folder's settings the first time it is asked about it, after it answered.
-      for (let i = 0; i < 8 && !(all.data || []).length; i++) { await new Promise(r => setTimeout(r, 250)); [all, def] = await read(); }
-      // The person's own GPU first, opencode's hosted models last.
-      const rank = m => m.providerID === "vramless" ? 0 : m.providerID === "opencode" ? 2 : 1;
-      models = (all.data || []).filter(m => m.enabled !== false).sort((a, b) => rank(a) - rank(b));
-      standard = def.data ? { providerID: def.data.providerID, id: def.data.id } : null;
-    } catch { return; /* what is known stays */ }
-    if (folder === here()) VR.set({ models, defaultModel: standard });
+      for (;;) {
+        const [all, def] = await Promise.all([api.oc("/model", q(folder)), api.oc("/model/default", q(folder))]), list = all.data || [];
+        const late = Date.now() >= until, done = listed.has(folder) || VR.modelsWhole(S.setup, list) || late;
+        if (done && !(own && late)) listed.add(folder);
+        if (folder === here() && (done || (!own && list.length))) VR.set({
+          models: list.filter(m => m.enabled !== false).sort((a, b) => rank(a) - rank(b)),
+          defaultModel: def.data ? { providerID: def.data.providerID, id: def.data.id } : null
+        });
+        if (done) return;
+        await new Promise(r => setTimeout(r, 150));
+      }
+    } catch { /* what is known stays */ }
   };
-  // A copy's changes are against the branch it left; a shared folder's are the uncommitted ones.
+  // A copy's changes are those since the task started; a shared folder's are the uncommitted ones.
   const loadChanges = async folder => {
     let changes = [];
-    try { changes = (await api.oc("/vcs/diff", q(folder) + "&mode=" + (VR.within(folder, S.info && S.info.copies) ? "branch" : "working"))).data || []; } catch { /* not a repository */ }
+    try { changes = await api.changes(folder) || []; } catch { /* not a repository */ }
     if (folder === here()) VR.set({ changes });
   };
   let changesTimer; // several tools can finish at once
@@ -194,40 +201,60 @@
     VR.gpuAction("start");
   };
   let spare = null; // a copy made for a message that then failed, for the next try
-  VR.sendNewTask = async (text, folder, issue) => {
-    S.newError = null;
-    if (!VR.ocReady()) {
-      const p = VR.program("opencode"), wait = p && ["starting", "installing"].includes(p.state);
-      if (wait) VR.set({ newError: p.state === "starting" ? "opencode is still starting. Try again in a moment." : "opencode is still being installed." }); else VR.openDialog("opencode");
-      throw new Error("opencode isn't ready");
+  // Waits while opencode starts or is installed: the message goes out by itself. False when it isn't coming.
+  const ocThere = async say => {
+    while (!VR.ocReady()) {
+      const p = VR.program("opencode");
+      if (p && !["starting", "installing"].includes(p.state)) return false;
+      say(p && p.state === "installing" ? "Installing opencode" : "Starting opencode");
+      await new Promise(r => setTimeout(r, 100));
     }
+    return true;
+  };
+  // The task is on the screen at once, and says what it waits for.
+  VR.sendNewTask = async (text, folder, issue) => {
+    const mine = { id: "sending", folder, step: "Working", msgs: [{ kind: "user", id: "sending", text }], asks: [], running: true, location: { directory: folder } };
+    const say = step => { if (mine.step !== step) { mine.step = step; VR.set({}); } };
+    VR.set({ sending: mine, newError: null });
+    let copy = null;
     try {
+      if (!await ocThere(say)) { VR.openDialog("opencode"); throw new Error("Tasks need opencode."); }
       // Sent as soon as the page was there: what it depends on may still be on its way.
-      await Promise.all([S.gits[folder] || loadGits([folder]), S.models.length || loadModels(folder)]);
-      const agent = S.newAgent, model = withEffort(VR.newModel(), S.prefs.effort), own = {};
+      const branch = async () => (S.gits[folder] || {}).branch || (await loadGits([folder]), (S.gits[folder] || {}).branch);
+      if (!listed.has(folder)) say("Looking for your models");
+      const [onBranch] = await Promise.all([branch(), listed.has(folder) && S.models.length ? null : loadModels(folder)]);
+      const chosen = VR.newModel();
+      // Never without one: opencode would pick a model it hosts, and the code would leave this computer.
+      if (!chosen) throw new Error(VR.expectsOwn(S.setup) ? "Your models aren't there yet. Try again in a moment, or choose another model." : "Choose a model first, or set up your GPU.");
+      const agent = S.newAgent, model = withEffort(chosen, S.prefs.effort), own = {};
       let directory = folder;
-      if (!S.prefs.inplace && (S.gits[folder] || {}).branch) {
+      if (!S.prefs.inplace && onBranch) {
+        say("Making the task's own copy");
         try {
-          const c = spare && spare.folder === folder ? spare : { folder, ...await api.copy(folder, issue ? `${issue.n} ${issue.title}` : text) };
-          spare = c; directory = c.directory; own.branch = c.branch;
+          copy = spare && spare.folder === folder ? spare : { folder, ...await api.copy(folder, issue ? `${issue.n} ${issue.title}` : text) };
+          spare = null; directory = copy.directory; own.branch = copy.branch;
         } catch (e) { VR.toast("Working in the project's folder: " + e.message); }
       }
+      say("Working");
       if (issue) own.issue = issue.url;
       // An issue's text is someone else's: a task that starts from one asks before it runs a command.
       const access = issue && S.prefs.access === "full" ? "commands" : S.prefs.access;
-      const body = { location: { directory }, agent, permissions: VR.rulesOf(access), metadata: { vramless: own } };
-      if (model) body.model = model;
+      const body = { location: { directory }, agent, model, permissions: VR.rulesOf(access), metadata: { vramless: own } };
       if (issue) body.title = issue.title;
       const s = (await api.ocPost("/session", body)).data;
       try { await api.ocPost(`/session/${s.id}/prompt`, { text }); }
       catch (e) { api.ocDelete("/session/" + s.id).catch(() => {}); throw e; } // no empty task is left behind
-      spare = null;
       const t = takeSession(s);
       t.running = true;
+      if (!t.msgs.length) t.msgs = mine.msgs; // until opencode's own are read
       wake(model);
+      if (S.sending !== mine) return VR.set({}); // the person went on to something else
+      if (S.drafts.next) { S.drafts[s.id] = S.drafts.next; S.drafts.next = ""; }
       await VR.openTask(s.id);
     } catch (e) {
-      VR.set({ newError: e.message }); // the text goes back into the box, the error under it
+      spare = copy || spare;
+      if (S.sending === mine) VR.set({ sending: null, newError: e.message }); // the text goes back into the box, the error under it
+      else VR.toast(e.message);
       throw e;
     }
   };
@@ -378,7 +405,10 @@
   };
 
   // opencode is there: at the start, or once it was installed.
-  VR.ocStarted = () => { loadInfo().then(() => VR.set({})); connect(); };
+  VR.ocStarted = () => {
+    listed.clear(); // it reads every folder again
+    loadInfo().then(() => VR.set({})); connect();
+  };
 
   (async () => {
     VR.mount();

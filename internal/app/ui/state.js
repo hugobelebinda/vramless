@@ -42,6 +42,7 @@ VR.newState = () => ({
   project: null,          // the folder a new task goes to
   newAgent: "build",      // the agent a new task starts with
   newError: null,         // the error of the last new-task send, shown under the box
+  sending: null,          // a new task on its way, drawn like a task: {msgs, folder, step}
   drafts: {},             // box text, by key
   models: [],             // the enabled models of the open folder
   defaultModel: null,     // {providerID, id}
@@ -93,6 +94,10 @@ VR.bootFill = (was, b) => {
   const now = VR.bootBar(b);
   return was && now.step >= was.step && now.of === was.of ? { ...now, fill: Math.max(now.fill, was.fill) } : now;
 };
+
+// Vramless serves models of its own once there is a setup: its GPU's, or a frontier model's.
+VR.expectsOwn = setup => !!setup && !!setup.configured;
+VR.modelsWhole = (setup, models) => models.some(m => m.providerID === "vramless" || (!VR.expectsOwn(setup) && m.providerID !== "opencode"));
 
 // opencode's permissions, as three choices (mockup/data.js); the rules go to the session.
 VR.ACCESS = [
@@ -362,9 +367,10 @@ VR.modelGroups = (setup, models) => {
   return { vramless: [...own, ...bedrock], opencode: rest };
 };
 // The model a new task starts with: the remembered one while it can be chosen, opencode's default, or the first.
+// opencode's hosted models only when the person chose one: with them the code leaves the computer.
 VR.startModel = state => {
   const g = VR.modelGroups(state.setup, state.models), all = [...g.vramless, ...g.opencode], find = m => m && all.find(x => x.providerID === m.providerID && x.id === m.id);
-  const m = find(state.prefs.model) || find(state.defaultModel) || all[0];
+  const m = find(state.prefs.model) || [find(state.defaultModel), ...all].find(x => x && x.providerID !== "opencode");
   return m ? { providerID: m.providerID, id: m.id } : null;
 };
 // A model's brand has a logo in logos/. Amazon is last: its Bedrock ids name other brands' models too.

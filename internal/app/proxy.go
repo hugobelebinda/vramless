@@ -35,7 +35,6 @@ var (
 		{"session", "{id}", "message"},
 		{"vcs"},
 		{"vcs", "status"},
-		{"vcs", "diff"},
 		{"location"},
 		{"pty", "{id}", "connect"}, // a WebSocket: the terminal
 	}
