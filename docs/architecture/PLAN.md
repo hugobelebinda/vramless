@@ -28,6 +28,8 @@ As of 2026-12-30, the latest release is **v0.6.0**, the desktop app. Live checks
 | 11D | One stack on several computers | Yes | Parts were run (docs/live-checks.md); no box is ticked yet |
 | 11E | Windows notifications | Yes | A real handover, and Do Not Disturb |
 | 11F | Desktop app, the main way in | Yes | All of them |
+| 11G | The models you already have: accounts, your own hardware, helpers | No | |
+| 11H | The app on another computer | No | |
 | 12 | Team mode | Yes | None |
 | 12A | Tier picker | Yes | None |
 | 12B | More models | In part | Mistral 5 Nano on Team |
@@ -36,7 +38,7 @@ As of 2026-12-30, the latest release is **v0.6.0**, the desktop app. Live checks
 | 13B | Benchmarks of scale mode (after v1.0.0) | No | |
 | 14–17 | Faster cold starts, observability, evals, launch | No | |
 
-**Next:** v0.6.x, for what the first people who install it run into. After that v1.0.0, which means that the app is solid for one person or a small team (D65). The rest of its work is in [its milestone](https://github.com/momoElbn/vramless/milestone/1), one issue per phase. The open live checks have [issues](https://github.com/momoElbn/vramless/issues) too, for anyone with the machine or the account they need.
+**Next:** v0.6.x, for what the first people who install it run into. Then Phase 11G (v0.7.0) and Phase 11H (v0.8.0), so that the app also works with accounts and hardware the person already has. After that v1.0.0, which means that the app is solid for one person or a small team (D65). The rest of its work is in [its milestone](https://github.com/momoElbn/vramless/milestone/1), one issue per phase. The open live checks have [issues](https://github.com/momoElbn/vramless/issues) too, for anyone with the machine or the account they need.
 
 ---
 
@@ -1476,6 +1478,92 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
 - [ ] Linux, on a desktop: the same with the `.deb` or `.rpm`, from the applications menu.
 
 **Cost cap:** $0 to build; the live check is a normal `up`.
+
+---
+
+### Phase 11G — The models you already have
+
+**Status:** planned (D67, D68, D69).
+
+**Goal:** the app is useful without a GPU in AWS. A person connects the Claude, ChatGPT, Gemini or GitHub Copilot account they pay for, or the model server on their own computer, and one model can lead while others do the work: Claude plans and hands jobs to a local Qwen.
+
+**Why it is separate:** nothing in AWS, the gateway or the catalog changes. opencode already reaches all of these. This phase puts them in the window.
+
+**Needs:** Phase 11F. For Claude, opencode 2.2.3 or later and Claude Code 2.1.248 or later on the computer.
+
+**Changes**
+- **Accounts** (D67). Settings, and a step of the first run, list Claude, ChatGPT, Gemini and GitHub Copilot, each with Connect and Disconnect:
+
+  | Account | How it connects | What it uses |
+  |---|---|---|
+  | Claude | Anthropic's own program: `claude auth login`, then opencode's `claude-agent` | The person's Claude plan |
+  | ChatGPT | opencode's "Sign in with ChatGPT", in the browser | The person's ChatGPT plan |
+  | GitHub Copilot | opencode's device code, typed at GitHub | The person's Copilot plan |
+  | Gemini | An API key from Google AI Studio, or a Google AI Ultra plan | Billed per token, or the plan |
+
+  An API key for Claude and OpenAI works the same way as Gemini's. An account that opencode has already is there from the start.
+- **Contract.** `GET /api/app/accounts` → `[{"id": "claude"|"openai"|"google"|"copilot", "state": "none"|"connected"|"missing", "label", "problem"}]`; `missing` is Claude without Claude Code. `POST /api/app/accounts/connect {"id","how": "login"|"key","key"}`, `GET` and `DELETE` work as `/api/app/github/connect` does. `POST /api/app/accounts/disconnect {"id"}` → 204. They call opencode's `/api/integration` and `/api/credential` from Go. Neither is ever on the window's list of allowed paths: `GET /api/credential` returns the secrets themselves.
+- **Your own hardware** (D68). The setup's GPU step has a third choice, "My own computer". It looks for an OpenAI-compatible server on the usual ports of this computer (llama.cpp, Strata, LM Studio, Ollama, vLLM), or takes an address, and lists its models from `/v1/models`. It asks what the server doesn't say: the context, and whether the model reads pictures. It needs no AWS account.
+- **Contract.** `~/.vramless/config.yaml` gets `local: {url, models: [{id, name, context, images}]}`. The app gives it to opencode as the provider `vramless-local` in `OPENCODE_CONFIG_CONTENT`, so the person's own opencode config isn't touched. `GET /api/app/local` → what was found, `PUT` saves. A key for the server, if it wants one, goes where an account's does.
+- **Helpers** (D69). "Helpers" in the settings and in the model menu names the model that subagents run on: the same as the task (the default), or any model in the menu. The app adds one subagent, `helper`, with that model and a description that tells the lead to give it well-defined work, with the files, the limits and how to check it. At most two run at once on a local model, or the number the person sets. The box at the top right shows each helper with its model.
+- **The model menu** has three headings: Vramless, "Your computer" and "Your accounts", then opencode's hosted models. Each says where the code goes: "Your code goes to Anthropic, on your Claude plan".
+- **The GPU card** without AWS shows the local server instead: its model, and whether it answers. A daily limit (D61) counts only what AWS bills, and says so.
+- `docs/own-models.md`, and a line on the site's Privacy page.
+
+**Not in this version:** starting or stopping the local model server, downloading models, and Claude Code, Codex, Gemini CLI or Copilot CLI as agents of their own.
+
+**Done when**
+- [ ] Tests, with a pretend opencode: connect, cancel, a refused sign-in and disconnect for each account; a key is in no log, no file of Vramless and no answer to the window; `/api/oc/credential` and `/api/oc/integration` answer 404.
+- [ ] A local server is found, saved, gone and back again; one that isn't OpenAI-compatible says what is wrong.
+- [ ] On the real opencode, a task led by one model gives a job to `helper` on another, and the answer comes back (scripted models).
+- [ ] The first run ends in a working task with no AWS account.
+- [ ] Before a release that has a Connect button for Claude: Anthropic's answer on whether Vramless may offer it is in D67. Without a yes, the app only shows a Claude that the person connected in opencode themselves.
+- [ ] `make lint test` passes.
+
+**🟠 Live checks**
+- [ ] Each account, on a real one: connect, a task, disconnect.
+- [ ] Claude leads and a Qwen4 on the person's own graphics card does the edits, in a real repository.
+
+**Cost cap:** $0 on AWS.
+
+---
+
+### Phase 11H — The app on another computer
+
+**Status:** planned (D70).
+
+**Goal:** the window is on a laptop, and everything it works with is on the desktop at home: projects, agents, terminal, git and the local models.
+
+**Why it is separate:** 11G is useful on one computer. This opens a door into a computer that can run any command, so it gets a review of its own.
+
+**Needs:** Phase 11G.
+
+**Changes**
+- **A server without a window.** `vramless host` starts what `vramless app` does, without a window, and `vramless host --install` keeps it running from sign-in to sign-out with `internal/service`, as the gateway is (launchd, systemd, Windows' Task Scheduler). Settings has the same as a switch, "Let my other computers use this one". It is off by default. An app opened on that computer joins the running server, so both windows show the same tasks.
+- **Pairing.** The host shows its address and a code of 16 letters and digits, good for one computer and ten minutes, and gone after five wrong tries. The other computer enters both. Each side proves that it knows the code over that very TLS connection (`ExportKeyingMaterial`), so a computer in the middle is found out. Then they keep each other's public key, and the code is never used again.
+- **The connection** is TLS 1.3 with a key on both sides, checked against the paired one. The laptop's own local server speaks to the host and the window only to its own server, so every check of the app's contract (key, cookie, `Host`, `Origin`) stays as it is.
+- **Where it listens.** Only on private addresses: the home network's and a private network's such as Tailscale. It refuses a public address, and there is no setting to change that. It never opens a port in the router.
+- **What stays on the laptop:** the window, notifications, links that open in the browser, updates and the menu. **What moves to the host:** everything else. Signing in to AWS, GitHub or an account opens the page on the laptop when the service allows it, and else says to do it at the host.
+- **A switcher** at the top of the sidebar lists this computer and the paired ones, with their state. A project belongs to one computer. "Add a project" on a host lists the host's folders in the window, from the person's home folder, since the system's dialog would open on the wrong screen.
+- **When the line drops,** the agents go on. The window says "Connecting to <computer>", then shows what happened meanwhile. A task that waits for an approval waits.
+- **Removing a computer,** on either side, ends its connections at once. The host lists the paired computers with the time each was last there.
+- **Contract.** `~/.vramless/host.json` (this computer's key and the paired public keys) is for its owner only. `GET /api/app/hosts`, `POST /api/app/hosts/pair {"address","code"}`, `DELETE /api/app/hosts {"id"}`; on the host `GET` and `PUT /api/app/host` → `{"on","addresses","code","until","paired": [{"id","name","seen"}]}`, and `GET /api/app/folders?dir=…`. Changing `host` needs a window on that computer: a paired one can't let others in.
+- Both sides compare versions, and the older one says that it needs an update.
+
+**Not in this version:** a phone or a browser as the window, waking a computer that sleeps, a relay of ours, and more than one person on a host.
+
+**Done when**
+- [ ] Tests: no key, another key, a removed key, a wrong, used or old code, a computer in the middle, a public address, and a paired computer that asks to pair another are all refused.
+- [ ] Two servers on one machine: pair, a task with an edit and an approval, the terminal, the line cut and back, remove.
+- [ ] `vramless host --install` starts after a sign-in and is gone after `--uninstall`, in CI on macOS, Windows and Linux.
+- [ ] A security review of the change (`/security-review`), with its findings in the pull request.
+- [ ] `make lint test` passes.
+
+**🟠 Live checks**
+- [ ] A MacBook works on a Windows desktop at home, and over a private network from elsewhere: a task, its terminal, a folder, a pull request.
+- [ ] The laptop sleeps during a task and shows its result after waking.
+
+**Cost cap:** $0.
 
 ---
 

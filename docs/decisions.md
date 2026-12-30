@@ -781,6 +781,52 @@ Why Vramless is built the way it is: each decision, the reason, and what was tur
 
 **Turned down.** Joining by default without asking (it shares a GPU and a name with others). Showing the team's GPU and one's own at the same time (opencode has one provider named vramless, and one gateway is what the card can explain). Changing the team's GPU in the app (it turns the GPU off for everyone).
 
+## D67: The person's own accounts, through opencode
+
+**Decision.** (2026-12-30) The app connects the Claude, ChatGPT, Gemini and GitHub Copilot accounts that a person has. The sign-in and the requests are opencode's, or for Claude those of Claude Code itself. Vramless makes no request to these services of its own, and its gateway stays out of it.
+- **Vramless never keeps the secret.** A sign-in stays in opencode's or Claude Code's own store. A pasted API key passes through the app's local server once, to opencode's store, and is never logged or written by Vramless. These keys aren't in SSM, since they must work without AWS: `CLAUDE.md` gets that exception with Phase 11G.
+- **The app says where the code goes.** These models are outside the person's cloud. They are never a default, never the fallback, and have a heading of their own.
+
+**Why.** People already pay for these plans, and T3 Code and opencode let them use them. An app that can't would be a second app next to the first.
+
+**Checked on 2026-12-30,** with opencode 2.6.7 and Claude Code 2.1.358 on Windows. opencode lists a sign-in for each of them. Connected to Claude Code's own sign-in, Claude Haiku answered in the released app's window without a change to it.
+
+**What each service allows,** read the same day:
+- **Claude.** Anthropic lets a person sign in to the unmodified Claude Code with their own plan. It doesn't let another product offer a claude.ai login "unless previously approved". opencode runs the real Claude Code, and its authors say that Anthropic gave them permission; Anthropic hasn't said so in public, and nothing says that it covers an app built on opencode. So Vramless asks Anthropic before a release has a Connect button for Claude.
+- **Gemini.** Google forbids using Gemini CLI's sign-in from other software, and that sign-in no longer takes the free, Pro and Ultra plans. opencode offers a Google AI Ultra plan as a pilot, whose prompts Google may read and train on, or an API key. The app recommends the key.
+- **ChatGPT and GitHub Copilot** have a sign-in in opencode for the person's plan.
+
+**Known limit.** Claude through opencode uses opencode's tools and permissions. It reads `AGENTS.md` and opencode's skills, not `CLAUDE.md`, hooks, MCP servers or memory of Claude Code.
+
+**Turned down.** Running Claude Code, Codex, Gemini CLI and Copilot CLI as agents of their own, as T3 Code does: four sets of tools, permissions and histories in one window, where opencode has one. It can come later through the Agent Client Protocol, which has an adapter or a mode for each. Copying a plan's token into Vramless: the services forbid it, and it is a secret to keep.
+
+## D68: The person's own hardware is a place like AWS
+
+**Decision.** (2026-12-30) The setup offers "My own computer" next to a GPU in AWS and a team's. Vramless finds a model server that runs there and uses it. It doesn't install, start or tune one.
+
+**Why.** Someone with a good graphics card needs the app, not a rented GPU, and the app without AWS is the shortest way to try Vramless. Model servers differ by card, driver and system, and people who have one have chosen it.
+
+**Turned down.** Sending local requests through the gateway: it would add usage counts and a fallback, but needs a stack today. Shipping a model server of our own: a second product to support.
+
+## D69: One model leads, others help
+
+**Decision.** (2026-12-30) A person can name the model that subagents run on. The app gives opencode one more subagent, `helper`, on that model. The model of the task decides when to use it.
+
+**Why.** A strong model is good at splitting work and checking it, and a local one does the edits for free. People do this by hand already, with one agent in a terminal that starts others.
+
+**Checked on 2026-12-30,** opencode 2.6.7: Claude Haiku, on a Claude plan, gave a job to a subagent on an OpenAI-compatible server on the same computer, waited for it and used its answer. The server was a scripted one, so this says nothing about how well a local model does the work.
+
+## D70: The window can be on another computer
+
+**Decision.** (2026-12-30) `vramless host` runs the app's server without a window, and a paired computer shows it. The laptop's window talks to the laptop's own server, which talks to the host over TLS with a key on both sides.
+- **Paired means trusted with everything.** Whoever has a paired computer can run any command on the host, as with SSH. So it is off by default, pairing starts at the host, only the host can let another computer in, and either side can end it.
+- **Private networks only.** The host never listens on a public address. Away from home a private network such as Tailscale does that part.
+- **The key is a file** for its owner only, as SSH's is: the exception to "secrets never go in files", since the host must start without anyone there. `CLAUDE.md` gets it with Phase 11H.
+
+**Why.** The app is already a page and a server, so the server can be elsewhere. The desktop has the graphics card, the projects and the power supply. The laptop has the person.
+
+**Turned down.** Opening the server's port as it is: its checks are for one computer, and a cookie over plain HTTP can be read by others on the network. A relay of ours: code would pass through a server of the maker's. SSH as the way in: Windows desktops rarely run it, and setting it up is what the app should spare people. A short code of six digits: a computer in the middle could try them all.
+
 ---
 
 ## Research behind the decisions
@@ -830,6 +876,7 @@ What was checked, and when. These are notes of their date, not today's state: pr
 - Bedrock open-weight models and OpenAI-compatible endpoints: https://aws.amazon.com/about-aws/whats-new/2026/02/amazon-bedrock-adds-support-six-open-weights-models
 - vLLM Run:ai Model Streamer: https://docs.vllm.ai/en/stable/models/extensions/runai_model_streamer/
 - opencode providers: https://opencode.ai/docs/providers
+- The person's own accounts (checked 2026-12-30): [opencode's Claude Agent](https://opencode.ai/docs/claude-agent), [Claude Code: legal and compliance](https://code.claude.com/docs/en/legal-and-compliance), [Claude Agent SDK](https://code.claude.com/docs/en/agent-sdk/overview), [the SDK with a Claude plan](https://support.claude.com/en/articles/15036540-use-the-claude-agent-sdk-with-your-claude-plan), [what is known of opencode's permission](https://cellcog.ai/blog/opencode-claude-subscription/), [Gemini CLI: terms](https://github.com/google-gemini/gemini-cli/blob/main/docs/resources/tos-privacy.md), [Agent Client Protocol: agents](https://agentclientprotocol.com/get-started/agents)
 - OpenRouter (checked 2026-12-16): [connect flow, OAuth with PKCE](https://openrouter.ai/docs/use-cases/oauth-pkce), [zero data retention](https://openrouter.ai/docs/features/zdr), [provider routing](https://openrouter.ai/docs/features/provider-routing), [limits and key info](https://openrouter.ai/docs/api-reference/limits), [errors](https://openrouter.ai/docs/api-reference/errors), [app attribution](https://openrouter.ai/docs/app-attribution), [FAQ: credits, fees, logging](https://openrouter.ai/docs/faq)
 - Epoch AI benchmark data, CC BY 4.0 (checked 2026-12-16): https://epoch.ai/benchmarks/use-this-data
 - Alternatives checked 2026-12-16 (D20): [Fireworks on AWS Marketplace](https://aws.amazon.com/marketplace/pp/prodview-xjyibdnkmirz6), [OpenCode Zen terms](https://opencode.ai/legal/terms-of-service), [Hugging Face Inference Providers](https://huggingface.co/docs/inference-providers/index), [Vercel AI Gateway zero retention](https://vercel.com/docs/ai-gateway/security-and-compliance/zdr), [Cloudflare AI Gateway Unified Billing](https://developers.cloudflare.com/ai-gateway/features/unified-billing/index.md), [Arena terms](https://help.arena.ai/articles/5629909088-terms-of-use)
