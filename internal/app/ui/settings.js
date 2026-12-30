@@ -143,7 +143,7 @@
         copiesRow()),
       sect("Other computers", VR.computerRows()),
       sect("This app", line("Notifications", "When a task finishes or needs you, and when your GPU is ready or about to turn off", VR.switch("Notifications", !p.quiet, () => VR.setPref({ quiet: !p.quiet }))),
-        !VR.hostNow(S) && line("Start over", "Forget your projects and settings, and show the first setup again", h("button", { class: "btn plain", onclick: () => VR.openDialog("startOver") }, "Start over"))),
+        !VR.hostNow(S) && line("Start over", "Forget your projects and settings, and show the first setup again", h("button", { class: "btn danger", onclick: () => VR.openDialog("startOver") }, "Start over"))),
       S.projects.length > 0 && sect("Projects", S.projects.map(f => line(VR.base(f), VR.shortPath(f, S.info && S.info.home), h("button", { class: "btn plain", title: "The folder stays on your computer", "aria-label": "Remove " + VR.base(f) + " from the list", onclick: () => VR.removeProject(f) }, "Remove")))),
       sect("Connected", programRows()),
       sect("Your own editor", line("The vramless command", S.info && S.info.command === false ? "Use the same GPU with opencode in your editor or terminal" : "Run vramless up in a project folder: it opens opencode there, on the same GPU", S.info && S.info.command === false && h("button", { class: "btn", onclick: VR.installCommand }, "Install"))),
