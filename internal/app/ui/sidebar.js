@@ -46,6 +46,7 @@
     const page = (icon, name, tab, n) => h("button", { class: "page-row" + (S.view === "github" && S.tab === tab ? " on" : ""), onclick: () => VR.openGitHub(tab) }, I(icon, 15), h("span", { class: "grow" }, name), n != null && h("span", { class: "when" }, n));
     return h("aside", { class: "side" },
       h("div", { class: "top" },
+        h("img", { class: "mark", src: "logo.svg", width: 19, height: 19, alt: "Vramless" }),
         h("label", { class: "find", title: VR.keyName("K") }, I("search", 15), h("input", { "data-key": "search", placeholder: "Search", "aria-label": "Search tasks and projects", value: S.query, oninput: e => VR.set({ query: e.target.value }) })),
         VR.menu({ key: "show", label: "Filter tasks", icon: "filter", iconOnly: true, value: S.show, options: SHOW, pick: v => VR.set({ show: v }) }),
         VR.iconBtn("compose", "New task", () => VR.openNew(), S.view === "new")),

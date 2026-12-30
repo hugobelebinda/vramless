@@ -79,7 +79,8 @@ textarea.field { height: auto; padding: 8px 10px; resize: vertical; }
 /* sidebar */
 .side { width: 292px; flex: none; display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--line); }
 .top { height: 44px; flex: none; display: flex; align-items: center; gap: 2px; padding: 0 8px 0 0; }
-.find { display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0; height: 100%; padding-left: 17px; color: var(--muted); cursor: text; }
+.find { display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0; height: 100%; padding-left: 12px; color: var(--muted); cursor: text; }
+.top .mark { flex: none; margin-left: 15px; }
 .find input { flex: 1; min-width: 0; height: 28px; background: none; border: 0; padding: 0; outline: none; color: var(--ink); font-size: var(--text); }
 .find input::placeholder { color: var(--muted); }
 .tasks { flex: 1; overflow-y: auto; min-height: 0; padding: 2px 8px 12px; }
