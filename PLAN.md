@@ -526,6 +526,15 @@ type GPUStatus struct {
 	Problem  string   `json:"problem,omitempty"`
 	Fix      string   `json:"fix,omitempty"`       // the command that fixes it
 	SignIn   bool     `json:"sign_in,omitempty"`   // signing in to AWS fixes it
+	Boot     *GPUBoot `json:"boot,omitempty"`      // while it starts
+}
+type GPUBoot struct {
+	Step    string `json:"step"`              // aws, copy, gpu, boot, files, load: in this order
+	First   bool   `json:"first,omitempty"`   // this start copies the model into the person's account: it has the copy step
+	Copied  int64  `json:"copied,omitempty"`  // bytes, in copy and files
+	Total   int64  `json:"total,omitempty"`   // 0 when the size isn't known
+	Seconds int    `json:"seconds,omitempty"` // how long boot, files or load has lasted
+	Refused string `json:"refused,omitempty"` // in gpu, why AWS gives none yet: capacity or quota
 }
 type Stack interface {                     // implemented in cmd/vramless; the types are in internal/app/stack.go
 	Setup(ctx context.Context) (Setup, error)               // reads files only
@@ -1410,7 +1419,7 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
 - **A task.** The conversation as it is written, each tool call as one line that opens, the approval of a command, Build or Plan (with hybrid on, Plan uses the frontier model), who answers now, a menu with Vramless's models and opencode's apart and only the catalog's from Bedrock (D48), the effort, the permissions, the branch, the cost, Stop, the changes, and the pull request. While the agent works, one sentence of what it thinks; at the top right, a box with the branch, the changes, the pull request and the subagents (D47).
 - **Permissions** are opencode's rules, set on the session: ask for everything, ask before commands (the default), full access. "Always allow" says the pattern opencode saves. opencode's question form is off: the agent asks in its answer. A task started from an issue asks before commands even where new tasks have full access, since the issue is someone else's text.
 - **Setup.** One screen: a GPU and a region by AWS's score and price, Canada only, the model, and the frontier model. It opens the first time and from the settings, on a GPU and a context that the account's Spot quota allows; what needs more is grey, and a line says the quota, the one recommended (what every GPU here fits in) and links to AWS's page. Save keeps the choice without starting it, and the GPU card then starts it in one click. Start, here or on that card, is the only thing in the app that creates resources in AWS, and the screen says so. "Delete from AWS" asks once more, and keeps the model's files unless the person says otherwise.
-- **GPU card.** The state, Start, Stop, the idle time and what today cost. A message for the GPU's model starts a GPU that is off.
+- **GPU card.** The state, Start, Stop, the idle time and what today cost. A start is a bar that fills, with the step it is on and the bytes copied, from what AWS and the agent report (D50). A message for the GPU's model starts a GPU that is off.
 - **GitHub, usage, settings and the terminal** as in the mockup. The terminal is a shell of opencode in the task's folder, drawn by xterm.js 6.0.0 and its fit add-on 0.11.0 (MIT), whose files and licence are in `internal/app/ui/vendor/xterm`.
 
 **Not in this version:** answering a review, cloning a repository, deleting a task's copy, and changing a team's GPU. The effort doesn't reach the GPU's own model yet, and the menu says so.

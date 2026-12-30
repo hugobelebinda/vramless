@@ -4,6 +4,9 @@
 .gpu .prob { margin-top: 6px; overflow-wrap: anywhere; } .gpu .prob code { font-size: var(--xs); }
 .gpu.none .word { color: var(--ink); }
 /* while the GPU starts: light moving through the cells, since AWS says no percentage */
+.gpu .cells.boot { display: flex; } .gpu .cells.boot i { flex: none; transition: width .6s; }
+.gpu .cells.boot b { width: 6px; flex: none; background: var(--c); animation: pulse 1.4s ease-in-out infinite; }
+.gpu .step { display: flex; gap: 8px; color: var(--ink); margin-bottom: 2px; } .gpu .step .num { color: var(--faint); }
 .gpu .cells.moving { overflow: hidden; }
 .gpu .cells.moving i { width: 25%; animation: gpu-slide 1.4s ease-in-out infinite alternate; }
 @keyframes gpu-slide { from { transform: translateX(-60%); } to { transform: translateX(360%); } }

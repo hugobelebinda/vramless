@@ -333,3 +333,17 @@ test("the first run: who gets it, its steps, and what each still needs", () => {
   assert.ok(!done("aws") && !done("aws", { account: { account: "", problem: "x" } }) && done("aws", { account: { account: "9012" } }));
   assert.ok(!done("github") && !done("github", { github: { sign_in: true } }) && !done("github", { github: { problem: "offline" } }) && done("github", { github: { repos: [] } }));
 });
+
+test("a start of the GPU is a bar: its steps, its bytes, and never backwards", () => {
+  const walk = steps => { let was = null; return steps.map(b => (was = VR.bootFill(was, b))); };
+  const plain = walk([{ step: "aws" }, { step: "gpu" }, { step: "boot", seconds: 0 }, { step: "boot", seconds: 90 }, { step: "files", seconds: 60 }, { step: "files", copied: 1e9, total: 20e9 }, { step: "files", copied: 20e9, total: 20e9 }, { step: "load", seconds: 3600 }]);
+  plain.forEach((b, i) => assert.ok(!i || b.fill >= plain[i - 1].fill, `${i} went back`));
+  assert.ok(plain.at(-1).fill <= 1 && plain[5].fill === plain[4].fill, "few bytes don't take back what the time gave");
+  assert.equal(plain[5].text, "Downloading the model, 1.0 of 20.0 GB");
+  assert.equal(`${plain[1].step}/${plain[1].of} ${plain[1].text}`, "2/5 Waiting for a GPU");
+  const first = walk([{ step: "aws" }, { step: "copy", first: true, copied: 10e9, total: 20e9 }, { step: "gpu", first: true, refused: "capacity" }, { step: "load", first: true }]);
+  assert.equal(first.map(b => b.step + "/" + b.of).join(" "), "1/5 2/6 3/6 6/6");
+  assert.equal(first[1].fill, .25);
+  assert.equal(first[2].text, "No GPU free at AWS, still asking");
+  assert.ok(VR.bootFill(plain.at(-1), { step: "gpu" }).fill < .1, "AWS took the machine away");
+});

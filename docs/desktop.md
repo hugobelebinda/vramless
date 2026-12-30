@@ -34,7 +34,7 @@ With GitHub connected you can start a task from an issue, open a pull request an
 
 ## Your GPU
 
-The card at the bottom left shows whether your GPU is on, with **Start** and **Stop**, and what today cost. The GPU turns itself off after 15 minutes without a request, even if the app is closed or your computer is asleep.
+The card at the bottom left shows whether your GPU is on, with **Start** and **Stop**, and what today cost. While it starts, a bar shows the step it is on: preparing AWS, copying the model (the first time only), waiting for a GPU, booting, downloading and loading the model. The GPU turns itself off after 15 minutes without a request, even if the app is closed or your computer is asleep.
 
 Closing the window ends the agents. It doesn't stop the GPU at once: press **Stop** first if you're done for the day.
 

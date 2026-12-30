@@ -95,7 +95,7 @@
     if (!document.hidden || !S.gpu) {
       try {
         const g = await VR.api.gpu();
-        VR.set({ gpu: Object.assign({}, g, { left: g.idle_left || 0, full: g.idle_full || 0, at: Date.now() }) });
+        VR.set({ gpu: Object.assign({}, g, { bar: g.boot ? VR.bootFill(S.gpu && S.gpu.bar, g.boot) : null, left: g.idle_left || 0, full: g.idle_full || 0, at: Date.now() }) });
       } catch { /* keep the last status and try again */ }
     }
     const busy = S.gpu && ["starting", "stopping"].includes(S.gpu.state);
@@ -125,11 +125,13 @@
     const counts = g.state === "ready" && g.idle_left != null;
     const note = g.state === "starting" ? (frontier ? frontier.name + " answers until then" : "Requests wait for it")
       : counts ? ["Off in ", h("span", { "data-left": true, class: "num" }, VR.clock(g.left)), " without a request"] : g.state === "ready" && g.note ? g.note[0].toUpperCase() + g.note.slice(1) : null;
-    const cells = g.state === "starting" ? h("div", { class: "cells moving", "aria-hidden": "true" }, h("i", {}))
+    const bar = g.state === "starting" && g.bar;
+    const cells = bar ? h("div", { class: "cells boot", role: "progressbar", "aria-label": "Starting the GPU", "aria-valuemin": 0, "aria-valuemax": 100, "aria-valuenow": Math.round(100 * bar.fill) }, h("i", { style: `width:${6 * Math.floor(41 * bar.fill)}px` }), h("b", {}))
+      : g.state === "starting" ? h("div", { class: "cells moving", "aria-hidden": "true" }, h("i", {}))
       : h("div", { class: "cells", "aria-hidden": "true" }, h("i", { "data-cells": true, style: "width:" + (counts ? cellWidth(g) : "252px") }));
     return h("section", { class: "gpu " + state, "aria-label": "GPU", title: g.state === "starting" && g.note ? g.note : null },
       h("div", { class: "row" }, h("span", { class: "lamp" }), h("div", { class: "grow", role: "status" }, h("div", { class: "word" }, word), place && h("div", { class: "l2 cut" }, place)), action),
-      note && [cells, h("div", { class: "l2 cut" }, note)],
+      note && [cells, bar && h("div", { class: "l2 step" }, h("span", { class: "grow cut" }, bar.text), bar.step > 1 && h("span", { class: "num" }, `${bar.step}/${bar.of}`)), h("div", { class: "l2 cut" }, note)],
       g.problem && !g.sign_in && h("div", { class: "l2 prob" }, g.problem[0].toUpperCase() + g.problem.slice(1)),
       h("div", { class: "foot" },
         h("button", { class: S.view === "usage" ? "on" : "", "aria-label": "Usage", title: "Usage", onclick: () => VR.openUsage() }, g.today_usd != null ? [h("b", { class: "num" }, VR.usd(g.today_usd)), " today"] : "Usage"),

@@ -48,6 +48,17 @@ type GPUStatus struct {
 	TodayUSD *float64 `json:"today_usd"`           // null when unknown, never 0
 	Problem  string   `json:"problem,omitempty"`
 	SignIn   bool     `json:"sign_in,omitempty"` // signing in to AWS fixes it
+	Boot     *GPUBoot `json:"boot,omitempty"`    // while it starts
+}
+
+// GPUBoot is how far a start has got.
+type GPUBoot struct {
+	Step    string `json:"step"`              // aws, copy, gpu, boot, files, load: in this order
+	First   bool   `json:"first,omitempty"`   // this start copies the model into the person's account: it has the copy step
+	Copied  int64  `json:"copied,omitempty"`  // bytes, in copy and files
+	Total   int64  `json:"total,omitempty"`   // 0 when the size isn't known
+	Seconds int    `json:"seconds,omitempty"` // how long boot, files or load has lasted
+	Refused string `json:"refused,omitempty"` // in gpu, why AWS gives none yet: capacity or quota
 }
 
 // Options are what cmd/vramless hands to Run.

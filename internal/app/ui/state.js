@@ -74,6 +74,26 @@ VR.stepDone = (S, id) => id === "tools" ? S.programs.length > 0 && VR.toolsOf(S.
 // What the tools step lists: opencode and gh always, git only when it is missing.
 VR.toolsOf = programs => ["opencode", "gh", "git"].map(n => programs.find(p => p.name === n)).filter(p => p && (p.name !== "git" || p.state !== "ready"));
 
+// A start of the GPU, as a bar. Each step has its part of it. Within its part, bytes fill it when
+// they are known; otherwise time does, ever slower, so that it moves and never claims to be done.
+// The paces follow the boots measured in bench/results (boot_s).
+const PARTS = { aws: [0, .05], gpu: [.05, .1], boot: [.1, .35], files: [.35, .65], load: [.65, 1] };
+const FIRST = { aws: [0, .05], copy: [.05, .45], gpu: [.45, .5], boot: [.5, .62], files: [.62, .8], load: [.8, 1] }; // the model is copied to the account too
+const PACE = { boot: 50, files: 80, load: 150 };
+VR.bootBar = b => {
+  const parts = b.first ? FIRST : PARTS, steps = Object.keys(parts), part = parts[b.step] || [0, 0];
+  const done = b.total ? Math.min(1, b.copied / b.total) : PACE[b.step] ? 1 - Math.exp(-(b.seconds || 0) / PACE[b.step]) : 0;
+  const gb = n => (n / 1e9).toFixed(1), size = b.total ? `, ${gb(b.copied || 0)} of ${gb(b.total)} GB` : "";
+  const text = { aws: "Preparing your AWS account", copy: "Copying the model" + size, boot: "Booting the machine", files: (b.total ? "Downloading the model" : "Downloading the software") + size, load: "Loading the model",
+    gpu: b.refused === "quota" ? "Over your AWS quota, still asking" : b.refused ? "No GPU free at AWS, still asking" : "Waiting for a GPU" }[b.step] || "Starting";
+  return { fill: part[0] + (part[1] - part[0]) * done, step: steps.indexOf(b.step) + 1, of: steps.length, text };
+};
+// The bar after a new answer: within a step or a later one it never goes back. A machine that AWS took away does.
+VR.bootFill = (was, b) => {
+  const now = VR.bootBar(b);
+  return was && now.step >= was.step && now.of === was.of ? { ...now, fill: Math.max(now.fill, was.fill) } : now;
+};
+
 // opencode's permissions, as three choices (mockup/data.js); the rules go to the session.
 VR.ACCESS = [
   { id: "ask", name: "Ask for everything", sub: "Before each edit and command",

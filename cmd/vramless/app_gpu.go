@@ -55,6 +55,7 @@ type stackGPU struct {
 	failure    string  // why the last up failed, until the next Start or Stop
 	stopping   bool
 	restarting bool // stopping, to start again with other settings
+	copied     bool // this start has copied the weights into the bucket, or is at it
 }
 
 func newStackGPU(env cloudEnv, load catalogLoader, flag string) *stackGPU {
@@ -180,6 +181,25 @@ func (g *stackGPU) Status(ctx context.Context) app.GPUStatus {
 			st.Note = msg
 		}
 	}
+	if state != "starting" {
+		g.mu.Lock()
+		g.copied = false // the next start has its own steps
+		g.mu.Unlock()
+	} else {
+		cpu, now := cpuTypes(g.load, r.stack.Model), polled
+		g.mu.Lock()
+		if restarting { // what runs is the old one, on its way out
+			now = asg.Status{}
+		}
+		st.Boot = bootStep(now, cpu, starting, g.copied, g.env.now())
+		if st.Boot.Step == "copy" {
+			g.copied = true
+		}
+		g.mu.Unlock()
+		if st.Boot.Step == "gpu" {
+			st.Boot.Refused = refusal(st.Note)
+		}
+	}
 	st.Model = r.stack.Model
 	st.Place = city(r.stack.Region)
 	if m, err := findModel(g.load, r.stack.Model); err == nil {
@@ -205,7 +225,7 @@ func (g *stackGPU) notDeployed(r stackRef, st *app.GPUStatus) {
 		st.State = "stopping"
 	}
 	if g.starting {
-		st.State, st.Model = "starting", r.stack.Model
+		st.State, st.Model, st.Boot = "starting", r.stack.Model, &app.GPUBoot{Step: "aws"}
 		st.Place = city(r.stack.Region)
 		if m, err := findModel(g.load, r.stack.Model); err == nil {
 			st.Place = capitalize(string(m.Tier)) + " in " + st.Place
@@ -342,7 +362,7 @@ func (g *stackGPU) up() error {
 		g.mu.Unlock()
 		return errors.New("the GPU is starting or stopping already")
 	}
-	g.starting, g.failure = true, ""
+	g.starting, g.failure, g.copied = true, "", false
 	g.mu.Unlock()
 	failed := func(err error) error {
 		g.mu.Lock()
