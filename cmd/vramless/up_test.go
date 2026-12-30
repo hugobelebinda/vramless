@@ -889,3 +889,38 @@ func TestInstanceStartingHasNoFormatErrors(t *testing.T) {
 		}
 	}
 }
+
+// The last GPU counts in the quota until it is off, and a group whose start was
+// refused asks again later and later, so up waits when the quota fits one.
+func TestUpWaitsForTheLastGPUWhenTheQuotaFitsOne(t *testing.T) {
+	for quota, wait := range map[float64]bool{8: true, 32: false} {
+		h := newHarness(t)
+		h.load = gpuCatalog(t)
+		h.cloud.Quotas["L-3819A6DF"] = quota
+		marker := "models/Qwen/Test-35B-FP8/" + strings.Repeat("c", 40) + ".complete"
+		h.cloud.OnDesired = func(_ string, n int) {
+			if n == 1 {
+				h.cloud.Update(func() { h.cloud.Buckets[testBucket][marker] = awsfake.Object{} })
+			}
+		}
+		h.mustUp("--yes")
+		h.cloud.TerminatingFor = 6
+		name := awsx.GroupName("dev")
+		if err := awsx.SetDesired(t.Context(), h.cloud.Clients().ASG, name, 0); err != nil {
+			t.Fatal(err)
+		}
+		if g := h.group(); len(g.Instances) != 1 || g.Instances[0].State != "Terminating" {
+			t.Fatalf("group = %+v", g)
+		}
+		beside := false
+		h.cloud.OnDesired = func(_ string, n int) {
+			if n == 1 {
+				beside = slices.ContainsFunc(h.group().Instances, func(i awsfake.Instance) bool { return i.State == "Terminating" })
+			}
+		}
+		out := h.mustUp("--yes")
+		if beside == wait || strings.Contains(out, "Waiting for your last GPU to turn off") != wait {
+			t.Errorf("quota %v: the old one was still there: %v\n%s", quota, beside, out)
+		}
+	}
+}

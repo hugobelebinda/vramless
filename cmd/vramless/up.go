@@ -1423,6 +1423,50 @@ func turnOff(ctx context.Context, env cloudEnv, clients *awsx.Clients, name stri
 	}
 }
 
+// waitForLast waits until the stack's last GPU has left when the account's Spot
+// quota has no room for another beside it: it counts until AWS has turned it
+// off, and a group whose start was refused asks less and less often. A quota
+// that can't be read, or a GPU that takes too long to leave, is no reason to
+// wait: AWS then answers.
+func waitForLast(ctx context.Context, u *ui.UI, env cloudEnv, clients *awsx.Clients, d deployment) error {
+	if d.model.Tier == catalog.TierTrial { // a CPU has another quota
+		return nil
+	}
+	var step *ui.Step
+	need := int32(0)
+	start := env.now()
+	for {
+		g, err := awsx.DescribeGroup(ctx, clients.ASG, awsx.GroupName(d.name))
+		if err != nil {
+			return ctx.Err()
+		}
+		if len(g.Instances) == 0 || len(g.Live()) > 0 {
+			break
+		}
+		if need == 0 {
+			if need, err = awsx.SmallestVCPUs(ctx, clients.EC2, g.InstanceTypes); err != nil {
+				return ctx.Err()
+			}
+		}
+		if room, err := awsx.GPUSpotRoom(ctx, clients); err != nil || room.Fits(need) || env.now().Sub(start) > env.timing.boot {
+			if step != nil {
+				step.Hide()
+			}
+			return ctx.Err()
+		}
+		if step == nil {
+			step = u.Step(sayer(u)("Waiting for your last GPU to turn off", "Waiting for your last GPU to turn off: your AWS quota fits one..."))
+		}
+		if err := sleep(ctx, env.timing.step); err != nil {
+			return fmt.Errorf("waiting for the last GPU to turn off: %w", err)
+		}
+	}
+	if step != nil {
+		step.Done(sayer(u)("Last GPU off", ""))
+	}
+	return nil
+}
+
 func sleep(ctx context.Context, d time.Duration) error {
 	select {
 	case <-ctx.Done():
@@ -1598,6 +1642,9 @@ func wakeOnly(ctx context.Context, u *ui.UI, env cloudEnv, clients *awsx.Clients
 		u.Donef("%s", say("Model ready", "The model is ready."))
 		return nil
 	}
+	if err := waitForLast(ctx, u, env, clients, d); err != nil {
+		return err
+	}
 	if err := src.Wake(ctx); err != nil {
 		return err
 	}
@@ -1659,6 +1706,9 @@ func wakeAndWait(ctx context.Context, u *ui.UI, env cloudEnv, clients *awsx.Clie
 	if st, err := src.Poll(ctx); err == nil && st.State == wake.Ready {
 		u.Donef("%s", say("Model ready", "The model is ready."))
 		return nil
+	}
+	if err := waitForLast(ctx, u, env, clients, d); err != nil {
+		return err
 	}
 	if err := src.Wake(ctx); err != nil {
 		return err

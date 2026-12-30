@@ -195,7 +195,7 @@ func (g *stackGPU) Status(ctx context.Context) app.GPUStatus {
 			g.copied = true
 		}
 		g.mu.Unlock()
-		if st.Boot.Step == "gpu" {
+		if st.Boot.Step == "gpu" && st.Boot.Refused == "" {
 			st.Boot.Refused = refusal(st.Note, polled.Group.Instances)
 		}
 		if text := crashing(st.Boot); text != "" {

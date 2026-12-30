@@ -25,6 +25,10 @@ func bootStep(st asg.Status, cpu []string, own, copied bool, now time.Time) *app
 		return int(max(now.Sub(t), 0).Seconds())
 	}
 	b := &app.GPUBoot{Step: "gpu", First: copied}
+	if own && !copied && leaving(st.Group, cpu) { // up waits for it when the quota fits one
+		b.Refused = "last"
+		return b
+	}
 	if st.State != wake.Warming { // up's checks and Terraform, or the moment between the copy and the GPU
 		if own && !copied {
 			b.Step = "aws"
@@ -61,6 +65,11 @@ func bootStep(st asg.Status, cpu []string, own, copied bool, now time.Time) *app
 	setBytes(b, h.Mirror)
 	setBytes(b, h.Copy)
 	return b
+}
+
+// leaving says that the group only has GPUs on their way out.
+func leaving(g awsx.Group, cpu []string) bool {
+	return len(g.Live()) == 0 && slices.ContainsFunc(g.Instances, func(i awsx.Instance) bool { return !slices.Contains(cpu, i.Type) })
 }
 
 // crashing is what the card says once the engine has failed as often as makes

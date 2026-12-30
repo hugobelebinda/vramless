@@ -35,6 +35,8 @@ func TestBootStep(t *testing.T) {
 		"the copy's machine boots":     {st: warming("c7i.large", 9, nil), own: true, want: app.GPUBoot{Step: "copy", First: true}},
 		"the copy":                     {st: warming("c7i.large", 9, &agent.Health{Mirror: bytes}), own: true, want: app.GPUBoot{Step: "copy", First: true, Copied: 5, Total: 20}},
 		"between the copy and the GPU": {st: asg.Status{State: wake.Cold}, own: true, copied: true, want: app.GPUBoot{Step: "gpu", First: true}},
+		"the last GPU turns off":       {st: asg.Status{State: wake.Draining, Group: awsx.Group{Instances: []awsx.Instance{{State: "Terminating", Type: "g6.xlarge"}}}}, own: true, want: app.GPUBoot{Step: "gpu", Refused: "last"}},
+		"the copy's machine turns off": {st: asg.Status{State: wake.Draining, Group: awsx.Group{Instances: []awsx.Instance{{State: "Terminating", Type: "c7i.large"}}}}, own: true, copied: true, want: app.GPUBoot{Step: "gpu", First: true}},
 		"the machine boots":            {st: warming("g6.xlarge", 40, nil), copied: true, want: app.GPUBoot{Step: "boot", First: true, Seconds: 40}},
 		"the image is pulled":          {st: warming("g6.xlarge", 90, &agent.Health{Boot: agent.Boot{Agent: ago(30), Weights: ago(29)}}), want: app.GPUBoot{Step: "files", Seconds: 30}},
 		"the model is copied":          {st: warming("g6.xlarge", 90, &agent.Health{Boot: agent.Boot{Agent: ago(30), Image: ago(3)}, Copy: bytes}), want: app.GPUBoot{Step: "files", Seconds: 30, Copied: 5, Total: 20}},
