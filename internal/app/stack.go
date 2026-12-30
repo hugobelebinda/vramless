@@ -26,6 +26,9 @@ type Stack interface {
 	// Remove deletes the stack from AWS, and with weights the model's files
 	// too. It returns once it is under way; the GPU's status says the rest.
 	Remove(ctx context.Context, weights bool) error
+	// Reset forgets the stacks on this computer and leaves AWS as it is, with
+	// the GPU off. Nothing is forgotten when that fails.
+	Reset(ctx context.Context) error
 	// ConnectOpenRouter has the person authorize Vramless in the browser, and
 	// keeps the key in SSM.
 	ConnectOpenRouter(ctx context.Context) error
@@ -243,6 +246,7 @@ func (noStack) Account(context.Context) (Account, error)             { return Ac
 
 func (noStack) Remove(context.Context, bool) error      { return errNoStack }
 func (noStack) ConnectOpenRouter(context.Context) error { return errNoStack }
+func (noStack) Reset(context.Context) error             { return errNoStack }
 
 // answer writes v, or the error as 409 {"error"}.
 func answer(w http.ResponseWriter, v any, err error) {
@@ -333,6 +337,30 @@ func (s *server) removeHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusAccepted)
+}
+
+// resetHandler forgets the settings and the projects, for the first setup again
+// (D79). The tasks, the copies, the usage, the accounts and the paired computers
+// stay.
+func (s *server) resetHandler(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 3*time.Minute)
+	defer cancel()
+	err := s.stack.Reset(ctx)
+	s.gpus.invalidate()
+	if err == nil {
+		err = s.prefs.forget()
+	}
+	if err != nil {
+		writeError(w, http.StatusConflict, err)
+		return
+	}
+	if s.useProfile != nil {
+		s.useProfile("")
+	}
+	if s.opencode != nil {
+		go s.opencode.Refresh(s.life)
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (s *server) openRouterHandler(w http.ResponseWriter, r *http.Request) {

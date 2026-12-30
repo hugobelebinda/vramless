@@ -34,6 +34,7 @@ var here = map[string]bool{
 	"/api/app/open":       true,
 	"/api/app/notify":     true,
 	"/api/app/folder":     true,
+	"/api/app/reset":      true,
 }
 
 // signIns are the calls after which a host may have a page to open here.

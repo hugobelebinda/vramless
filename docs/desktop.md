@@ -97,9 +97,11 @@ If your account already has a GPU that one person set up, the app asks if it is 
 | **Other computers** | [Work on another computer, or let yours use this one](other-computers.md) |
 | **AWS** | The account or the profile |
 | **Agents** | The model that [helpers](own-models.md#let-one-model-lead-and-another-work) run on, the permissions that new tasks start with, separate copies, and the disk space of settled tasks |
-| **This app** | Notifications, when a task finishes or needs you and when your GPU is ready or about to turn off |
+| **This app** | Notifications, when a task finishes or needs you and when your GPU is ready or about to turn off, and starting over with the first setup |
 | **Connected** | opencode, GitHub and git |
 | **Your own editor** | The `vramless` command |
+
+**Start over**, under **This app**, forgets your projects and settings on this computer and shows the first setup again. It asks first. A GPU that is on is turned off. Your code, conversations, usage, AI accounts and paired computers stay, and so does everything in AWS: delete that first, in the same settings, if you don't want it any more. Otherwise, choose a GPU in the same region in the setup, and say that the one there is yours.
 
 ## Use your own editor
 

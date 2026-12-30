@@ -330,6 +330,7 @@ func (s *server) appRoutes() map[string]appRoute {
 		"/api/app/aws/role":            {s.awsRoleHandler, post},
 		"/api/app/openrouter":          {s.openRouterHandler, post},
 		"/api/app/setup/remove":        {s.removeHandler, post},
+		"/api/app/reset":               {s.resetHandler, post},
 		"/api/app/github/connect":      {s.ghConnectHandler, flow},
 		"/api/app/accounts":            {s.accountsHandler, get},
 		"/api/app/accounts/connect":    {s.accountConnectHandler, flow},

@@ -241,6 +241,16 @@ func (s *prefsStore) set(p Prefs) error {
 	return nil
 }
 
+// forget deletes the file: the next load is the default.
+func (s *prefsStore) forget() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := os.Remove(s.path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("app: preferences: %w", err)
+	}
+	return nil
+}
+
 // writeAndRestrict writes data through the open file and makes it readable
 // by its owner alone, removing it on any failure.
 func writeAndRestrict(f *os.File, tmp string, data []byte) error {

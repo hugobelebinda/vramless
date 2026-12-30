@@ -930,6 +930,19 @@ Why Vramless is built the way it is: each decision, the reason, and what was tur
 
 ---
 
+## D79: Starting over forgets this computer's settings, and nothing else
+
+**Decision.** (2026-12-30) The app's settings have "Start over". After a question with yes and no, it deletes `config.yaml`, `app.json`, `app-stack` and what this computer noted about its stacks, stops their gateways, and shows the welcome.
+
+**Why.** Going back to the first setup took a terminal and the names of files. Reinstalling the app doesn't do it, since the settings aren't in it.
+
+- **A GPU that is on is turned off first.** The app doesn't know it any more afterwards. If that fails, nothing is forgotten. While it starts or turns off, the app asks to wait.
+- **AWS stays as it is.** Deleting it is a button of its own, with its own question. The stack's state is in the account (D27), so the setup finds it again in the same region and asks whose it is. A state from before Phase 11D is only on this computer, and is left there.
+- **What isn't a setting stays:** the code, the conversations, the tasks' copies, the usage, the sign-ins and the paired computers.
+- **Not from another computer.** A paired one can't reset this one.
+
+---
+
 ## Research behind the decisions
 
 What was checked, and when. These are notes of their date, not today's state: prices, quotas and the models on offer have changed since.
