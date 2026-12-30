@@ -324,16 +324,16 @@ td strong { color: var(--ink); }
   background: radial-gradient(440px circle at var(--mx, 50%) var(--my, 50%), rgba(22, 104, 236, 0.16), transparent 62%);
 }
 .dark-band .card::after { background: radial-gradient(440px circle at var(--mx, 50%) var(--my, 50%), rgba(91, 155, 255, 0.22), transparent 62%); }
-.card:hover, .diagram:hover, .table-wrap:hover, .terminal:hover, .callout:hover, .desktop-shot:hover, .card:focus-within, .card.lit {
+.card:hover, .diagram:hover, .table-wrap:hover, .terminal:hover, .callout:hover, .lean:hover > .desktop-shot, .card:focus-within, .card.lit, .lean:hover > .terminal {
   border-color: rgba(22, 104, 236, 0.55);
   box-shadow: 0 0 0 1.5px rgba(22, 104, 236, 0.6), 0 0 38px -2px rgba(22, 104, 236, 0.32), var(--shadow-lg);
 }
-.card:hover::after, .diagram:hover::after, .table-wrap:hover::after, .terminal:hover::after, .callout:hover::after, .desktop-shot:hover::after, .card:focus-within::after, .card.lit::after { opacity: 1; }
+.card:hover::after, .diagram:hover::after, .table-wrap:hover::after, .terminal:hover::after, .callout:hover::after, .lean:hover > .desktop-shot::after, .card:focus-within::after, .card.lit::after, .lean:hover > .terminal::after { opacity: 1; }
 .card.lit { --mx: 50%; --my: 15%; }
 .touring > .card.sel:not(.lit):not(:hover) { box-shadow: var(--shadow); }
 .dark-band .card:hover, .dark-band .card.lit { border-color: rgba(91, 155, 255, 0.7); box-shadow: 0 0 0 1.5px rgba(91, 155, 255, 0.65), 0 0 44px -2px rgba(22, 104, 236, 0.5); }
-.terminal:hover { border-color: rgba(22, 104, 236, 0.7); }
-@media (hover: hover) and (pointer: fine) { .card:hover, .card.lit, .desktop-shot:hover { translate: 0 -4px; } }
+.terminal:hover, .lean:hover > .terminal { border-color: rgba(22, 104, 236, 0.7); }
+@media (hover: hover) and (pointer: fine) { .card:hover, .card.lit, .lean:hover > .desktop-shot { translate: 0 -4px; } }
 tbody tr { transition: background 0.2s; }
 tbody tr:hover { background: rgba(22, 104, 236, 0.06); }
 .nav ul a { padding: 6px 12px; border-radius: 999px; transition: background 0.2s, box-shadow 0.2s, opacity 0.2s; }
@@ -354,6 +354,9 @@ tbody tr:hover { background: rgba(22, 104, 236, 0.06); }
 /* desktop: the hero follows the pointer and the floating cards drift */
 @media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
   .tilt { transform: perspective(1600px) rotateX(calc(4deg + var(--rx, 0deg))) rotateY(var(--ry, 0deg)); transition: transform 0.25s ease-out; }
+  /* flat until the pointer is over them; the transition keeps the
+     opacity, translate, box-shadow and border-color ones the cards and terminals have */
+  .lean > .desktop-shot, .lean > .terminal { transform: perspective(1600px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg)); transition: opacity 0.8s var(--e) var(--d, 0s), transform 0.25s ease-out, translate 0.3s var(--e), box-shadow 0.3s var(--e), border-color 0.3s var(--e); }
   .float { animation: bob 6s ease-in-out infinite alternate; }
   .float.f2 { animation-duration: 7.5s; animation-delay: -2s; }
   .float.f1 { translate: calc(var(--fx, 0) * -26px) calc(var(--fy, 0) * -18px); transition: translate 0.3s ease-out; }
@@ -460,9 +463,9 @@ td > code { white-space: nowrap; }
 
 /* a finger is not a pointer: taps must not leave a card glowing */
 @media (hover: none) {
-  .card:hover:not(.lit):not(:focus-within), .diagram:hover, .terminal:hover, .callout:hover { border-color: var(--card-line); box-shadow: var(--shadow); }
-  .terminal:hover { border-color: rgba(255, 255, 255, 0.06); box-shadow: var(--shadow-lg); }
-  .card:hover:not(.lit):not(:focus-within)::after, .diagram:hover::after, .terminal:hover::after, .callout:hover::after { opacity: 0; }
+  .card:hover:not(.lit):not(:focus-within), .diagram:hover, .terminal:hover, .callout:hover, .lean:hover > .terminal { border-color: var(--card-line); box-shadow: var(--shadow); }
+  .terminal:hover, .lean:hover > .terminal { border-color: rgba(255, 255, 255, 0.06); box-shadow: var(--shadow-lg); }
+  .card:hover:not(.lit):not(:focus-within)::after, .diagram:hover::after, .terminal:hover::after, .callout:hover::after, .lean:hover > .terminal::after { opacity: 0; }
   .dark-band .card:hover:not(.lit) { border-color: rgba(255, 255, 255, 0.12); box-shadow: none; }
   .btn:hover { transform: none; }
 }
@@ -540,8 +543,18 @@ td > code { white-space: nowrap; }
   background: radial-gradient(closest-side, rgba(22, 104, 236, 0.30), rgba(22, 104, 236, 0.10) 55%, transparent);
 }
 
+/* the wrapper around a screenshot stays still: it listens for the pointer and keeps the
+   hover, the shot inside it leans, so the edge never moves away from under the pointer */
+.lean { position: relative; }
+.lean:has(> .desktop-shot) { margin: clamp(30px, 5vw, 56px) auto 0; max-width: 1000px; }
+.lean:has(> .desktop-shot) > .desktop-shot { margin: 0; }
+/* the wrapper takes the size the terminal has: fit-content where the terminal sizes
+   itself to its content (.scores), otherwise the full width the terminal fills */
+.lean:has(> .terminal) { margin: 0 auto; }
+.scores .lean:has(> .terminal) { width: fit-content; max-width: 100%; }
+
 /* fallback handover: a real opencode capture and an illustrative banner */
-.desktop-shot { position: relative; margin: clamp(30px, 5vw, 56px) auto 0; max-width: 1000px; border: 1px solid var(--card-line); border-radius: 22px; overflow: hidden; background: #1c1c1e; box-shadow: var(--shadow-lg); }
+.desktop-shot { position: relative; border: 1px solid var(--card-line); border-radius: 22px; overflow: hidden; background: #1c1c1e; box-shadow: var(--shadow-lg); }
 .desktop-shot img { width: 100%; height: auto; }
 .desktop-shot .mac-bar { height: 40px; display: flex; align-items: center; gap: 8px; padding: 0 16px; background: linear-gradient(180deg, #343438, #27272a); border-bottom: 1px solid rgba(255,255,255,0.08); }
 .desktop-shot .mac-bar i { width: 12px; height: 12px; border-radius: 50%; background: #ff5f57; }

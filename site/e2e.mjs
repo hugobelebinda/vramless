@@ -187,6 +187,76 @@ await test("the fallback section explains the handover and shows the notificatio
 	await ctx.close();
 });
 
+await test("the screenshots lean toward the pointer", async () => {
+  const ctx = await browser.newContext({ viewport: viewports.desktop });
+  const page = await ctx.newPage();
+  for (const path of ["/", "/app/", "/how-it-works/", "/product/"]) {
+    await page.goto(base + path, { waitUntil: "networkidle" });
+    // every screenshot sits in its own still wrapper
+    const orphans = await page.locator(".desktop-shot, .terminal").evaluateAll((els) => els.filter((el) => el.parentElement?.className !== "lean").length);
+    assert.equal(orphans, 0, `${path}: a screenshot has no .lean wrapper`);
+    const leans = page.locator(".lean");
+    const count = await leans.count();
+    assert.ok(count > 0, `${path}: no .lean wrappers`);
+    for (let i = 0; i < count; i++) {
+      const lean = leans.nth(i);
+      const vars = () =>
+        lean.evaluate((el) => {
+          const shot = el.firstElementChild;
+          return { ry: shot.style.getPropertyValue("--ry"), rx: shot.style.getPropertyValue("--rx"), transform: getComputedStyle(shot).transform };
+        });
+      await lean.evaluate((el) => el.scrollIntoView({ block: "center", behavior: "instant" }));
+      const box = await lean.boundingBox();
+      // left of the middle and above it
+      await page.mouse.move(box.x + 5, box.y + box.height / 4);
+      await page.mouse.move(box.x + 10, box.y + box.height / 4);
+      await page.waitForTimeout(100);
+      let v = await vars();
+      assert.ok(parseFloat(v.ry) < 0, `${path} lean ${i}: --ry is "${v.ry}", want negative on the left`);
+      assert.ok(parseFloat(v.rx) > 0, `${path} lean ${i}: --rx is "${v.rx}", want positive above the middle`);
+      assert.match(v.transform, /^matrix3d\(/, `${path} lean ${i}: not a 3d transform: ${v.transform}`);
+      // near the right edge: it leans right
+      await page.mouse.move(box.x + box.width - 5, box.y + box.height / 2);
+      await page.mouse.move(box.x + box.width - 10, box.y + box.height / 2);
+      await page.waitForTimeout(100);
+      v = await vars();
+      assert.ok(parseFloat(v.ry) > 0, `${path} lean ${i}: --ry is "${v.ry}", want positive near the right edge`);
+      // out: the lean goes away
+      await page.mouse.move(5, 5);
+      await page.waitForTimeout(100);
+      v = await vars();
+      assert.equal(v.rx + v.ry, "", `${path} lean ${i}: --rx/--ry stay after the pointer leaves`);
+    }
+    // 2px inside the first wrapper's left edge: the tilt must not steal the hover or the glow
+    if (path === "/") {
+      const first = leans.first();
+      await first.evaluate((el) => el.scrollIntoView({ block: "center", behavior: "instant" }));
+      const box = await first.boundingBox();
+      await page.mouse.move(box.x + 2, box.y + box.height / 2); // the top is under the site's bar
+      await page.waitForTimeout(600);
+      const state = await first.evaluate((el) => ({ hover: el.matches(":hover"), glow: getComputedStyle(el.firstElementChild, "::after").opacity }));
+      assert.equal(state.hover, true, "the wrapper loses the hover while the shot leans");
+      assert.equal(state.glow, "1", "the glow is off at the edge");
+    }
+  }
+  await ctx.close();
+});
+
+await test("the screenshots do not lean with reduced motion", async () => {
+  const ctx = await browser.newContext({ reducedMotion: "reduce", viewport: viewports.desktop });
+  const page = await ctx.newPage();
+  await page.goto(base + "/app/", { waitUntil: "networkidle" });
+  const lean = page.locator(".lean").first();
+  await lean.scrollIntoViewIfNeeded();
+  const box = await lean.boundingBox();
+  await page.mouse.move(box.x + 40, box.y + 40);
+  await page.mouse.move(box.x + 60, box.y + 60);
+  await page.waitForTimeout(300);
+  const rx = await lean.evaluate((el) => el.firstElementChild.style.getPropertyValue("--rx"));
+  assert.equal(rx, "", "the shot leans with reduced motion on");
+  await ctx.close();
+});
+
 await test("a command block has a Copy button that copies the commands", async () => {
   const ctx = await browser.newContext({ viewport: viewports.desktop, permissions: ["clipboard-read", "clipboard-write"] });
   const page = await ctx.newPage();
