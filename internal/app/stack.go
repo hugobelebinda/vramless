@@ -26,9 +26,10 @@ type Stack interface {
 	// Remove deletes the stack from AWS, and with weights the model's files
 	// too. It returns once it is under way; the GPU's status says the rest.
 	Remove(ctx context.Context, weights bool) error
-	// Reset forgets the stacks on this computer and leaves AWS as it is, with
-	// the GPU off. Nothing is forgotten when that fails.
-	Reset(ctx context.Context) error
+	// Erase deletes every stack from AWS, with the models' files, and then the
+	// settings and the usage. It returns when that is done, which takes minutes.
+	// A team that others have joined stays for them.
+	Erase(ctx context.Context) error
 	// ConnectOpenRouter has the person authorize Vramless in the browser, and
 	// keeps the key in SSM.
 	ConnectOpenRouter(ctx context.Context) error
@@ -171,6 +172,7 @@ type Team struct {
 	VRAM      string   `json:"vram"`
 	On        bool     `json:"on"`        // it runs now
 	Connected []string `json:"connected"` // the others who are on it now
+	Others    []string `json:"others"`    // the others who have joined it, connected or not
 	Fits      []string `json:"fits"`      // the contexts the person can reserve now: 1M, 512K
 	Member    bool     `json:"member"`    // this computer has joined it
 	Current   bool     `json:"current"`   // the app is on it
@@ -246,7 +248,7 @@ func (noStack) Account(context.Context) (Account, error)             { return Ac
 
 func (noStack) Remove(context.Context, bool) error      { return errNoStack }
 func (noStack) ConnectOpenRouter(context.Context) error { return errNoStack }
-func (noStack) Reset(context.Context) error             { return errNoStack }
+func (noStack) Erase(context.Context) error             { return errNoStack }
 
 // answer writes v, or the error as 409 {"error"}.
 func answer(w http.ResponseWriter, v any, err error) {
@@ -339,14 +341,17 @@ func (s *server) removeHandler(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusAccepted)
 }
 
-// resetHandler forgets the settings and the projects, for the first setup again
-// (D79). The tasks, the copies, the usage, the accounts and the paired computers
-// stay.
-func (s *server) resetHandler(w http.ResponseWriter, r *http.Request) {
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 3*time.Minute)
+// eraseHandler deletes what Vramless made in AWS, and then the settings, the
+// projects' list, the usage and the pairings on this computer (D79). The tasks,
+// their copies and the accounts stay.
+func (s *server) eraseHandler(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), time.Hour)
 	defer cancel()
-	err := s.stack.Reset(ctx)
+	err := s.stack.Erase(ctx)
 	s.gpus.invalidate()
+	if err == nil {
+		err = s.unpairAll(ctx)
+	}
 	if err == nil {
 		err = s.prefs.forget()
 	}

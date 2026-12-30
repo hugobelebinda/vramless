@@ -108,22 +108,24 @@
     actions: [cancel, h("button", { class: "btn " + (d.drop ? "danger" : "primary"), disabled: d.busy, onclick: go }, d.busy ? "One moment" : d.drop ? "Delete and use no GPU" : "Use no GPU")] };
   };
 
-  // ---- everything from the start, with the welcome (D79)
-  VR.dialogs.startOver = d => {
-    const s = S.setup || {}, on = (S.gpu || {}).state === "ready" && !s.team, busy = Object.values(S.tasks).some(t => t.running);
-    const put = more => VR.set({ dialog: S.dialog && { ...S.dialog, ...more } });
+  // ---- everything that Vramless made, in AWS and here (D79)
+  VR.dialogs.erase = d => {
+    const s = S.setup || {}, busy = Object.values(S.tasks).some(t => t.running), others = s.team ? (VR.teamNow(S) || {}).others : [];
+    const say = (...text) => h("p", { class: "muted", style: "margin-top:10px" }, text), put = more => VR.set({ dialog: S.dialog && { ...S.dialog, ...more } });
     const go = async () => {
       put({ busy: true, error: null });
-      try { await VR.api.reset(); } catch (e) { if (!VR.connects(e)) put({ busy: false, error: e.message }); return; }
+      try { await VR.api.erase(); } catch (e) { if (!VR.connects(e, () => { VR.openSettings(); VR.openDialog("erase"); })) { VR.refreshGpu(); put({ busy: false, error: e.message }); } return; }
       location.reload(); // nothing of before is left on the page
     };
-    return { title: "Are you sure you want to start over?", body: [
-      h("p", { class: "muted" }, "Vramless forgets your projects and settings on this computer and shows the first setup again. Your code, your conversations, your usage and the accounts you signed in to stay."),
-      s.team ? h("p", { class: "muted", style: "margin-top:10px" }, "You leave your team's GPU, which stays for your teammates.")
-        : s.deployed && h("p", { class: "muted", style: "margin-top:10px" }, (on ? "Your GPU turns off. " : "") + `What Vramless made in AWS stays, and AWS bills its storage. To use it again, choose a GPU in ${(s.regions.find(r => r.id === s.region) || { city: s.region }).city} in the setup. If you don't want it any more, `, h("button", { class: "link", disabled: d.busy, onclick: () => { VR.closeDialog(); VR.openDialog("remove"); } }, "delete it from AWS"), " first."),
-      s.deployed && !s.team && (S.gpu || {}).state === "unknown" && h("p", { class: "note" }, `Vramless can't reach your GPU to turn it off. If it's on, it turns itself off after ${s.idle} minutes without a request.`),
-      busy && h("p", { class: "note" }, "A task is working. Stop it first, or wait until it's done."), d.error && h("p", { class: "err" }, d.error)],
-    actions: [h("button", { class: "btn plain", disabled: d.busy, onclick: () => VR.closeDialog() }, "No"), h("button", { class: "btn danger", disabled: d.busy || busy, onclick: go }, d.busy ? "One moment" : "Yes, start over")] };
+    return { title: "Are you sure you want to delete everything?", body: [
+      s.configured && say(h("b", {}, "In AWS: "), !s.team ? "your GPU and everything else Vramless made, with the model's files."
+        : !others ? "your team's GPU and the model's files, unless someone else has joined the team. Then it stays for them, and you leave."
+        : others.length ? `${others.length === 1 ? others[0] + " is" : others.length + " others are"} in your team too, so its GPU stays for them. You leave the team.` : "your team's GPU and the model's files. Nobody else has joined it.",
+        s.team && s.own && " Your own GPU is deleted."),
+      say(h("b", {}, "On this computer: "), "your settings, your list of projects, your usage and the computers you paired."),
+      say("Your code, your conversations and the accounts you signed in to stay."),
+      h("p", { class: "note" }, d.busy ? "Deleting. Keep Vramless open: AWS takes a few minutes." : busy ? "A task is working. Stop it first, or wait until it's done." : "This can't be undone."), d.error && h("p", { class: "err" }, d.error)],
+    actions: [h("button", { class: "btn plain", disabled: d.busy, onclick: () => VR.closeDialog() }, "No"), h("button", { class: "btn danger", disabled: d.busy || busy, onclick: go }, d.busy && h("span", { class: "spin" }), d.busy ? "Deleting" : "Yes, delete everything")] };
   };
 
   VR.views.settings = () => {
@@ -143,7 +145,8 @@
         copiesRow()),
       sect("Other computers", VR.computerRows()),
       sect("This app", line("Notifications", "When a task finishes or needs you, and when your GPU is ready or about to turn off", VR.switch("Notifications", !p.quiet, () => VR.setPref({ quiet: !p.quiet }))),
-        !VR.hostNow(S) && line("Start over", "Forget your projects and settings, and show the first setup again", h("button", { class: "btn danger", onclick: () => VR.openDialog("startOver") }, "Start over"))),
+        !VR.hostNow(S) && [line("Start over", "Go through the setup steps again. Nothing is deleted", h("button", { class: "btn", onclick: VR.startOver }, "Start over")),
+          line("Delete everything", "What Vramless made in AWS, and your settings on this computer", h("button", { class: "btn danger", onclick: () => VR.openDialog("erase") }, "Delete"))]),
       S.projects.length > 0 && sect("Projects", S.projects.map(f => line(VR.base(f), VR.shortPath(f, S.info && S.info.home), h("button", { class: "btn plain", title: "The folder stays on your computer", "aria-label": "Remove " + VR.base(f) + " from the list", onclick: () => VR.removeProject(f) }, "Remove")))),
       sect("Connected", programRows()),
       sect("Your own editor", line("The vramless command", S.info && S.info.command === false ? "Use the same GPU with opencode in your editor or terminal" : "Run vramless up in a project folder: it opens opencode there, on the same GPU", S.info && S.info.command === false && h("button", { class: "btn", onclick: VR.installCommand }, "Install"))),

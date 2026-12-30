@@ -930,16 +930,17 @@ Why Vramless is built the way it is: each decision, the reason, and what was tur
 
 ---
 
-## D79: Starting over forgets this computer's settings, and nothing else
+## D79: Starting over deletes nothing, and deleting everything is a button of its own
 
-**Decision.** (2026-12-30) The app's settings have "Start over". After a question with yes and no, it deletes `config.yaml`, `app.json`, `app-stack` and what this computer noted about its stacks, stops their gateways, and shows the welcome.
+**Decision.** (2026-12-30) The app's settings have "Start over", which goes through the first setup's steps again, and "Delete everything". The second one asks with yes and no. It then runs `vramless down --purge` for every stack in the config, and deletes the settings, the usage, the pairings and the stacks' folders on this computer.
 
-**Why.** Going back to the first setup took a terminal and the names of files. Reinstalling the app doesn't do it, since the settings aren't in it.
+**Why.** Going back to the first setup took a terminal and the names of files, and reinstalling the app doesn't do it. Two different wishes were behind it: to choose again, and to be rid of it all. One button for both would have to forget the settings and leave the GPU in AWS, where it costs money and the app no longer shows it.
 
-- **A GPU that is on is turned off first.** The app doesn't know it any more afterwards. If that fails, nothing is forgotten. While it starts or turns off, the app asks to wait.
-- **AWS stays as it is.** Deleting it is a button of its own, with its own question. The stack's state is in the account (D27), so the setup finds it again in the same region and asks whose it is. A state from before Phase 11D is only on this computer, and is left there.
-- **What isn't a setting stays:** the code, the conversations, the tasks' copies, the usage, the sign-ins and the paired computers.
-- **Not from another computer.** A paired one can't reset this one.
+- **AWS first.** The settings say what there is to delete. They go only once nothing is left there, so a failure can be tried again. It needs an AWS sign-in.
+- **A team that others have joined stays.** The person leaves it. Alone in it, they delete it, since only they pay for it. A stack that has become a team's since is looked up, not assumed.
+- **What isn't Vramless's stays:** the code, the tasks' copies, the conversations in opencode, and the sign-ins to AWS, GitHub and the AI accounts, which other programs use too.
+- **Starting over asks before a GPU goes.** Someone who has one and chooses an AI account or their own hardware this time is asked whether to work without it (D75).
+- **Not from another computer.** A paired one can't delete this one's.
 
 ---
 

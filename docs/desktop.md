@@ -97,11 +97,13 @@ If your account already has a GPU that one person set up, the app asks if it is 
 | **Other computers** | [Work on another computer, or let yours use this one](other-computers.md) |
 | **AWS** | The account or the profile |
 | **Agents** | The model that [helpers](own-models.md#let-one-model-lead-and-another-work) run on, the permissions that new tasks start with, separate copies, and the disk space of settled tasks |
-| **This app** | Notifications, when a task finishes or needs you and when your GPU is ready or about to turn off, and starting over with the first setup |
+| **This app** | Notifications, when a task finishes or needs you and when your GPU is ready or about to turn off, the first setup again, and deleting everything |
 | **Connected** | opencode, GitHub and git |
 | **Your own editor** | The `vramless` command |
 
-**Start over**, under **This app**, forgets your projects and settings on this computer and shows the first setup again. It asks first. A GPU that is on is turned off. Your code, conversations, usage, AI accounts and paired computers stay, and so does everything in AWS: delete that first, in the same settings, if you don't want it any more. Otherwise, choose a GPU in the same region in the setup, and say that the one there is yours.
+**Start over**, under **This app**, goes through the first setup's steps again. Nothing is deleted, and what you have already is shown as done.
+
+**Delete everything**, below it, asks first. It deletes what Vramless made in your AWS account, with the model's files, and then your settings, your list of projects, your usage and the pairings with other computers. It takes a few minutes, and needs you to be signed in to AWS. If something can't be deleted from AWS, your settings stay, so that you can try again. A team's GPU stays if anyone else has joined the team. Your code, your conversations and the accounts you signed in to stay too: they aren't Vramless's.
 
 ## Use your own editor
 

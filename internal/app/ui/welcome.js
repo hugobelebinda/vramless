@@ -20,7 +20,14 @@
     if (step === "models") VR.loadAccounts();
     if (step === "github" && (!S.github || S.github.sign_in)) VR.loadGitHub(true);
   };
-  VR.nextGuide = () => VR.guide(VR.nextStep(S));
+  VR.nextGuide = () => {
+    const next = VR.nextStep(S), s = S.setup;
+    VR.guide(next);
+    // Someone who went through it again and chose other models has a GPU still: does it go?
+    if (!next && S.way !== "aws" && s && s.configured && (s.gpu || s.team) && !S.prefs.no_gpu && VR.hasOther(S)) VR.openDialog("noGpu", { stays: true });
+  };
+  // The steps again, for someone who has been through them: what is there already is shown as done.
+  VR.startOver = () => { S.way = null; VR.guide("hello"); };
 
   // What a step is about: its icon, its name, and one sentence.
   VR.hero = (mark, title, lead) => h("div", { class: "hero" }, h("span", { class: "tile" }, mark.nodeType ? mark : I(mark, 24)), h("h1", {}, title), lead && h("p", { class: "lead" }, lead));
