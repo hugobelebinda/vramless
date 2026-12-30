@@ -1,4 +1,4 @@
-// The first run: a welcome, then the tools, AWS, GitHub and the GPU, one step at a time.
+// The first run: what should answer the tasks, then the steps that this needs, one at a time.
 // AWS and the GPU are the app's own screens (connect.js, setup.js) with the steps on top.
 (() => {
   const S = VR.state, h = VR.h, I = VR.icon;
@@ -25,13 +25,13 @@
   // What a step is about: its icon, its name, and one sentence.
   VR.hero = (mark, title, lead) => h("div", { class: "hero" }, h("span", { class: "tile" }, mark.nodeType ? mark : I(mark, 24)), h("h1", {}, title), lead && h("p", { class: "lead" }, lead));
   // The steps come up softly, each time another one is there.
-  VR.rise = () => VR.STEPS.findIndex(s => s.id === S.guide) % 2 ? " rise" : " rise again";
+  VR.rise = () => VR.stepsOf(S).findIndex(s => s.id === S.guide) % 2 ? " rise" : " rise again";
 
   // The top of every step: where the person is, and the way out.
   VR.guideHead = () => {
-    const at = VR.STEPS.findIndex(s => s.id === S.guide);
+    const steps = VR.stepsOf(S), at = steps.findIndex(s => s.id === S.guide);
     return h("header", { class: "head" }, h("img", { src: "logo.svg", width: 18, height: 18, alt: "" }), h("b", {}, "Vramless"), h("span", { class: "grow" }),
-      at >= 0 && h("nav", { class: "steps", "aria-label": "Setup steps" }, VR.STEPS.map((s, i) => {
+      at >= 0 && h("nav", { class: "steps", "aria-label": "Setup steps" }, steps.map((s, i) => {
         const done = VR.stepDone(S, s.id);
         return h("button", { class: i === at ? "on" : done ? "done" : "", "aria-current": i === at ? "step" : null, disabled: i >= at || !!S.saving, onclick: () => VR.guide(s.id) },
           h("i", {}, done ? I("check", 11) : String(i + 1)), s.name);
@@ -43,9 +43,14 @@
   VR.guideDone = (mark, title, name, sub, ...more) => [VR.hero(mark, title), h("div", { class: "list" }, h("div", { class: "kv" }, h("div", { class: "grow" }, name, h("div", { class: "sub" }, sub)), h("span", { class: "ok" }, I("check", 15)))),
     big("Continue", VR.nextGuide), more];
 
-  const hello = () => h("div", { class: "hello" }, h("img", { src: "logo.svg", width: 128, height: 128, alt: "" }),
-    h("h1", {}, "Welcome to Vramless"), h("p", { class: "lead" }, "Your own AI coding agent, on a GPU in your own AWS account."),
-    big("Get Started", VR.nextGuide), h("p", { class: "note" }, "Your tools, the models you have, AWS, GitHub and your GPU. Skip what you don't need."),
+  const WAYS = [{ id: "account", icon: "agents", name: "An AI account", sub: "Claude, ChatGPT, GitHub Copilot, or an API key", foot: "Uses the plan you pay for" },
+    { id: "local", icon: "monitor", name: "Your own hardware", sub: "A model that runs on your computer or in your network", foot: "Your code stays with you" },
+    { id: "aws", icon: "chip", name: "A GPU in AWS", sub: "An open model on a GPU in your own AWS account", foot: "AWS bills it while it's on" }];
+  const hello = () => h("div", { class: "hello" }, h("img", { src: "logo.svg", width: 104, height: 104, alt: "" }),
+    h("h1", {}, "Welcome to Vramless"), h("p", { class: "lead" }, "Your own AI coding agent. What should answer your tasks?"),
+    h("div", { class: "ways" }, WAYS.map(w => h("button", { class: "way", onclick: () => { S.way = w.id; VR.nextGuide(); } },
+      h("span", { class: "row" }, h("span", { class: "tile small" }, I(w.icon, 17)), h("b", { class: "grow cut" }, w.name), I("chevron-right", 14)), h("span", { class: "muted" }, w.sub), h("span", { class: "faint" }, w.foot)))),
+    h("p", { class: "note" }, "You can add the others later, in the settings."),
     h("p", { class: "note" }, "Vramless on your desktop already? ", h("button", { class: "link", onclick: VR.pairComputer }, "Use that computer")));
 
   const WHAT = { opencode: ["opencode", "The open source agent that runs your tasks"], gh: ["GitHub CLI (gh)", "For pull requests, issues and pushing branches"], git: ["git", "For branches, and a separate copy for each task"] };
@@ -66,12 +71,12 @@
       list.length > 0 && big(left ? "Continue without" : "Continue", VR.nextGuide, !left),
       busy && !left && h("p", { class: "note center" }, "The install goes on in the meantime.")];
   }
-  // What the person has already. With it, a GPU in AWS is a choice.
+  // What the person has already, the kind they chose first.
   function modelsStep() {
-    const done = VR.stepDone(S, "models");
-    return [VR.hero("agents", "Models you already have", "Use an AI account you pay for, or a model on your own computer. Or skip this, and use a GPU in AWS."),
-      h("div", { class: "list" }, VR.accountRows(), VR.localRow()),
-      done ? [big("Start working", () => VR.guide(null)), h("button", { class: "btn plain big skip", onclick: VR.nextGuide }, "Set up a GPU in AWS too")] : VR.guideSkip()];
+    const local = S.way === "local", lists = [h("div", { class: "list" }, VR.accountRows()), h("div", { class: "list" }, VR.localRow())];
+    return [local ? VR.hero("monitor", "Your own hardware", "Start your model server, and Vramless finds it. An AI account can help it, if you have one.")
+      : VR.hero("agents", "Your AI accounts", "Connect the ones you have. A model on your own hardware works beside them."),
+      local ? lists.reverse() : lists, VR.stepDone(S, "models") ? big("Continue", VR.nextGuide) : VR.guideSkip()];
   }
   function githubStep() {
     const g = S.github, on = VR.gitHubLogin();

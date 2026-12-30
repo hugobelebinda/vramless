@@ -413,8 +413,9 @@ test("the first run: who gets it, its steps, and what each still needs", () => {
   assert.ok(!VR.isNew({ ...S, setup: { configured: false, deployed: true } }));
   assert.ok(!VR.isNew({ ...S, projects: ["/shop"] }));
   const steps = s => { const out = []; for (let at = s.guide; at; at = VR.nextStep({ ...s, guide: at })) out.push(at); return out.join(" "); };
-  assert.equal(steps({ ...S, account: { account: "9012" } }), "hello tools models aws github gpu");
-  assert.equal(steps(S), "hello tools models aws github", "a GPU needs an AWS account");
+  for (const way of ["account", "local"]) assert.equal(steps({ ...S, way }), "hello tools models github", "no word of AWS");
+  assert.equal(steps({ ...S, way: "aws", account: { account: "9012" } }), "hello tools aws github gpu");
+  assert.equal(steps({ ...S, way: "aws" }), "hello tools aws github", "a GPU needs an AWS account");
   const p = (name, state) => ({ name, state }), done = (id, x) => VR.stepDone({ ...S, ...x }, id);
   assert.ok(!done("tools"), "nothing is known yet");
   assert.ok(!done("tools", { programs: [p("opencode", "ready"), p("gh", "missing"), p("git", "ready")] }));
@@ -451,6 +452,28 @@ test("a new task never starts on a model that opencode hosts, unless the person 
   same(VR.startModel(state([gpu, hosted], gpu, { providerID: "opencode", id: "big-pickle" })), { providerID: "opencode", id: "big-pickle" });
   assert.ok(!VR.modelsWhole({ configured: true }, []) && !VR.modelsWhole({ configured: true }, [hosted, mine]) && VR.modelsWhole({ configured: true }, [hosted, gpu]));
   assert.ok(!VR.modelsWhole({ configured: false }, [hosted]) && VR.modelsWhole({ configured: false }, [hosted, mine]));
+});
+
+test("without their GPU the person's other models answer, also in the tasks that had it", () => {
+  const m = (providerID, id) => ({ providerID, id, name: id, enabled: true }), qwen = m("vramless", "qwen4-35b"), nova = m("amazon-bedrock", "ergo"), claude = m("claude-agent", "opus"), own = m("vramless-local", "mine");
+  const setup = { configured: true, gpu: true, hybrid: "sonnet", fallback: "off", models: [{ id: "qwen4-35b", served: "qwen4-35b", family: "Qwen4" }], frontier: [], bedrock: [{ id: "ergo", ids: ["ergo"], name: "Ergo" }] };
+  const state = (models, more) => ({ setup, models: VR.withoutGpu(models), defaultModel: nova, accounts: [{ id: "claude", using: ["plan"] }], prefs: { model: null, plan: null, local: null, no_gpu: true, ...more } });
+  const local = { url: "http://127.0.0.1:8080/v1", models: [{ id: "mine", name: "Mine" }] };
+  assert.equal(VR.startModel(state([qwen, nova, claude])).id, "opus", "before what AWS bills");
+  assert.equal(VR.startModel(state([qwen, nova, claude, own], { local })).id, "mine");
+  assert.equal(VR.startModel(state([qwen, nova, claude], { model: { providerID: "amazon-bedrock", id: "ergo" } })).id, "ergo", "the person's own choice goes first");
+  same(VR.otherNow(state([claude])), { name: "opus", sub: "Your Claude plan" });
+  same(VR.otherNow(state([], { local })), { name: "Mine", sub: "On your own hardware" });
+  assert.equal(VR.otherNow(state([])).name, "No GPU", "no project is open yet");
+  const old = { id: "a", agent: "build", model: { providerID: "vramless", id: "qwen4-35b" }, metadata: {} }, s = state([claude]);
+  same(VR.replan(s, old), { providerID: "claude-agent", id: "opus" });
+  assert.equal(VR.replan(s, { ...old, running: true }), null);
+  assert.equal(VR.answers(s, old.model).text, "opus");
+  assert.ok(!VR.answers(s, old.model).own, "no message starts the GPU");
+  assert.equal(VR.hybridNow(s), "off");
+  assert.equal(VR.switchModel(s, { ...old, model: claude, models: { plan: old.model } }, "plan").id, "opus");
+  assert.equal(VR.replan({ ...s, prefs: { ...s.prefs, no_gpu: false } }, old), null, "with the GPU nothing changes");
+  assert.ok(VR.hasOther(s) && !VR.hasOther({ ...s, accounts: null }) && VR.hasOther({ accounts: null, prefs: { local } }));
 });
 
 test("a task is settled by hand or by its merge, until it is taken up again", () => {

@@ -252,7 +252,7 @@ func (g *stackGPU) Join(ctx context.Context, c app.TeamChange) error {
 	}
 	was := ""
 	if r.name != to.name {
-		was = g.Status(ctx).State
+		was = g.status(ctx).State
 	}
 	if err := g.write(to.name, want); err != nil {
 		return err

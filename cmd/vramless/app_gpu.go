@@ -51,12 +51,14 @@ type stackGPU struct {
 	gateway sync.Mutex   // held while the gateway is started or stopped
 	closed  bool         // the window is closing: no gateway is started; under gateway
 	started func()       // after an up that worked; nil: nothing to do
+	unused  func() bool  // the person works without the stack (D75); nil: they don't
 
 	mu         sync.Mutex
 	starting   bool    // a Start is under way, from its check to its up's end
 	running    process // that up; nil before it runs and once a Stop took it
 	signInLog  string  // why the credentials don't work, as last logged
 	failure    string  // why the last up failed, until the next Start or Stop
+	kept       bool    // failure is why it couldn't be deleted from AWS
 	stopping   bool
 	restarting bool   // stopping, to start again with other settings
 	moved      string // the stack the person moved to in the window; empty: none
@@ -113,6 +115,25 @@ func (g *stackGPU) startLog() (*os.File, error) {
 
 // Status never fails: a problem is in the status itself.
 func (g *stackGPU) Status(ctx context.Context) app.GPUStatus {
+	st := g.status(ctx)
+	if g.unused == nil || !g.unused() {
+		return st
+	}
+	switch st.State {
+	case "starting", "ready", "stopping":
+		return st // AWS bills it, whoever turned it on
+	}
+	none := app.GPUStatus{State: "none", TodayUSD: st.TodayUSD}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.kept {
+		none.Problem = g.failure
+	}
+	return none
+}
+
+// status is the stack's, also while the person works without it.
+func (g *stackGPU) status(ctx context.Context) app.GPUStatus {
 	st := app.GPUStatus{}
 	r, err := g.env.loadStack(g.which())
 	if err != nil {
@@ -386,7 +407,7 @@ func (g *stackGPU) todayUSD(ctx context.Context, r stackRef) *float64 {
 // Start runs `vramless up` for the stack and returns once it is under way.
 // It isn't tied to ctx: closing the app must not stop the start.
 func (g *stackGPU) Start(ctx context.Context) error {
-	st := g.Status(ctx)
+	st := g.status(ctx)
 	r, err := g.env.loadStack(g.which())
 	if err != nil {
 		return err
@@ -455,7 +476,7 @@ func (g *stackGPU) up() error {
 		g.mu.Unlock()
 		return errors.New("the GPU is starting or stopping already")
 	}
-	g.starting, g.failure, g.copied = true, "", false
+	g.starting, g.failure, g.kept, g.copied = true, "", false, false
 	g.mu.Unlock()
 	failed := func(err error) error {
 		g.mu.Lock()
@@ -570,7 +591,7 @@ func (g *stackGPU) down(args ...string) (ended <-chan error, err error) {
 		return nil, errors.New("the GPU is stopping already")
 	}
 	p := g.running
-	g.stopping, g.starting, g.running, g.failure = true, false, nil, ""
+	g.stopping, g.starting, g.running, g.failure, g.kept = true, false, nil, "", false
 	g.mu.Unlock()
 	defer func() {
 		if err != nil {

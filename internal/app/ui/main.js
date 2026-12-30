@@ -162,14 +162,15 @@
   const listed = new Set(), asking = {}; // folders whose list is whole, and the ones being asked about
   const loadModels = folder => VR.ocReady() ? asking[folder] = asking[folder] || readModels(folder).finally(() => { delete asking[folder]; }) : Promise.resolve();
   const readModels = async folder => {
-    const own = VR.expectsOwn(S.setup), until = Date.now() + (own ? 10000 : 5000);
+    const off = S.prefs.no_gpu, setup = off ? null : S.setup, own = VR.expectsOwn(setup), until = Date.now() + (own ? 10000 : 5000);
     // The person's own GPU first, opencode's hosted models last.
     const rank = m => m.providerID === "vramless" ? 0 : m.providerID === "opencode" ? 2 : 1;
     try {
       for (;;) {
-        const [all, def] = await Promise.all([api.oc("/model", q(folder)), api.oc("/model/default", q(folder))]), list = all.data || [];
-        const whole = VR.modelsWhole(S.setup, list), done = whole || listed.has(folder) || Date.now() >= until;
+        const [all, def] = await Promise.all([api.oc("/model", q(folder)), api.oc("/model/default", q(folder))]), list = off ? VR.withoutGpu(all.data || []) : all.data || [];
+        const whole = VR.modelsWhole(setup, list), done = whole || listed.has(folder) || Date.now() >= until;
         if (whole) listed.add(folder); // else it is asked again the next time
+        if (off !== S.prefs.no_gpu) return readModels(folder); // it changed meanwhile
         if (folder === here() && (done || (!own && list.length))) VR.set({
           models: list.filter(m => m.enabled !== false).sort((a, b) => rank(a) - rank(b)),
           defaultModel: def.data ? { providerID: def.data.providerID, id: def.data.id } : null
@@ -298,7 +299,7 @@
       const [isRepo] = await Promise.all([repository(), ready ? null : loadModels(folder)]);
       const chosen = VR.newModel();
       // Never without one: opencode would pick a model it hosts, and the code would leave this computer.
-      if (!chosen) throw new Error(VR.expectsOwn(S.setup) ? "Your models aren't there yet. Try again in a moment, or choose another model." : "Choose a model first, or set up your GPU.");
+      if (!chosen) throw new Error(!S.prefs.no_gpu && VR.expectsOwn(S.setup) ? "Your models aren't there yet. Try again in a moment, or choose another model." : "Choose a model first, or set up your GPU.");
       within(chosen);
       const agent = S.newAgent, model = withEffort(chosen, S.prefs.effort), own = {};
       let directory = folder;
@@ -368,7 +369,7 @@
     }
   };
   VR.sendPrompt = async (t, text, more) => {
-    within(t.model || S.defaultModel);
+    within(VR.replan(S, t) || t.model || S.defaultModel);
     t.error = null;
     if (t.revert) { t.msgs = VR.shownMsgs(t); t.revert = null; } // the message takes the place of what was undone
     if (VR.isSettled(S, t)) VR.settle(t, false); // it goes on
@@ -646,6 +647,20 @@
     return false;
   };
   VR.setPref = async patch => { try { await savePrefs(patch); } catch (e) { return fail(e); } VR.set({}); };
+  // Without their GPU: other models answer, and what is in AWS stays as it is until they come back (D75).
+  VR.leaveGpu = async () => {
+    const p = S.prefs, keep = m => m && m.providerID === "vramless" ? null : m;
+    await savePrefs({ no_gpu: true, model: keep(p.model), plan: keep(p.plan), helper: keep(p.helper) });
+    VR.set({ models: VR.withoutGpu(S.models) });
+    if (here()) loadModels(here());
+  };
+  // And back: new tasks go to it again.
+  VR.backToGpu = async () => {
+    await savePrefs({ no_gpu: false, model: null, plan: null });
+    VR.refreshGpu();
+    VR.set({});
+    VR.awaitModels(["vramless"]);
+  };
   VR.saveSetup = async patch => {
     const before = S.setup, team = VR.teamNow(S);
     if (before.team && !team) return VR.toast(S.teamsError || "Looking for your team. Try again in a moment");

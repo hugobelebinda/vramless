@@ -135,7 +135,7 @@ func TestPrefsKeepTheModels(t *testing.T) {
 	}
 	other := p
 	other.Helper = nil
-	if !sameModels(p, p) || sameModels(p, other) || sameModels(p, Prefs{Helper: p.Helper}) {
+	if !sameModels(p, p) || sameModels(p, other) || sameModels(p, Prefs{Helper: p.Helper}) || sameModels(Prefs{}, Prefs{NoGPU: true}) {
 		t.Error("sameModels doesn't see what changed")
 	}
 }

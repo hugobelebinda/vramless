@@ -160,6 +160,16 @@ func (g *stackGPU) closeGateway(ctx context.Context) error {
 	return g.stopOwn(ctx, r)
 }
 
+// leaveGateway stops the app's gateway while the person works without the stack
+// (D75). keepGateway brings it back.
+func (g *stackGPU) leaveGateway(ctx context.Context) error {
+	r, err := g.env.loadStack(g.which())
+	if err != nil {
+		return err
+	}
+	return g.dropGateway(ctx, r)
+}
+
 // dropGateway stops the app's gateway of a stack that the window leaves.
 func (g *stackGPU) dropGateway(ctx context.Context, r stackRef) error {
 	g.gateway.Lock()
