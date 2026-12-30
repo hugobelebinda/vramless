@@ -219,19 +219,12 @@ func TestRealInstaller(t *testing.T) {
 	if i == nil {
 		t.Fatalf("%s isn't an installed app", cli)
 	}
-	before, err := os.Stat(cli)
-	if err != nil {
-		t.Fatal(err)
-	}
+	before := identity(t, cli)
 	i.from = release(t, tag, filepath.Base(file), data, "")
 	if err := i.install(t.Context(), tag, nil); err != nil { // CI's version isn't a release's
 		t.Fatal(err)
 	}
-	after, err := os.Stat(cli)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if os.SameFile(before, after) {
+	if os.SameFile(before, identity(t, cli)) {
 		t.Error("the app wasn't replaced")
 	}
 	var pids []int
@@ -245,4 +238,19 @@ func TestRealInstaller(t *testing.T) {
 	if err := i.Reopen(pids...); err != nil {
 		t.Error(err)
 	}
+}
+
+// identity says which file is at path now. os.Stat on Windows only looks that up
+// when it is compared, which would be the new file.
+func identity(t *testing.T, path string) os.FileInfo {
+	t.Helper()
+	f, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	info, err := f.Stat()
+	if err := errors.Join(err, f.Close()); err != nil {
+		t.Fatal(err)
+	}
+	return info
 }
