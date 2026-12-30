@@ -1,0 +1,171 @@
+package service
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"os/signal"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+)
+
+// TestMain makes this test binary stand in for the gateway: a unit's ExecStart
+// is `<executable> serve`, and with that argument it waits to be stopped.
+func TestMain(m *testing.M) {
+	if len(os.Args) > 1 && os.Args[1] == "serve" {
+		stop := make(chan os.Signal, 1)
+		signal.Notify(stop, syscall.SIGTERM, syscall.SIGINT)
+		fmt.Println("serving")
+		<-stop
+		os.Exit(0)
+	}
+	os.Exit(m.Run())
+}
+
+// systemdManager is a manager on this machine's real systemd user session, and
+// a stack name nobody uses. Its service is removed when the test ends.
+func systemdManager(t *testing.T, name string) (Manager, Spec) {
+	t.Helper()
+	if os.Getenv("VRAMLESS_SYSTEMD_TEST") != "1" {
+		t.Skip("set VRAMLESS_SYSTEMD_TEST=1 to install a service in your systemd user session")
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := Manager{GOOS: "linux", Home: home, ConfigHome: os.Getenv("XDG_CONFIG_HOME"), Run: Exec}
+	s := Spec{
+		Stack:      fmt.Sprintf("test-%s-%d", name, os.Getpid()),
+		Executable: exe,
+		Env:        map[string]string{"VRAMLESS_STACK": "test"},
+		LogPath:    filepath.Join(t.TempDir(), "gateway.log"),
+	}
+	t.Cleanup(func() {
+		if err := m.Remove(context.Background(), s.Stack); err != nil {
+			t.Errorf("clean up: %v", err)
+		}
+	})
+	return m, s
+}
+
+func systemctl(t *testing.T, args ...string) string {
+	t.Helper()
+	// The error is dropped: is-enabled and show say what is wrong in their output.
+	out, _ := exec.CommandContext(t.Context(), "systemctl", append([]string{"--user"}, args...)...).CombinedOutput() //nolint:gosec // G204: the test's own arguments
+	return strings.TrimSpace(string(out))
+}
+
+// eventually waits for cond, and fails with the unit's state if it never holds.
+func eventually(t *testing.T, unit, what string, cond func() bool) {
+	t.Helper()
+	for deadline := time.Now().Add(15 * time.Second); time.Now().Before(deadline); time.Sleep(100 * time.Millisecond) {
+		if cond() {
+			return
+		}
+	}
+	t.Fatalf("%s: not within 15 s\n%s", what, systemctl(t, "status", "--no-pager", unit))
+}
+
+func TestSystemdRunsRestartsAndRemoves(t *testing.T) {
+	ctx := context.Background()
+	m, s := systemdManager(t, "life")
+	unit := m.Name(s.Stack)
+
+	if err := m.Install(ctx, s); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, unit, "running", func() bool { return m.Running(ctx, s.Stack) })
+	if got := systemctl(t, "is-enabled", unit); got != "enabled" {
+		t.Errorf("is-enabled = %q: it wouldn't start at the next login", got)
+	}
+
+	// Restart=on-failure brings a crashed gateway back.
+	pid := systemctl(t, "show", "--value", "--property=MainPID", unit)
+	systemctl(t, "kill", "--signal=KILL", unit)
+	eventually(t, unit, "restarted after a crash", func() bool {
+		now := systemctl(t, "show", "--value", "--property=MainPID", unit)
+		return now != "0" && now != pid && m.Running(ctx, s.Stack)
+	})
+
+	// Installing again runs the service anew, so that it has the current binary.
+	pid = systemctl(t, "show", "--value", "--property=MainPID", unit)
+	if err := m.Install(ctx, s); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, unit, "replaced by a second install", func() bool {
+		now := systemctl(t, "show", "--value", "--property=MainPID", unit)
+		return now != "0" && now != pid && m.Running(ctx, s.Stack)
+	})
+
+	if err := m.Remove(ctx, s.Stack); err != nil {
+		t.Fatal(err)
+	}
+	if m.Running(ctx, s.Stack) || m.Installed(s.Stack) {
+		t.Error("still running or installed")
+	}
+	if got := systemctl(t, "show", "--value", "--property=LoadState", unit); got != "not-found" {
+		t.Errorf("LoadState = %q after the removal, want not-found", got)
+	}
+}
+
+// systemd splits words, and expands % and $, in the lines the unit is made of.
+func TestSystemdPathsWithSpecialCharacters(t *testing.T) {
+	ctx := context.Background()
+	m, s := systemdManager(t, "path")
+	dir := filepath.Join(t.TempDir(), "a b")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	exe := filepath.Join(dir, "vramless%")
+	copyFile(t, s.Executable, exe)
+	s.Executable = exe
+	s.LogPath = filepath.Join(dir, "100%", "gateway.log")
+	s.Env["AWS_PROFILE"] = `me & "you" $HOME 100%`
+
+	if err := m.Install(ctx, s); err != nil {
+		t.Fatal(err)
+	}
+	unit := m.Name(s.Stack)
+	eventually(t, unit, "running", func() bool { return m.Running(ctx, s.Stack) })
+	eventually(t, unit, "writing its log", func() bool {
+		data, err := os.ReadFile(s.LogPath)
+		return err == nil && strings.Contains(string(data), "serving")
+	})
+
+	pid := systemctl(t, "show", "--value", "--property=MainPID", unit)
+	env, err := os.ReadFile(filepath.Join("/proc", pid, "environ"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "\x00AWS_PROFILE=" + s.Env["AWS_PROFILE"] + "\x00"; !strings.Contains("\x00"+string(env), want) {
+		t.Errorf("the service's environment doesn't hold AWS_PROFILE=%s", s.Env["AWS_PROFILE"])
+	}
+}
+
+func copyFile(t *testing.T, from, to string) {
+	t.Helper()
+	in, err := os.Open(from)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = in.Close() }()
+	out, err := os.OpenFile(to, os.O_CREATE|os.O_WRONLY|os.O_EXCL, 0o700) //nolint:gosec // G302: a program has to be executable
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := io.Copy(out, in); err != nil {
+		t.Fatal(err)
+	}
+	if err := out.Close(); err != nil {
+		t.Fatal(err)
+	}
+}

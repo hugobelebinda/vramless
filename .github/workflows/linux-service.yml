@@ -1,0 +1,38 @@
+name: linux-service
+
+# The gateway's user service on a real systemd: `make test` checks the unit file
+# and the systemctl calls against a fake, and skips these tests.
+
+on:
+  pull_request:
+    paths: ["internal/service/**", "internal/private/**", "go.mod", ".github/workflows/linux-service.yml"]
+  push:
+    branches: [main]
+    paths: ["internal/service/**", "internal/private/**", "go.mod", ".github/workflows/linux-service.yml"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: linux-service-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  systemd:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Start the runner's systemd user session
+        run: |
+          sudo loginctl enable-linger "$USER"
+          sudo systemctl start "user@$(id -u).service"
+          echo "XDG_RUNTIME_DIR=/run/user/$(id -u)" >>"$GITHUB_ENV"
+          echo "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$(id -u)/bus" >>"$GITHUB_ENV"
+      - run: systemctl --user show-environment
+      - run: go test -count=1 -v -run Systemd ./internal/service
+        env:
+          VRAMLESS_SYSTEMD_TEST: "1"
