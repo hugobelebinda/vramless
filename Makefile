@@ -5,7 +5,8 @@ SHELL := bash
 .DEFAULT_GOAL := build
 
 MODULE := github.com/momoElbn/vramless
-BIN    := $(CURDIR)/bin
+# Relative: make and the shell would cut the checkout's path at a space.
+BIN    := bin
 
 # Release builds pass VERSION=vX.Y.Z. Without it the binaries report the
 # version and commit the Go toolchain stamps from git.
@@ -58,13 +59,13 @@ tf-lint:
 	$(TERRAFORM) fmt -check -recursive -diff deploy/terraform
 	$(TERRAFORM) -chdir=$(TF_SOLO) init -backend=false -input=false -lockfile=readonly
 	$(TERRAFORM) -chdir=$(TF_SOLO) validate
-	$(TFLINT) --init --config=$(TFLINT_CONFIG)
-	$(TFLINT) --chdir=$(TF_SOLO) --config=$(TFLINT_CONFIG)
+	$(TFLINT) --init --config="$(TFLINT_CONFIG)"
+	$(TFLINT) --chdir=$(TF_SOLO) --config="$(TFLINT_CONFIG)"
 	$(CHECKOV) --directory $(TF_SOLO) --framework terraform --compact --quiet
 	for d in $(TF_SITE); do \
 		$(TERRAFORM) -chdir=$$d init -backend=false -input=false -lockfile=readonly && \
 		$(TERRAFORM) -chdir=$$d validate && \
-		$(TFLINT) --chdir=$$d --config=$(TFLINT_CONFIG) && \
+		$(TFLINT) --chdir=$$d --config="$(TFLINT_CONFIG)" && \
 		$(CHECKOV) --directory $$d --framework terraform --compact --quiet; \
 	done
 	shellcheck $(TF_SOLO)/files/*.sh
@@ -95,4 +96,4 @@ docs-check:
 	done
 
 $(GOLANGCI_LINT):
-	GOBIN=$(dir $@) go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_LINT_VERSION)
+	GOBIN="$(CURDIR)/$(dir $@)" go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_LINT_VERSION)
