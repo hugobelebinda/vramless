@@ -682,6 +682,12 @@ Why Vramless is built the way it is: each decision, the reason, and what was tur
 
 **Why.** While the GPU was off the box named the fallback in both modes, so Plan and Build looked the same and nothing said that a message would start the GPU. With hybrid mode on, a frontier model chosen for Build was silently replaced by the GPU's. And hybrid mode turned on while the GPU was off named a model that opencode didn't have yet.
 
+## D58: The app uses the computer's own fonts
+
+**Decision** (2026-12-29). The app's text is in San Francisco on macOS, Segoe UI on Windows and the desktop's font on Linux, as in VS Code, and its code in SF Mono, Consolas or the desktop's. Text is 13 px, as in VS Code, and a little less bright. The mockup's Geist fonts are no longer in the app. The person's messages are a pale, slightly gray blue with a faint glow.
+
+**Why.** The person asked for the font of VS Code, and for smaller and lighter text. The app now looks a little different on each system, as other programs do there.
+
 ---
 
 ## Research behind the decisions

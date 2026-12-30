@@ -1,16 +1,15 @@
 /* Design tokens. Everything is black, white and gray. Color is kept for what
    carries meaning: diffs, pull requests, the GPU, project and model logos.
    One style: pure black, hairlines, tight corners. */
-@font-face { font-family: "Geist"; src: url("fonts/Geist-Variable.woff2") format("woff2"); font-weight: 100 900; font-display: block; }
-@font-face { font-family: "Geist Mono"; src: url("fonts/GeistMono-Variable.woff2") format("woff2"); font-weight: 100 900; font-display: block; }
 :root {
   color-scheme: dark;
-  --sans: "Geist", "Segoe UI", -apple-system, BlinkMacSystemFont, "SF Pro Text", Roboto, system-ui, sans-serif;
-  --mono: "Geist Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
-  --xs: 11.5px; --sm: 12.5px; --md: 13px; --text: 14px; --lg: 17px;
+  /* the computer's own fonts, as VS Code: San Francisco, Segoe UI, or the Linux desktop's */
+  --sans: -apple-system, BlinkMacSystemFont, "Segoe WPC", "Segoe UI", system-ui, "Ubuntu", "Droid Sans", sans-serif;
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, "Ubuntu Mono", "Droid Sans Mono", monospace;
+  --xs: 11px; --sm: 12px; --md: 12.5px; --text: 13px; --lg: 16px;
   --bg: #000; --raise: #0b0b0b; --hover: #121212; --active: #1c1c1d; --line: #1e1e1e; --line-2: #333;
   --r: 5px; --r-lg: 7px; --r-xl: 9px;
-  --ink: #ededed; --muted: #a3a3a3; --faint: #8c8c8c;
+  --ink: #dedede; --muted: #a3a3a3; --faint: #8c8c8c;
   --primary: #ededed; --primary-2: #ffffff; --on-primary: #0a0a0a;
   --good: #3fb950; --bad: #f85149; --warn: #d9a032; --busy: #58a6ff; --merged: #a78bfa;
   --add: rgba(63,185,80,.13); --del: rgba(248,81,73,.13);

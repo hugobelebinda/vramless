@@ -295,10 +295,9 @@ func homeDir() string {
 
 // uiTypes are the types of the interface's files.
 var uiTypes = map[string]string{
-	".css":   "text/css; charset=utf-8",
-	".js":    "text/javascript; charset=utf-8",
-	".svg":   "image/svg+xml",
-	".woff2": "font/woff2",
+	".css": "text/css; charset=utf-8",
+	".js":  "text/javascript; charset=utf-8",
+	".svg": "image/svg+xml",
 }
 
 // handleKey answers GET /?key=<key>: the right key sets the cookie and

@@ -60,7 +60,7 @@
     host.replaceChildren(s.el);
     sizes.disconnect();
     sizes.observe(host);
-    if (!s.term.element) document.fonts.load("12px 'Geist Mono'").finally(() => { if (s.el.isConnected) { s.term.open(s.el); s.fit.fit(); s.term.focus(); } });
+    if (!s.term.element) { s.term.open(s.el); s.fit.fit(); s.term.focus(); }
     else s.fit.fit();
   };
   // The window and the sidebar change its width.

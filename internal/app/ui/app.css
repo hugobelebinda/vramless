@@ -6,7 +6,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 button { background: none; border: 0; padding: 0; cursor: pointer; text-align: left; }
 button:disabled { cursor: default; opacity: .45; }
 h1, h2, p { margin: 0; }
-h1 { font-size: var(--lg); font-weight: 600; letter-spacing: -.02em; }
+h1 { font-size: var(--lg); font-weight: 600; letter-spacing: -.01em; }
 h2 { font-size: var(--md); font-weight: 600; }
 svg, img { flex: none; display: block; }
 :focus { outline: none; }
@@ -17,7 +17,7 @@ svg, img { flex: none; display: block; }
 .cut { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .muted { color: var(--muted); } .faint { color: var(--faint); }
 .good { color: var(--good); } .bad { color: var(--bad); }
-.mono { font-family: var(--mono); font-size: 12.5px; }
+.mono { font-family: var(--mono); font-size: 12px; }
 code, pre, .mono, .diff, .term { font-variant-ligatures: none; } .num { font-variant-numeric: tabular-nums; }
 .row { display: flex; align-items: center; gap: 8px; }
 
@@ -70,7 +70,7 @@ textarea.field { height: auto; padding: 8px 10px; resize: vertical; }
 #app { display: flex; flex: 1; min-height: 0; }
 .main { flex: 1; min-width: 0; display: flex; flex-direction: column; position: relative; background: var(--bg); }
 .head { height: 44px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 10px 0 8px; border-bottom: 1px solid var(--line); }
-.crumb { font-weight: 500; font-size: 13.5px; } .crumb.up { color: var(--muted); font-weight: 400; flex: none; }
+.crumb { font-weight: 500; font-size: var(--text); } .crumb.up { color: var(--muted); font-weight: 400; flex: none; }
 .sep { color: #4a4a4a; }
 .tag { font-size: 11px; line-height: 17px; color: var(--faint); border: 1px solid var(--line-2); border-radius: 4px; padding: 0 5px; }
 .mid { flex: 1; min-height: 0; display: flex; }
@@ -92,7 +92,7 @@ textarea.field { height: auto; padding: 8px 10px; resize: vertical; }
 .task { display: block; width: 100%; padding: 7px 10px 8px 13px; border-radius: var(--r-lg); color: #bdbdbd; }
 .task-row { position: relative; } .task-row + .task-row { margin-top: 1px; }
 .task:hover { background: var(--hover); } .task.on { background: var(--active); }
-.task.on, .task.unread { color: var(--ink); } .task.on .t { font-weight: 500; }
+.task.on, .task.unread { color: var(--ink); } 
 .task .l1, .task .l2 { display: flex; align-items: center; gap: 8px; }
 .task .l1 { height: 20px; font-size: 13.5px; } .task .t { flex: 1; min-width: 0; }
 .task .l2 { height: 18px; margin-top: 1px; gap: 7px; font-size: var(--xs); color: var(--faint); }
