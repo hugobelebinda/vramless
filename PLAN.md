@@ -575,7 +575,7 @@ type Upgrade interface {                   // internal/upgrade; nil when this co
 - `~/.vramless/app-stack` names the stack the app is on, when it was opened without `--stack` and `VRAMLESS_STACK` (D66).
 - `GET /api/app/programs` → `[{"name": "opencode"|"gh"|"git", "state": "missing"|"installing"|"starting"|"ready"|"failed", "version", "done", "total", "error"}]`; `POST {"name","do": "install"|"start"}` → 202.
 - `/api/app/aws`: `POST {"how": "console"|"create"|"company"|"again", "address"}` starts a sign-in, `GET` says where it is (`{"state": "idle"|"browser"|"choose"|"done"|"failed", "roles", "profile", "error"}`), `DELETE` drops it. `POST /api/app/aws/role {"account","role"}` answers `choose`, and `POST /api/app/aws/page` opens the page once more. The page's address is never sent to the window.
-- `GET /api/app/accounts` → `[{"id","name","ways": ["login","key"],"using": ["plan"|"key"|"env"],"needs","has"}]` (D67), the services a person can connect: `claude`, `openai`, `google`, `copilot`, `xai`, `mistral`, `deepseek`. `using` is empty when it isn't connected, `needs` is `claude` when Claude Code is missing, and `has` names the opencode providers of its models. `/api/app/accounts/connect`: `POST {"id","how": "login"|"key","key"}`, `GET` and `DELETE` → `{"id","state": "idle"|"working"|"browser"|"done"|"failed","code","error"}`; `POST /api/app/accounts/page` opens the sign-in's page again; `POST /api/app/accounts/disconnect {"id"}` → 204. They call opencode's `/api/integration` and `/api/credential` from Go, and the window can reach neither: `GET /api/credential` returns the secrets themselves.
+- `GET /api/app/accounts` → `[{"id","name","ways": ["login","key"],"using": ["plan"|"key"|"env"],"needs","has"}]` (D67), the services a person can connect: `claude`, `openai`, `google`, `copilot`, `xai`, `mistral`, `deepseek`. `using` is empty when it isn't connected, `needs` is `claude` when Claude Code is missing, and `has` names the opencode providers of its models. `/api/app/accounts/connect`: `POST {"id","how": "login"|"key","key"}`, `GET` and `DELETE` → `{"id","state": "idle"|"installing"|"working"|"browser"|"done"|"failed","code","error","done","total"}`, where `installing` is Claude Code on its way, in bytes (D72); `POST /api/app/accounts/page` opens the sign-in's page again; `POST /api/app/accounts/disconnect {"id"}` → 204. They call opencode's `/api/integration` and `/api/credential` from Go, and the window can reach neither: `GET /api/credential` returns the secrets themselves.
 - `GET /api/app/local[?url=]` → `[{"url","models": [{"id","name","context","images"}]}]` (D68): the OpenAI-compatible servers on the usual ports of this computer, or the one at `url`; 502 says what is wrong with it. The choice is `local` in the prefs, and opencode gets it as the provider `vramless-local`.
 - `/api/app/github/connect`: `POST`, `GET` and `DELETE` in the same way, with the one-time `code` to type at GitHub; it installs `gh` first when there is none. `POST /api/app/openrouter` connects OpenRouter, whose key goes to SSM.
 - `POST /api/app/setup/remove {"weights": bool}` → 202: `vramless down --remove`, or `--purge` with the weights. `POST /api/app/command` installs the `vramless` command. `GET /api/app/update` → `{"version","url","install","state","done","total","problem"}` when GitHub has a newer release, asked at most every 12 hours; `install` says that the app can put it in its own place, and `state` is `downloading`, `installing`, `installed` or `failed`. `POST` → 202 does that, and `POST {"restart": true}` → 204 then closes this version and opens the new one (D60).
@@ -1484,20 +1484,20 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
 
 ### Phase 11G — The models you already have
 
-**Status:** built (D67, D68, D69). A release waits for Anthropic's answer (the last box but one).
+**Status:** built (D67, D68, D69, D72).
 
 **Goal:** the app is useful without a GPU in AWS. A person connects the Claude, ChatGPT, Gemini or GitHub Copilot account they pay for, or the model server on their own computer, and one model can lead while others do the work: Claude plans and hands jobs to a local Qwen.
 
 **Why it is separate:** nothing in AWS, the gateway or the catalog changes. opencode already reaches all of these. This phase puts them in the window.
 
-**Needs:** Phase 11F. For Claude, opencode 2.2.3 or later and Claude Code 2.1.248 or later on the computer.
+**Needs:** Phase 11F. For Claude, opencode 2.2.3 or later; Claude Code must be 2.1.248 or later when it is there already.
 
 **Changes**
 - **Accounts** (D67). Settings, and a step of the first run, list Claude, OpenAI, Google and GitHub Copilot, each with Connect and Disconnect:
 
   | Account | How it connects | What it uses |
   |---|---|---|
-  | Claude | Anthropic's own program: `claude auth login`, then opencode's `claude-agent` | The person's Claude plan |
+  | Claude | Anthropic's own program, which the app installs when it is missing (D72): `claude auth login`, then opencode's `claude-agent` | The person's Claude plan |
   | OpenAI | opencode's "Sign in with ChatGPT", in the browser | The person's ChatGPT plan |
   | GitHub Copilot | opencode's device code, typed at GitHub | The person's Copilot plan |
   | Google | An API key from Google AI Studio, or a Google AI Ultra plan | Billed per token, or the plan |
@@ -1517,7 +1517,7 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
 - [x] A local server is found, saved, gone and back again; one that isn't OpenAI-compatible says what is wrong.
 - [x] On the real opencode, a task led by one model gives a job to `helper` on another, and the answer comes back (scripted models).
 - [x] The first run ends in a working task with no AWS account.
-- [ ] Before a release that has a Connect button for Claude: Anthropic's answer on whether Vramless may offer it is in D67. Without a yes, the app only shows a Claude that the person connected in opencode themselves.
+- [x] Claude connects only through the unmodified Claude Code and its own sign-in (D72). On a computer without it, one button installs it and goes on to the sign-in.
 - [x] `make lint test` passes.
 
 **🟠 Live checks**

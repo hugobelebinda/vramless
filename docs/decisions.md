@@ -792,8 +792,8 @@ Why Vramless is built the way it is: each decision, the reason, and what was tur
 **Checked on 2026-12-30,** with opencode 2.6.7 and Claude Code 2.1.358 on Windows. opencode lists a sign-in for each of them. Connected to Claude Code's own sign-in, Claude Haiku answered in the released app's window without a change to it.
 
 **What each service allows,** read the same day:
-- **Claude.** Anthropic lets a person sign in to the unmodified Claude Code with their own plan. It doesn't let another product offer a claude.ai login "unless previously approved". opencode runs the real Claude Code, and its authors say that Anthropic gave them permission; Anthropic hasn't said so in public, and nothing says that it covers an app built on opencode. So Vramless asks Anthropic before a release has a Connect button for Claude.
-- **Gemini.** Google forbids using Gemini CLI's sign-in from other software, and that sign-in no longer takes the free, Pro and Ultra plans. opencode offers a Google AI Ultra plan as a pilot, whose prompts Google may read and train on, or an API key. The app recommends the key.
+- **Claude.** Anthropic lets a person sign in to the unmodified Claude Code with their own plan. It doesn't let another product offer a claude.ai login "unless previously approved". opencode runs the real Claude Code, and its authors say that Anthropic gave them permission; Anthropic hasn't said so in public, and nothing says that it covers an app built on opencode. D72 says what the app does about that.
+- **Gemini.** Google forbids using Gemini CLI's sign-in from other software, and that sign-in no longer takes the free, Pro and Ultra plans. opencode offers a Google AI Ultra plan as a pilot, whose prompts Google may read and train on, or an API key. The app recommends the key. The pilot is for [seven listed apps](https://aistudio.google.com/docs/google-ai-plan-in-other-apps), opencode among them and Vramless not, and ends on 2027-01-09. Google's way for any other app is to run Antigravity, unmodified, over the Agent Client Protocol: its [terms](https://antigravity.google/terms) allow "wrapping it with a third-party user interface", and forbid using its sign-in outside of it. opencode can't do that, so it would be an agent of its own in the app.
 - **ChatGPT and GitHub Copilot** have a sign-in in opencode for the person's plan.
 
 **Known limit.** Claude through opencode uses opencode's tools and permissions. It reads `AGENTS.md` and opencode's skills, not `CLAUDE.md`, hooks, MCP servers or memory of Claude Code.
@@ -834,6 +834,18 @@ Why Vramless is built the way it is: each decision, the reason, and what was tur
 **Why.** The app isn't notarized, so macOS blocks a downloaded copy, and its message has no button that opens it. The cask removes the mark that macOS checks (`com.apple.quarantine`), so the app opens at once. This costs nothing, where notarization needs a paid Apple account.
 
 **Turned down.** Homebrew only: a person without it would have to install it first, in a terminal. Homebrew's own list of casks, as other apps use: it needs a signed app.
+
+## D72: One button for Claude, which also installs Claude Code
+
+**Decision.** (2026-12-30) Connect does everything: without Claude Code the app installs it, then Claude Code opens its own sign-in on Anthropic's page, and opencode uses it. This replaces D67's wait for Anthropic's answer before a release.
+- **The install is Anthropic's.** The app takes the same steps as `claude.ai/install.sh`: the stable release from `downloads.claude.ai`, checked against that release's manifest, which then installs itself in the person's home (`~/.local`). It isn't pinned and doesn't go to `~/.vramless/tools`, unlike opencode and `gh` (D45), since it is the person's program and keeps itself up to date.
+- **Nothing in it is changed.** The app never reads, copies or passes on its sign-in.
+
+**Why.** Installing a program first and coming back is where people stop. [T3 Code](https://github.com/pingdotgg/t3code/blob/main/docs/user/providers-claude.md) has the same button: it installs Claude Code with Anthropic's installer and starts Claude Code's own sign-in. Anthropic's [terms](https://code.claude.com/docs/en/legal-and-compliance) say that they don't prevent "an end user from signing in to the unmodified Claude Code binary with their own Claude subscription", and let products run it when it is unmodified and each person uses their own account.
+
+**Known limit.** The same page doesn't let other developers offer a Claude.ai login in their own apps. That this button isn't one, because the sign-in is Claude Code's, is our reading and not Anthropic's word. And Vramless isn't quite T3 Code: there Claude Code is the whole agent, while opencode uses it for the model and brings its own tools. If Anthropic objects, the plan's button goes and the API key stays.
+
+**Turned down.** Asking people to install it and sign in, in a terminal: the app is for people who don't want one. Running `install.sh` itself: it needs a shell and shows no progress.
 
 ---
 

@@ -140,6 +140,7 @@ func runApp(ctx context.Context, out, errOut io.Writer, load catalogLoader, env 
 	if _, err := os.Stat(toolsDir); err == nil {
 		_ = os.Setenv("PATH", os.Getenv("PATH")+string(os.PathListSeparator)+toolsDir) // gh, when the app installed it
 	}
+	app.AddPATH(tools.ClaudeDir(home)) // Claude Code, when the app installs it later
 	reload := make(chan struct{}, 1)
 	changed := func() {
 		// The first start makes the key opencode sends, a change of model another

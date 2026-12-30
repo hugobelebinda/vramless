@@ -24,7 +24,7 @@ VR.newState = () => ({
   connect: null,          // its screen: where it goes back to, and what follows
   ghLogin: { state: "idle" }, // the sign-in to GitHub
   accounts: null,         // the AI accounts: {id, name, ways, using, needs, has}; null: not known yet
-  accountLogin: { state: "idle" }, // the one being connected: {id, state, code, error}
+  accountLogin: { state: "idle" }, // the one being connected: {id, state, code, error, done, total}
   allOf: {},              // account -> all its models are listed, not only the newest
   update: null,           // a newer release: {version, url}
   gpu: null,              // the GPU status, plus left, full and at for the meter

@@ -44,7 +44,7 @@
   };
 
   let timer;
-  const stop = () => { clearTimeout(timer); if (["working", "browser"].includes(S.accountLogin.state)) api.accountCancel().catch(() => {}); S.accountLogin = { state: "idle" }; };
+  const stop = () => { clearTimeout(timer); if (["installing", "working", "browser"].includes(S.accountLogin.state)) api.accountCancel().catch(() => {}); S.accountLogin = { state: "idle" }; };
   const poll = async () => {
     clearTimeout(timer);
     try { S.accountLogin = await api.accountLogin(); } catch { /* asks again */ }
@@ -57,8 +57,9 @@
       if (!(await VR.awaitModels(a.has)) && S.project) VR.toast(`${a.name}'s models aren't here yet. Open the app again if they stay away.`);
       return VR.set({});
     }
+    if (now.state === "failed") VR.loadAccounts(); // Claude Code may be installed by now
     VR.set({});
-    if (["working", "browser"].includes(now.state)) timer = setTimeout(poll, 700);
+    if (["installing", "working", "browser"].includes(now.state)) timer = setTimeout(poll, 700);
   };
   const connect = async request => {
     S.accountLogin = { id: request.id, state: "working" };
@@ -78,6 +79,7 @@
       at.code ? h("button", { class: "code", title: "Copy the code", onclick: () => navigator.clipboard.writeText(at.code).then(() => VR.toast("Copied"), () => {}) }, at.code)
         : say(`Sign in on ${a.maker}'s page. This window goes on by itself.`),
       h("p", { class: "note row" }, spinner(), `Waiting for ${a.maker}`)], actions: [cancel, h("button", { class: "btn", onclick: () => api.accountPage().catch(e => VR.toast(e.message)) }, "Open the page again")] };
+    if (at.state === "installing") return { icon, title: "Installing Claude Code", body: [say("Then you sign in on Anthropic's page."), VR.progress(at), h("p", { class: "note num" }, VR.soFar(at) || " ")], actions: cancel };
     if (at.state === "working") return { icon, title: `Connecting ${a.name}`, body: h("p", { class: "note row" }, spinner(), "One moment"), actions: cancel };
     const error = d.error || (at.state === "failed" ? at.error : null), canada = S.setup && S.setup.canada && note("These models don't stay in Canada, whatever your GPU's setting is.");
     const other = d.how === "key" ? now.ways.includes("login") && [`Use your ${a.plan} instead`, "login"] : now.ways.includes("key") && ["Use an API key instead", "key"];
@@ -89,8 +91,8 @@
         h("p", { class: "or" }, h("button", { class: "link", onclick: () => VR.openPage(a.keys) }, `Get a key from ${a.maker}`)), canada, wrong(error), swap],
       actions: [cancel, button("Connect", go, true, !d.key.trim())] };
     }
-    if (a.id === "claude" && now.needs === "claude") return { icon, title: "Connect Claude", body: [say("Claude's sign-in belongs to Claude Code, Anthropic's own program. Install it, then come back here."), wrong(error), swap],
-      actions: [cancel, button("Check again", VR.loadAccounts), button("Get Claude Code", () => VR.openPage("https://claude.com/product/claude-code"), true)] };
+    if (a.id === "claude" && now.needs === "claude") return { icon, title: "Connect Claude", body: [say("Vramless installs Claude Code, Anthropic's own program. Then you sign in on Anthropic's page, and what you do counts towards your plan."), note("You can use Claude Code in a terminal too. It keeps itself up to date."), canada, wrong(error), swap],
+      actions: [cancel, button(at.state === "failed" ? "Try again" : "Install and sign in", () => connect({ id: a.id, how: "login" }), true)] };
     return { icon, title: `Connect ${a.name}`, body: [say({ claude: "You sign in with Claude Code, on Anthropic's page. Vramless uses it through opencode, and what you do counts towards your plan.",
       google: "With a Google AI Ultra plan. Google may read what you send and train on it, which a billed API key doesn't allow." }[a.id] || `You sign in on ${a.maker}'s page, and what you do counts towards your plan.`), canada, wrong(error), swap],
     actions: [cancel, button(at.state === "failed" ? "Try again" : "Sign in", () => connect({ id: a.id, how: "login" }), true)] };
