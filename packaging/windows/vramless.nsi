@@ -5,6 +5,7 @@ Unicode true
 ManifestDPIAware true
 !include "MUI2.nsh"
 !include "FileFunc.nsh"
+!include "LogicLib.nsh"
 
 !define KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\Vramless"
 
@@ -34,11 +35,17 @@ VIAddVersionKey "LegalCopyright" "Apache-2.0"
 !insertmacro MUI_LANGUAGE "English"
 
 ; Windows lets a running program be renamed, not replaced: the gateway of the old
-; version goes on until the next start.
+; version goes on until the next start. One of an even older version can still run
+; under the first name, so there is more than one.
 !macro Aside FILE
-  Delete "$INSTDIR\${FILE}.old"
-  ClearErrors
-  Rename "$INSTDIR\${FILE}" "$INSTDIR\${FILE}.old"
+  Delete "$INSTDIR\${FILE}.old*"
+  ${For} $9 1 9
+    ClearErrors
+    Rename "$INSTDIR\${FILE}" "$INSTDIR\${FILE}.old$9"
+    ${IfNot} ${Errors}
+      ${ExitFor}
+    ${EndIf}
+  ${Next}
   ClearErrors
 !macroend
 
@@ -52,8 +59,8 @@ Section
   SetOutPath "$INSTDIR\linux-amd64"
   File "${SOURCE}${SLASH}linux-amd64${SLASH}vramless-agent"
   SetOutPath "$INSTDIR"
-  Delete "$INSTDIR\vramless.exe.old"
-  Delete "$INSTDIR\vramless-app.exe.old"
+  Delete "$INSTDIR\vramless.exe.old*"
+  Delete "$INSTDIR\vramless-app.exe.old*"
   ClearErrors
 
   CreateShortcut "$SMPROGRAMS\Vramless.lnk" "$INSTDIR\vramless-app.exe"
@@ -88,8 +95,8 @@ Section "Uninstall"
   ; Only what the installer put there, never the folder with all that is in it.
   !insertmacro Aside "vramless.exe"
   !insertmacro Aside "vramless-app.exe"
-  Delete "$INSTDIR\vramless.exe.old"
-  Delete "$INSTDIR\vramless-app.exe.old"
+  Delete "$INSTDIR\vramless.exe.old*"
+  Delete "$INSTDIR\vramless-app.exe.old*"
   Delete "$INSTDIR\linux-amd64\vramless-agent"
   RMDir "$INSTDIR\linux-amd64"
   Delete "$INSTDIR\LICENSE"
