@@ -11,15 +11,14 @@
   ];
 
   // The menus that are here and elsewhere: a task's own, or what new tasks start with.
-  const EFFORT = { low: "Fastest answers", medium: "For everyday work", high: "Thinks longer on hard tasks" };
-  const word = id => id[0].toUpperCase() + id.slice(1);
   VR.effortMenu = (bare, model, value, pick) => {
-    const known = model && S.models.find(m => m.providerID === model.providerID && m.id === model.id);
-    const ids = ((known && known.variants) || []).map(v => v.id || v).filter(id => id !== "default");
-    if (bare && !ids.length) return null; // this model takes no effort
-    const options = (ids.length ? ids : Object.keys(EFFORT)).map(id => ({ id, name: word(id), sub: EFFORT[id] }));
-    return VR.menu({ key: bare ? "effort" : "effort-set", label: "Effort", icon: bare && "gauge", bare, value, options, pick,
-      text: bare && (options.some(o => o.id === value) ? word(value) : "Default") + " effort", note: bare && VR.ownModel(S.setup, model) && "Frontier models follow this. Your GPU's own model doesn't yet." });
+    const efforts = VR.effortsOf(S.models, model);
+    if (efforts && !efforts.length) return h("span", { class: "fixed", title: "This model has no effort setting: it always thinks as much as it does by itself" }, bare && VR.icon("gauge", 14), "Fixed effort");
+    if (bare && !efforts) return null; // the models are on their way
+    const options = efforts || VR.EFFORTS.filter(e => ["low", "medium", "high"].includes(e.id)), f = S.setup && VR.frontierOf(S.setup, S.setup.fallback);
+    const meanwhile = bare && VR.ownModel(S.setup, model) && f && (S.gpu || {}).state !== "ready" && f.efforts && !f.efforts.length;
+    return VR.menu({ key: bare ? "effort" : "effort-set", label: "Effort", icon: bare && "gauge", bare, value: options.some(e => e.id === value) ? value : "default", options, pick,
+      text: bare ? VR.effortText(options, value) : null, note: meanwhile && `${f.name} answers until your GPU is ready, and its effort is fixed.` });
   };
   VR.accessMenu = (bare, value, pick) => VR.menu({ key: bare ? "access" : "access-set", label: "Permissions", icon: bare && "shield", bare, value, text: value ? null : "opencode's own rules", options: VR.ACCESS, pick });
 
@@ -69,7 +68,7 @@
       sect("AWS", awsRows(a, p)),
       sect("Agents",
         line("Permissions", VR.accessById(p.access).sub, VR.accessMenu(false, p.access || "commands", v => VR.setAccess(null, v))),
-        line("Effort", EFFORT[p.effort], VR.effortMenu(false, VR.newModel(), p.effort || "medium", v => VR.setEffort(null, v))),
+        line("Effort", "How long the model thinks before it answers", VR.effortMenu(false, VR.newModel(), p.effort || "medium", v => VR.setEffort(null, v))),
         line("Work in a separate copy", "Each new task gets its own git worktree of the latest default branch", VR.switch("Work in a separate copy", !p.inplace, () => VR.setPref({ inplace: !p.inplace })))),
       S.projects.length > 0 && sect("Projects", S.projects.map(f => line(VR.base(f), VR.shortPath(f, S.info && S.info.home), h("button", { class: "btn plain", title: "The folder stays on your computer", "aria-label": "Remove " + VR.base(f) + " from the list", onclick: () => VR.removeProject(f) }, "Remove")))),
       sect("Connected", programRows()),

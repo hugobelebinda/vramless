@@ -64,6 +64,7 @@ button.tool:hover .name, button.tool[aria-expanded="true"] .name { color: #fff; 
 .send:hover:not(:disabled) { background: var(--primary-2); }
 .under { display: flex; align-items: center; gap: 4px; padding: 7px 4px 0; font-size: var(--sm); color: var(--faint); }
 .under > * { display: flex; align-items: center; gap: 6px; height: 26px; padding: 0 6px; border-radius: var(--r); min-width: 0; }
+.fixed { color: var(--faint); font-size: var(--sm); white-space: nowrap; }
 .under button:hover { background: var(--hover); color: var(--ink); }
 .start { max-width: 760px; margin: 0 auto; padding: 14vh 24px 40px; }
 .start h1 { text-align: center; margin-bottom: 20px; }

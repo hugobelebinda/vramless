@@ -154,6 +154,7 @@ func configureOpencode(ctx context.Context, env opencodeEnv, stack config.Stack,
 		DisplayName: model.ID + " (Vramless)",
 		Context:     model.Context,
 		Output:      model.MaxOutput,
+		Efforts:     effortsOf(model.Efforts),
 		Hybrid:      hybrid,
 	}
 	return applyProvider(ctx, env, p, project, out, errOut)

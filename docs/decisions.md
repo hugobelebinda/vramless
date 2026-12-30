@@ -656,6 +656,20 @@ Why Vramless is built the way it is: each decision, the reason, and what was tur
 
 **Why.** opencode writes the name of the model it asked for. Amazon Ergo 1.0 read that it was Muse Glimmer, and said so when asked. The app and `X-Vramless-Backend` had it right, but the person had reason to doubt them.
 
+## D56: Each model has its own efforts
+
+**Decision** (2026-12-29).
+
+- **The catalog lists the reasoning efforts each model takes** (`efforts`), from its Bedrock card, vLLM's recipe or Strata's source. Muse Glimmer takes low to xhigh, Qwen4 low, high and xhigh (and none with vLLM), Claude low to max, and Kimi none to max.
+- **opencode gets them as the model's variants**, so its own menu and the app's show the same ones. "Default" sends none: the model decides.
+- **Ergo's effort is fixed.** Its card says that it takes low to max and thinks as much with each. The app says "Fixed effort" there, rather than show a choice that does nothing or no word at all.
+- **The gateway leaves out an effort that the answering model doesn't have.** The request can carry the GPU model's, or come from an older config.
+- **Claude gets its effort** through Converse, as `output_config.effort`.
+
+**Why.** opencode makes up low, medium and high for a model whose config lists none. Qwen4's chat template fails on medium, which was also the app's default, and Muse Glimmer's highest effort couldn't be chosen.
+
+**Known limits.** Checked in the documents and with a pretend model, not yet on a GPU or with Claude on Bedrock. opencode's config changes at the next `up` or Start.
+
 ---
 
 ## Research behind the decisions

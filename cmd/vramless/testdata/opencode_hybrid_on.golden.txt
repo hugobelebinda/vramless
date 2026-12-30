@@ -11,10 +11,31 @@ opencode.json:
             "context": 32768,
             "output": 4096
           },
-          "name": "dev-tiny (Vramless)"
+          "name": "dev-tiny (Vramless)",
+          "variants": {}
         },
         "vramless/kimi-k3.1": {
-          "name": "kimi-k3.1 via Bedrock (Vramless)"
+          "name": "kimi-k3.1 via Bedrock (Vramless)",
+          "variants": {
+            "high": {
+              "reasoningEffort": "high"
+            },
+            "low": {
+              "reasoningEffort": "low"
+            },
+            "max": {
+              "reasoningEffort": "max"
+            },
+            "medium": {
+              "reasoningEffort": "medium"
+            },
+            "none": {
+              "reasoningEffort": "none"
+            },
+            "xhigh": {
+              "reasoningEffort": "xhigh"
+            }
+          }
         }
       },
       "name": "Vramless (your AWS)",

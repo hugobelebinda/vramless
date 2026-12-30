@@ -217,6 +217,11 @@ type Model struct {
 	Context   int `yaml:"context,omitempty"`
 	MaxOutput int `yaml:"max_output,omitempty"`
 
+	// Efforts are the values of reasoning_effort the model takes, from its
+	// engine's recipe or source. None: it takes no effort, and the gateway
+	// leaves one out.
+	Efforts []string `yaml:"efforts,omitempty"`
+
 	// Speed is how fast it answers, as measured; nil until it is.
 	Speed *Speed `yaml:"speed,omitempty"`
 }
@@ -402,6 +407,9 @@ type Fallback struct {
 	// MaxOutput is zero when the card states none.
 	Context   int `yaml:"context"`
 	MaxOutput int `yaml:"max_output,omitempty"`
+	// Efforts are the values of reasoning_effort that change how much the
+	// model thinks, from its Bedrock card. None: its effort is fixed.
+	Efforts []string `yaml:"efforts,omitempty"`
 	// CachePoints means the model takes Converse cache points (explicit
 	// prompt caching). The others cache by themselves, if at all.
 	CachePoints bool `yaml:"cache_points,omitempty"`

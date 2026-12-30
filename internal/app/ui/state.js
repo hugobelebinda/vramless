@@ -407,6 +407,20 @@ VR.answers = (state, m) => {
   if (gpu.state === "ready") return { ...mine, why: "Answers now" };
   return f ? { text: f.name, logo: VR.frontierBrand(f), own: true, why: "Answers until your GPU is ready" } : { ...mine, why: "Waits for your GPU" };
 };
+// How much a model thinks, from the least to the most, in words.
+VR.EFFORTS = [{ id: "default", name: "Default", sub: "The model decides" }, { id: "none", name: "Off", sub: "Answers without thinking" }, { id: "minimal", name: "Minimal", sub: "Hardly thinks" }, { id: "low", name: "Low", sub: "Quick answers" },
+  { id: "medium", name: "Medium", sub: "For everyday work" }, { id: "high", name: "High", sub: "Thinks longer on hard tasks" }, { id: "xhigh", name: "Extra high", sub: "For the hardest tasks" }, { id: "max", name: "Max", sub: "Thinks as long as it needs" }];
+// The efforts m takes, as opencode lists them: its own words, in order, after "Default".
+// Empty when its effort is fixed, null while the models aren't known.
+VR.effortsOf = (models, m) => {
+  const known = m && models.find(x => x.providerID === m.providerID && x.id === m.id);
+  if (!known) return null;
+  const ids = (known.variants || []).map(v => v.id || v).filter(id => id !== "default"), at = id => (VR.EFFORTS.findIndex(e => e.id === id) + 1) || 99;
+  return ids.length ? ["default", ...ids.sort((a, b) => at(a) - at(b))].map(id => VR.EFFORTS.find(e => e.id === id) || { id, name: id[0].toUpperCase() + id.slice(1) }) : [];
+};
+VR.effortText = (efforts, value) => value === "none" && efforts.some(e => e.id === value) ? "No thinking" : (efforts.find(e => e.id === value) || VR.EFFORTS[0]).name + " effort";
+// A model with an effort, if it has that one: opencode refuses a message for an effort the model doesn't have.
+VR.withEffort = (models, m, effort) => m && { providerID: m.providerID, id: m.id, ...(effort !== "default" && (VR.effortsOf(models, m) || []).some(e => e.id === effort) ? { variant: effort } : {}) };
 // The model for an agent: with hybrid on, a frontier model plans and the GPU does the rest.
 VR.modelFor = (state, m, agent) => {
   const s = state.setup;

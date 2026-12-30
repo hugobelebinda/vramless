@@ -138,7 +138,7 @@ func (g *stackGPU) Setup(context.Context) (app.Setup, error) {
 		if r.stack.Provider == config.ProviderOpenRouter && !f.OnOpenRouter() || r.stack.Provider == config.ProviderBedrock && !f.OnBedrock() {
 			continue
 		}
-		row := app.SetupFrontier{ID: n, Served: hybridServedName(n), Name: f.Name, Ready: f.OutOfBox(), Canada: f.Profiles["ca"] != "" || f.CallIn["ca"] != ""}
+		row := app.SetupFrontier{ID: n, Served: hybridServedName(n), Name: f.Name, Ready: f.OutOfBox(), Canada: f.Profiles["ca"] != "" || f.CallIn["ca"] != "", Efforts: effortsOf(f.Efforts)}
 		if route, err := f.Route(r.stack.Region, catalog.RoutingAuto); err == nil && f.OnBedrock() {
 			row.In, row.Out = route.Prices.In, route.Prices.Out
 			switch {

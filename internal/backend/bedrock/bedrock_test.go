@@ -250,9 +250,8 @@ func TestSonnetStreamsParallelToolCallsWithCachePoints(t *testing.T) {
 	if sys[len(sys)-1].(map[string]any)["cachePoint"] == nil {
 		t.Errorf("system = %v, want a cache point last", sys)
 	}
-	// Anthropic's models take no reasoning_effort field through Converse.
-	if body["additionalModelRequestFields"] != nil {
-		t.Errorf("additionalModelRequestFields = %v, want none", body["additionalModelRequestFields"])
+	if !reflect.DeepEqual(body["additionalModelRequestFields"], map[string]any{"output_config": map[string]any{"effort": "high"}}) {
+		t.Errorf("additionalModelRequestFields = %v, want the effort", body["additionalModelRequestFields"])
 	}
 
 	if a.reasoning != "Two files to read." || a.content != "" {

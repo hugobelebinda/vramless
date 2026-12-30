@@ -86,6 +86,8 @@ type SetupFrontier struct {
 	Where  string  `json:"where"` // "the US", "Canada", "any region"
 	Canada bool    `json:"canada"`
 	Ready  bool    `json:"ready"` // a new AWS account can call it
+	// Efforts are the reasoning efforts it takes: empty when it is fixed, null when not known.
+	Efforts []string `json:"efforts"`
 }
 
 // SetupBedrock is a model of the catalog as opencode's own Bedrock provider

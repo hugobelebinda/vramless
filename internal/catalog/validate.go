@@ -12,6 +12,20 @@ import (
 	"time"
 )
 
+// Efforts are the words for how much a model thinks, from the least to the most.
+var Efforts = []string{"none", "low", "medium", "high", "xhigh", "max"}
+
+// badEfforts returns the entries that aren't in Efforts, or are there twice.
+func badEfforts(list []string) []string {
+	var bad []string
+	for i, e := range list {
+		if !slices.Contains(Efforts, e) || slices.Contains(list[:i], e) {
+			bad = append(bad, e)
+		}
+	}
+	return bad
+}
+
 // Validate enforces the rules in PLAN.md, Contracts: Model catalog:
 //
 //   - a set revision is a commit SHA and a set image is pinned by digest;
@@ -22,6 +36,7 @@ import (
 //   - a model's context and max_output are set together, with max_output
 //     below context;
 //   - every model has instance_types and a family/variant;
+//   - efforts are words of Efforts, each once;
 //   - every fallback exists, has a profile for ca, us or global, and
 //     exactly one is the default;
 //   - status stable needs a pinned revision and a results file
@@ -129,6 +144,9 @@ func (m Model) validate(c *Catalog, evalResults fs.FS) []error {
 	}
 	if m.MaxConcurrency < 1 {
 		add("max_concurrency must be at least 1")
+	}
+	for _, e := range badEfforts(m.Efforts) {
+		add("effort %q: use each of %s at most once", e, strings.Join(Efforts, ", "))
 	}
 	// An answer that may take the whole context leaves no room for a prompt.
 	if s := m.Speed; s != nil && (s.TokensPerS <= 0 || s.CodeTokensPerS < 0 || s.EightPeopleTokensPerS < 0 || !strings.HasPrefix(s.Source, "bench/results/")) {

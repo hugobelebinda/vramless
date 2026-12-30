@@ -199,7 +199,7 @@ func TestNewRefusesBadMembers(t *testing.T) {
 func TestEachMemberIsToldItsOwnName(t *testing.T) {
 	first, second := &member{script: []error{throttled("")}}, &member{}
 	p, err := New(Config{Logger: slog.New(slog.DiscardHandler), Members: []Member{
-		{Name: "ergo", Title: "Amazon Ergo 1.0", Backend: first}, {Name: "deepseek-v3.2", Title: "DeepSeek V3.2", Backend: second},
+		{Name: "ergo", Title: "Amazon Ergo 1.0", Efforts: []string{}, Backend: first}, {Name: "deepseek-v3.2", Title: "DeepSeek V3.2", Backend: second},
 	}})
 	if err != nil {
 		t.Fatal(err)
@@ -210,6 +210,22 @@ func TestEachMemberIsToldItsOwnName(t *testing.T) {
 	req := &backend.Request{Path: backend.PathChatCompletions, Body: []byte(prompt("muse", "muse-1"))}
 	if _, err := p.Chat(t.Context(), req); err != nil {
 		t.Fatal(err)
+	}
+	effort := &backend.Request{Path: backend.PathChatCompletions, Body: []byte(`{"reasoning_effort":"xhigh"}`)}
+	for _, m := range p.cfg.Members { // Ergo's effort is fixed; nothing is known about the other
+		one, err := New(Config{Logger: slog.New(slog.DiscardHandler), Members: []Member{m}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		was := m.Backend.(*member).body
+		if _, err := one.Chat(t.Context(), effort); err != nil {
+			t.Fatal(err)
+		}
+		want := map[string]string{"ergo": `{}`, "deepseek-v3.2": `{"reasoning_effort":"xhigh"}`}[m.Name]
+		if got := m.Backend.(*member).body; got != want {
+			t.Errorf("%s got %s, want %s", m.Name, got, want)
+		}
+		m.Backend.(*member).body = was
 	}
 	if first.body != prompt("Amazon Ergo 1.0", "ergo") || second.body != prompt("DeepSeek V3.2", "deepseek-v3.2") || string(req.Body) != prompt("muse", "muse-1") {
 		t.Errorf("first got %s\nsecond got %s\nthe request is now %s", first.body, second.body, req.Body)

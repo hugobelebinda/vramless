@@ -206,11 +206,7 @@
   // ---- tasks
   const knownModel = m => m && S.models.find(x => x.providerID === m.providerID && x.id === m.id);
   VR.newModel = () => VR.modelFor(S, VR.startModel(S), S.newAgent);
-  // A model with its effort, for a model that has that one.
-  const withEffort = (m, effort) => {
-    const known = knownModel(m), has = known && (known.variants || []).some(v => (v.id || v) === effort);
-    return m && { providerID: m.providerID, id: m.id, ...(has ? { variant: effort } : {}) };
-  };
+  const withEffort = (m, effort) => VR.withEffort(S.models, m, effort);
   // A message for the person's own GPU starts it when it's off.
   const wake = model => {
     if (!VR.answers(S, model).own || !S.gpu || S.gpu.state !== "off") return;
@@ -291,7 +287,11 @@
   VR.sendPrompt = async (t, text) => {
     t.error = null;
     if (VR.isSettled(S, t)) VR.settle(t, false); // it goes on
-    try { await api.ocPost(`/session/${t.id}/prompt`, { text }); } catch (e) { fail(e); throw e; }
+    try {
+      const m = t.model;
+      if (m && m.variant && knownModel(m) && !withEffort(m, m.variant).variant) await useModel(t, withEffort(m)); // chosen when the model had it
+      await api.ocPost(`/session/${t.id}/prompt`, { text });
+    } catch (e) { fail(e); throw e; }
     wake(t.model || S.defaultModel);
   };
   // Checks a task off, or takes it up again. opencode keeps it (an archived session).

@@ -239,3 +239,35 @@ func waitFor(t *testing.T, cond func() bool) {
 		time.Sleep(time.Millisecond)
 	}
 }
+
+type bodies struct {
+	backend.Backend
+	got string
+}
+
+func (b *bodies) Chat(ctx context.Context, req *backend.Request) (backend.Stream, error) {
+	b.got = string(req.Body)
+	return b.Backend.Chat(ctx, req)
+}
+
+// Qwen4's chat template fails on "medium", which a client's config from before
+// the efforts were listed still sends.
+func TestTheGPUGetsOnlyItsOwnEfforts(t *testing.T) {
+	gpu := &bodies{Backend: mock.New(mock.Config{})}
+	r := newRouter(t, Config{GPU: gpu, States: wake.NewFake(wake.Ready), Efforts: []string{"low", "high"}})
+	for sent, want := range map[string]string{
+		`{"model":"m","reasoning_effort":"medium"}`: `{"model":"m"}`,
+		`{"model":"m","reasoning_effort":"high"}`:   `{"model":"m","reasoning_effort":"high"}`,
+	} {
+		req := chatReq(false)
+		req.Body = []byte(sent)
+		ans, err := r.Open(t.Context(), req, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = ans.Stream.Close()
+		if gpu.got != want || string(req.Body) != sent {
+			t.Errorf("sent %s: the GPU got %s, want %s", sent, gpu.got, want)
+		}
+	}
+}

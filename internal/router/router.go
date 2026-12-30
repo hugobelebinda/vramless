@@ -74,6 +74,9 @@ type Config struct {
 	// served_name and catalog ID). Other models get ErrUnknownModel.
 	// Required.
 	Models []string
+	// Efforts are the reasoning efforts the GPU's model takes; another is left
+	// out of a request to it (backend.KeepEffort). Nil: not known, all pass.
+	Efforts []string
 	// ColdPolicy is what happens to a request while the GPU isn't ready.
 	// Empty means config.ColdWait.
 	ColdPolicy config.ColdPolicy
@@ -204,6 +207,7 @@ type Router struct {
 	now           func() time.Time
 	states        wake.StateSource
 	models        []string
+	efforts       []string
 	policy        config.ColdPolicy
 	waitTimeout   time.Duration
 	maxConc       int
@@ -266,6 +270,7 @@ func New(cfg Config) (*Router, error) {
 		now:          cfg.now,
 		states:       cfg.States,
 		models:       slices.Clone(cfg.Models),
+		efforts:      slices.Clone(cfg.Efforts),
 		policy:       cfg.ColdPolicy,
 		waitTimeout:  orDefault(cfg.WaitTimeout, DefaultWaitTimeout),
 		maxConc:      max(cfg.MaxConcurrency, 0),
@@ -591,7 +596,9 @@ func (r *Router) openGPU(ctx context.Context, req *backend.Request, waited time.
 		r.take() // the fallback refused the overflow: the GPU queues it
 		refusedCause = cause
 	}
-	first, st, err := open(ctx, r.gpu, req)
+	own := *req
+	own.Body = backend.KeepEffort(req.Body, r.efforts)
+	first, st, err := open(ctx, r.gpu, &own)
 	if err == nil {
 		return &Answer{First: first, Stream: &released{Stream: st, release: r.release}, Backend: BackendGPU, ColdWait: waited, FallbackRefused: refusedCause}, nil
 	}

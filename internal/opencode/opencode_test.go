@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"strings"
 	"testing"
@@ -448,5 +449,23 @@ func TestBlockWithHybrid(t *testing.T) {
 	out, changed, err := Merge(withHybrid, p)
 	if err != nil || !changed || strings.Contains(string(out), "vramless/ergo") {
 		t.Errorf("turning hybrid off: changed %v, err %v:\n%s", changed, err, out)
+	}
+}
+
+// opencode shows a model's variants as its efforts, and makes up low, medium
+// and high for one without the key.
+func TestBlockEfforts(t *testing.T) {
+	p := testProvider
+	p.Efforts, p.Hybrid = []string{"low", "xhigh"}, &Model{ID: "fixed", Efforts: []string{}}
+	models := p.Block()["models"].(map[string]any)
+	want := map[string]any{"low": map[string]any{"reasoningEffort": "low"}, "xhigh": map[string]any{"reasoningEffort": "xhigh"}}
+	if got := models[p.Model].(map[string]any)["variants"]; !reflect.DeepEqual(got, want) {
+		t.Errorf("variants = %v, want %v", got, want)
+	}
+	if got := models["fixed"].(map[string]any)["variants"]; !reflect.DeepEqual(got, map[string]any{}) {
+		t.Errorf("a fixed effort: variants = %v, want an empty object", got)
+	}
+	if _, ok := testProvider.Block()["models"].(map[string]any)[testProvider.Model].(map[string]any)["variants"]; ok {
+		t.Error("a model nothing is known about has variants")
 	}
 }

@@ -241,6 +241,7 @@ request.`,
 			var served, hybridModels []string
 			var routerModels []string
 			var maxConcurrency int
+			var efforts []string
 			switch {
 			case noGPU:
 				hybridModels = []string{hybridServedName(stack.Fallback)}
@@ -250,6 +251,7 @@ request.`,
 				served = []string{servedName(model)}
 				routerModels = modelNames(model)
 				maxConcurrency = model.MaxConcurrency
+				efforts = effortsOf(model.Efforts)
 				if hybrid != nil {
 					hybridModels = []string{hybridServedName(stack.Hybrid)}
 					served = append(served, hybridModels...)
@@ -269,6 +271,7 @@ request.`,
 				ColdPolicy:     stack.ColdPolicy,
 				WaitTimeout:    time.Duration(stack.WaitTimeout),
 				MaxConcurrency: maxConcurrency,
+				Efforts:        efforts,
 				Logger:         logger,
 			})
 			if err != nil {
@@ -474,11 +477,11 @@ func frontierBackend(ctx context.Context, load catalogLoader, cfg *config.Config
 	if err != nil {
 		return nil, "", err
 	}
-	title := cat.Fallbacks[stack.Fallback].Name
+	title, efforts := cat.Fallbacks[stack.Fallback].Name, effortsOf(cat.Fallbacks[stack.Fallback].Efforts)
 	if a, ok := cfg.APIs[stack.Fallback]; ok {
-		title = a.Model
+		title, efforts = a.Model, nil
 	}
-	members := []pool.Member{{Name: stack.Fallback, Title: title, Backend: first}}
+	members := []pool.Member{{Name: stack.Fallback, Title: title, Efforts: efforts, Backend: first}}
 	if len(stack.Backups) > 0 {
 		bs, err := backupRoutes(cat, stack)
 		if err != nil {
@@ -489,7 +492,7 @@ func frontierBackend(ctx context.Context, load catalogLoader, cfg *config.Config
 			if err != nil {
 				return nil, "", err
 			}
-			members = append(members, pool.Member{Name: b.Name, Title: b.Fallback.Name, Backend: bb})
+			members = append(members, pool.Member{Name: b.Name, Title: b.Fallback.Name, Efforts: effortsOf(b.Fallback.Efforts), Backend: bb})
 			logger.Info("backup", slog.String("model", b.Name), slog.String("profile", b.Route.ProfileID), slog.String("region", b.Route.Region))
 		}
 	}
@@ -516,7 +519,11 @@ func hybridBackend(ctx context.Context, load catalogLoader, cfg *config.Config, 
 	if err != nil {
 		return nil, "", err
 	}
-	p, err := pool.New(pool.Config{Members: []pool.Member{{Name: stack.Hybrid, Backend: b}}, Logger: logger})
+	efforts := effortsOf(cat.Fallbacks[stack.Hybrid].Efforts)
+	if _, ok := cfg.APIs[stack.Hybrid]; ok {
+		efforts = nil
+	}
+	p, err := pool.New(pool.Config{Members: []pool.Member{{Name: stack.Hybrid, Efforts: efforts, Backend: b}}, Logger: logger})
 	if err != nil {
 		return nil, "", err
 	}

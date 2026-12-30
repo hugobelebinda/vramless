@@ -29,9 +29,10 @@ func frontierOpencodeModel(d deployment) opencode.Provider {
 		DisplayName: d.frontier.Name + " via " + d.via + " (Vramless)",
 		Context:     d.frontier.Context,
 		Output:      d.frontier.MaxOutput,
+		Efforts:     effortsOf(d.frontier.Efforts),
 	}
 	if a, ok := d.cfg.APIs[d.stack.Fallback]; ok {
-		p.Context, p.Output = a.Context, a.MaxOutput
+		p.Context, p.Output, p.Efforts = a.Context, a.MaxOutput, nil
 	}
 	return p
 }

@@ -22,6 +22,10 @@ import (
 // and opencode's plan agent asks for: vramless/<hybrid>.
 func hybridServedName(hybrid string) string { return "vramless/" + hybrid }
 
+// effortsOf is a catalog model's efforts, where none means that it takes none;
+// nil is for a model the catalog doesn't know, the person's own API.
+func effortsOf(list []string) []string { return append([]string{}, list...) }
+
 // frontierUse is a frontier model of the stack and where it runs.
 type frontierUse struct {
 	name string           // the catalog's name, or the API's
@@ -81,9 +85,9 @@ func resolveHybrid(cat *catalog.Catalog, cfg *config.Config, stack config.Stack)
 // entry or API.
 func hybridModel(h frontierUse) *opencode.Model {
 	m := &opencode.Model{ID: hybridServedName(h.name), DisplayName: h.name + " via " + h.provider() + " (Vramless)",
-		Context: h.fb.Context, Output: h.fb.MaxOutput}
+		Context: h.fb.Context, Output: h.fb.MaxOutput, Efforts: effortsOf(h.fb.Efforts)}
 	if h.api != nil {
-		m.Context, m.Output = h.api.Context, h.api.MaxOutput
+		m.Context, m.Output, m.Efforts = h.api.Context, h.api.MaxOutput, nil
 	}
 	return m
 }

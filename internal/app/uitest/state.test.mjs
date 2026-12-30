@@ -403,3 +403,22 @@ test("a gateway that is starting isn't shown as an error", () => {
   assert.equal(VR.retryText({ model: { providerID: "local", id: "x" }, retry }), "Trying again: " + retry);
   assert.equal(VR.retryText({ model: { providerID: "vramless", id: "x" }, retry: "Too many requests" }), "Trying again: Too many requests");
 });
+
+test("the efforts are the model's own", () => {
+  const same = (a, b) => assert.equal(JSON.stringify(a), JSON.stringify(b)); // the page has its own Array
+  const models = [["vramless", "muse", ["high", "low", "medium", "xhigh"]], ["vramless", "qwen", ["high", "low", "none", "xhigh"]], ["amazon-bedrock", "ergo", []], ["local", "odd", ["turbo", "default", "low"]]]
+    .map(([providerID, id, v]) => ({ providerID, id, variants: v.map(id => ({ id })) }));
+  const m = i => ({ providerID: models[i].providerID, id: models[i].id }), names = i => VR.effortsOf(models, m(i)).map(e => e.name);
+  same(names(0), ["Default", "Low", "Medium", "High", "Extra high"]);
+  same(names(1), ["Default", "Off", "Low", "High", "Extra high"]);
+  same(names(2), []);
+  same(names(3), ["Default", "Low", "Turbo"]);
+  assert.equal(VR.effortsOf(models, { providerID: "vramless", id: "gone" }), null);
+  assert.equal(VR.effortsOf(models, null), null);
+  same(VR.withEffort(models, m(0), "medium"), { ...m(0), variant: "medium" });
+  // Qwen4 has no medium, and opencode would refuse the message.
+  same(VR.withEffort(models, { ...m(1), variant: "medium" }, "medium"), m(1));
+  same(VR.withEffort(models, m(3), "default"), m(3));
+  const text = (i, value) => VR.effortText(VR.effortsOf(models, m(i)), value);
+  same([text(0, "xhigh"), text(1, "none"), text(1, "medium"), text(0, "none")], ["Extra high effort", "No thinking", "Default effort", "Default effort"]);
+});
