@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"maps"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -173,6 +174,125 @@ func TestInstallReportsTheFailure(t *testing.T) {
 	err := m.Install(context.Background(), s)
 	if err == nil || !strings.Contains(err.Error(), "boom") {
 		t.Errorf("err = %v", err)
+	}
+}
+
+// linuxManager is a Linux manager in a temporary home, on a system that systemd
+// runs or doesn't.
+func linuxManager(t *testing.T, booted bool, run RunFunc) (Manager, Spec) {
+	t.Helper()
+	home := t.TempDir()
+	m := Manager{GOOS: "linux", Home: home, SystemdDir: filepath.Join(home, "run-systemd"), Run: run}
+	if booted {
+		if err := os.Mkdir(m.SystemdDir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s := spec()
+	s.LogPath = filepath.Join(home, "gateway.log")
+	return m, s
+}
+
+// noBus is what systemctl --user says without a session, and also where systemd
+// doesn't run at all.
+func noBus(context.Context, string, ...string) ([]byte, error) {
+	return []byte("Failed to connect to bus: No medium found\n"), errors.New("exit status 1")
+}
+
+func TestLinuxInstallSaysWhatIsMissing(t *testing.T) {
+	notFound := func(context.Context, string, ...string) ([]byte, error) {
+		return nil, &exec.Error{Name: "systemctl", Err: exec.ErrNotFound}
+	}
+	newerNoBus := func(context.Context, string, ...string) ([]byte, error) {
+		return []byte("Failed to connect to user scope bus via local transport: $DBUS_SESSION_BUS_ADDRESS and $XDG_RUNTIME_DIR not defined\n"), errors.New("exit status 1")
+	}
+	const session, systemd, wsl = "log in on the desktop or over SSH", "systemd isn't running", "/etc/wsl.conf"
+	for name, tc := range map[string]struct {
+		booted, wsl bool
+		run         RunFunc
+		want        []string
+		not         []string
+		keeps       bool // the unit file stays
+	}{
+		"no session":           {booted: true, run: noBus, want: []string{session, "No medium found"}, not: []string{systemd, wsl}},
+		"no session, newer":    {booted: true, run: newerNoBus, want: []string{session}, not: []string{systemd, wsl}},
+		"no session on WSL":    {booted: true, wsl: true, run: noBus, want: []string{session}, not: []string{systemd, wsl}},
+		"no systemd":           {run: noBus, want: []string{systemd, "No medium found"}, not: []string{session, wsl}},
+		"no systemd on WSL":    {wsl: true, run: noBus, want: []string{systemd, wsl, "wsl --shutdown"}, not: []string{session}},
+		"no systemctl":         {run: notFound, want: []string{systemd}, not: []string{session, wsl}},
+		"another error on WSL": {booted: true, wsl: true, run: (&recorder{fail: "restart"}).run, want: []string{"restart", "boom"}, not: []string{session, systemd, wsl}, keeps: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			m, s := linuxManager(t, tc.booted, tc.run)
+			m.WSL = tc.wsl
+			err := m.Install(t.Context(), s)
+			if err == nil {
+				t.Fatal("Install succeeded")
+			}
+			for _, w := range tc.want {
+				if !strings.Contains(err.Error(), w) {
+					t.Errorf("%q doesn't say %q", err, w)
+				}
+			}
+			for _, w := range tc.not {
+				if strings.Contains(err.Error(), w) {
+					t.Errorf("%q says %q", err, w)
+				}
+			}
+			if m.Installed("dev") != tc.keeps {
+				t.Errorf("the unit file is there: %v, want %v", m.Installed("dev"), tc.keeps)
+			}
+		})
+	}
+}
+
+// A service that was installed before may be running in a session this shell
+// can't reach.
+func TestLinuxInstallKeepsAnEarlierUnit(t *testing.T) {
+	m, s := linuxManager(t, true, (&recorder{}).run)
+	if err := m.Install(t.Context(), s); err != nil {
+		t.Fatal(err)
+	}
+	m.Run = noBus
+	if err := m.Install(t.Context(), s); err == nil {
+		t.Fatal("Install succeeded without a session")
+	}
+	if !m.Installed("dev") {
+		t.Error("the earlier unit file is gone")
+	}
+}
+
+func TestLinuxRemoveWithoutAUnitToStop(t *testing.T) {
+	unknown := func(_ context.Context, _ string, args ...string) ([]byte, error) {
+		if slices.Contains(args, "disable") {
+			return []byte("Failed to disable unit: Unit file vramless-gateway-dev.service does not exist.\n"), errors.New("exit status 1")
+		}
+		return nil, nil
+	}
+	for name, tc := range map[string]struct {
+		booted bool
+		run    RunFunc
+		want   string // in the error; empty means the file goes
+	}{
+		"systemd doesn't know it": {booted: true, run: unknown},
+		"systemd doesn't run":     {run: noBus},
+		"no session":              {booted: true, run: noBus, want: "log in on the desktop or over SSH"},
+		"another error":           {booted: true, run: (&recorder{fail: "disable"}).run, want: "boom"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			m, s := linuxManager(t, tc.booted, (&recorder{}).run)
+			if err := m.Install(t.Context(), s); err != nil {
+				t.Fatal(err)
+			}
+			m.Run = tc.run
+			err := m.Remove(t.Context(), "dev")
+			if tc.want == "" && err != nil || tc.want != "" && (err == nil || !strings.Contains(err.Error(), tc.want)) {
+				t.Errorf("Remove: %v, want %q", err, tc.want)
+			}
+			if m.Installed("dev") != (tc.want != "") {
+				t.Errorf("the unit file is there: %v", m.Installed("dev"))
+			}
+		})
 	}
 }
 

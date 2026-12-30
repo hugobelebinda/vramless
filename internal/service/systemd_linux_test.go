@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -117,6 +118,24 @@ func TestSystemdRunsRestartsAndRemoves(t *testing.T) {
 	}
 }
 
+// What su, sudo and cron give a shell: the real systemctl, and no session.
+func TestSystemdWithoutASession(t *testing.T) {
+	_, s := systemdManager(t, "nosession")
+	for _, k := range []string{"DBUS_SESSION_BUS_ADDRESS", "XDG_RUNTIME_DIR"} {
+		t.Setenv(k, "") // puts it back after the test
+		if err := os.Unsetenv(k); err != nil {
+			t.Fatal(err)
+		}
+	}
+	m := Manager{GOOS: "linux", Home: t.TempDir(), Run: Exec}
+	if err := m.Install(t.Context(), s); !errors.Is(err, errNoSession) {
+		t.Errorf("Install: %v, want %v", err, errNoSession)
+	}
+	if m.Installed(s.Stack) {
+		t.Error("the unit file was left behind")
+	}
+}
+
 // systemd splits words, and expands % and $, in the lines the unit is made of.
 func TestSystemdPathsWithSpecialCharacters(t *testing.T) {
 	ctx := context.Background()
@@ -125,7 +144,7 @@ func TestSystemdPathsWithSpecialCharacters(t *testing.T) {
 	if err := os.Mkdir(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	exe := filepath.Join(dir, "vramless%")
+	exe := filepath.Join(dir, "vram$less%")
 	copyFile(t, s.Executable, exe)
 	s.Executable = exe
 	s.LogPath = filepath.Join(dir, "100%", "gateway.log")
