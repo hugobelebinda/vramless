@@ -192,6 +192,7 @@ func settleTeam(ctx context.Context, u *ui.UI, clients *awsx.Clients, account st
 	// The weights and the image are the ones the team runs, also when this
 	// version's catalog pins others.
 	model.HFRepo, model.Revision, model.Files, model.Image = rec.ModelRepo, rec.ModelRevision, rec.ModelFiles, rec.EngineImage
+	model.Images = model.ReadsImages(rec.EngineArgs)
 	d.model, d.profile = model, model.Profile()
 	d.profile.InstanceTypes = rec.InstanceTypes
 	d.shared = rec

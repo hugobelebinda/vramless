@@ -162,6 +162,7 @@ func configureOpencode(ctx context.Context, env opencodeEnv, stack config.Stack,
 		Context:     model.Context,
 		Output:      model.MaxOutput,
 		Efforts:     effortsOf(model.Efforts),
+		Images:      model.ReadsImages(model.Args),
 		Hybrid:      hybrid,
 	}
 	return applyProvider(ctx, env, p, project, out, errOut)

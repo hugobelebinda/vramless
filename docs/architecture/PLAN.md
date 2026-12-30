@@ -253,13 +253,14 @@ models:
     revision: <commit sha>                 # always pinned
     served_name: vramless/qwen4-35b
     image: vllm/vllm-openai:qwen4@sha256:<digest>   # the engine's image; engine: vllm, the default
-    # vLLM's recipe for one RTX PRO 6000, text only (recipes.vllm.ai/Qwen/Qwen4-35B-A3B), weights from S3:
+    # vLLM's recipe for one RTX PRO 6000, with pictures and without video (recipes.vllm.ai/Qwen/Qwen4-35B-A3B), weights from S3:
     args: [--trust-remote-code, --enable-prefix-caching, --max-model-len, <measured; auto until then>,
                 --disable-flashinfer-autotune, --kv-cache-dtype, nvfp4, --attention-config.indexer_kv_dtype, fp8,
                 --enable-auto-tool-choice, --tool-call-parser, qwen4, --reasoning-parser, qwen4,
                 --speculative-config, '{"method":"mtp","num_speculative_tokens":3,"index_share_for_mtp_iteration":true}',
-                --language-model-only, --load-format, runai_streamer]
+                --limit-mm-per-prompt, '{"video":0}', --load-format, runai_streamer]
     context: <measured>                    # with max_output, once bench/context has measured it
+    images: true                           # its engine is started with the picture reader (D59)
     efforts: [none, low, high, xhigh]      # the values of reasoning_effort it takes (D56); a frontier model has them too, and none when its effort is fixed
     max_concurrency: 16
     fallback: ergo
@@ -379,6 +380,7 @@ Validation rules:
 - `engine` is `vllm` (the default), `llamacpp` or `strata`. `files` are `path.Match` patterns of the repository's paths (none means every file); a `llamacpp` model needs them, and its `args` name one of them with `--model /models/<path>`. A `strata` model needs them too, and its `args` are `NAME=value` settings of Strata's image (it reads them from the environment): `MODEL` among them, and none of those the instance sets (`MODEL_PATH`, `PORT`, `API_KEY`, `API_KEY_FILE`). Its context is the `CONTEXT` setting. A `strata` model's optional `links` give its files more names (a file name → the repository's path of one of its `files`), since Strata finds a build's files by the names it pins, which another repository's copy may lack; other engines have none.
 - A model's optional `notice` is what a person must know before choosing it, such as a license with conditions: `init` and `up` show it and ask whether to go on (Phase 12B).
 - A model's optional `spot_allocation` is the group's Spot allocation strategy (`price-capacity-optimized`, `capacity-optimized`, `capacity-optimized-prioritized` or `lowest-price`); left out, the Terraform module chooses.
+- A model with `images: true` reads pictures as it is served, and opencode is told so. Its `args` may not turn the picture reader off (`--language-model-only`, Strata's `VISION=off`), and a Strata model's `files` hold the reader (D59).
 - A model's `speed` holds its measured output speed in tokens a second: `tokens_per_s` (one person, a short prompt), optionally `code_tokens_per_s` (writing code) and `eight_people_tokens_per_s` (each, with 8 people at once), and `source`, the `bench/results/` file whose medians they are. Every GPU model that can be deployed has one; `init`, `vramless models` and the site's models page show it.
 - A model's `context` and `max_output` are set together, with `max_output` below `context`. A measured context sets both: `max_output` is a quarter of it, at most 32768 tokens, and the engine's context argument (vLLM's `--max-model-len`, llama.cpp's `--ctx-size`, Strata's `CONTEXT`) takes the same value, so that the server and opencode agree.
 - Every `fallback` exists, or is `off` (no fallback; `off` can't name a fallback).

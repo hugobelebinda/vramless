@@ -606,12 +606,12 @@ func TestUpBudgetVars(t *testing.T) {
 	if args := v.EngineArgs; len(args) < 3 || args[0] != "CONTEXT=1048576" || args[2] != "MODEL=UD-IQ4_XS" || slices.Contains(args, "--alias") {
 		t.Errorf("engine_args = %q", args)
 	}
-	if v.Engine != "strata" || len(v.ModelFiles) != 4 || v.SpotAllocation != "price-capacity-optimized" {
+	if v.Engine != "strata" || len(v.ModelFiles) != 5 || v.SpotAllocation != "price-capacity-optimized" {
 		t.Errorf("engine %q, model_files %q, spot allocation %q", v.Engine, v.ModelFiles, v.SpotAllocation)
 	}
 	// The engine reads the Q8_0 n-gram table, one of the files copied.
 	set, _ := budgetSetting(v.EngineArgs, "STRATA_SET")
-	if !strings.Contains(set, "ple-gguf=/models/"+v.ModelFiles[3]) {
+	if !strings.Contains(set, "ple-gguf=/models/"+v.ModelFiles[4]) {
 		t.Errorf("STRATA_SET = %q, files %q", set, v.ModelFiles)
 	}
 	if !slices.Equal(v.InstanceTypes, []string{"g6.4xlarge", "gr6.4xlarge"}) {

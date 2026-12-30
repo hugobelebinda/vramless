@@ -688,6 +688,16 @@ Why Vramless is built the way it is: each decision, the reason, and what was tur
 
 **Why.** The person asked for the font of VS Code, and for smaller and lighter text. The app now looks a little different on each system, as other programs do there.
 
+## D59: The GPU models read pictures
+
+**Decision.** Qwen4 and Muse Glimmer 1.5 are started with their picture reader on every tier, without video (2026-12-30). In the catalog such a model says `images: true`. Until now they were started for text only.
+
+**Why.** Both models were made to read pictures, and a screenshot is often the shortest way to say what is wrong with a page. Text only was chosen to leave the GPU's memory to the context. On vLLM the reader is small: 0.83 GiB for Qwen4 and 1.61 GiB for Glimmer, summed from the weight files at the pinned revisions. vLLM's recipe for Glimmer runs the reader next to the drafter on an RTX 5090, which is a Blackwell GPU with 32 GB like the Premium tier's (recipes.vllm.ai/meta-models/Muse-Glimmer-1.5-30B, read 2026-12-30). Strata reads pictures on the CPU (`VISION=cpu`): it takes seconds rather than less than one, and the model keeps the whole GPU, as it was measured.
+
+**Known limits.** Not run on a GPU yet: the speeds and contexts in `bench/results/` are from text-only starts, and Glimmer at 1M on the Premium tier has the least memory to spare. A team's GPU reads pictures after `vramless up --team-update`. While the GPU is off, Amazon Ergo answers and can't see them: the app says so before the message is sent.
+
+**Turned down.** Video (it takes the most memory, and opencode sends none). Strata's reader on the GPU (it takes memory from the context on a 24 GB card). A switch in Settings (one more thing to understand, for a gigabyte).
+
 ---
 
 ## Research behind the decisions

@@ -217,6 +217,10 @@ type Model struct {
 	Context   int `yaml:"context,omitempty"`
 	MaxOutput int `yaml:"max_output,omitempty"`
 
+	// Images says that the model reads pictures as it is served here: its
+	// engine loads the picture reader. ReadsImages asks.
+	Images bool `yaml:"images,omitempty"`
+
 	// Efforts are the values of reasoning_effort the model takes, from its
 	// engine's recipe or source. None: it takes no effort, and the gateway
 	// leaves one out.
@@ -283,6 +287,15 @@ func (m Model) EngineTitle() string {
 		return "Strata"
 	}
 	return "vLLM"
+}
+
+// ReadsImages reports whether the model reads pictures when its engine is
+// started with args: its own, or those a team's GPU was started with.
+func (m Model) ReadsImages(args []string) bool { return m.Images && !textOnly(args) }
+
+// textOnly reports whether args leave the picture reader out.
+func textOnly(args []string) bool {
+	return slices.Contains(args, "--language-model-only") || slices.Contains(args, "VISION=off")
 }
 
 // LocalFiles reports whether the engine reads the model's files from the

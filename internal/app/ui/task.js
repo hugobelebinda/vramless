@@ -154,8 +154,9 @@
     ...g.opencode.map(option("opencode", () => null, m => m.providerID === "opencode" ? "Hosted by opencode: your code leaves this computer" : (m.providerName || m.providerID) + ", from your opencode settings", () => null))];
   }
   // The pictures that go with the message. It is always there, so that the text under it keeps the caret.
-  const strip = (key, pics, blind) => h("div", { class: "strip" }, pics.map((p, i) => h("div", { class: "pic" }, VR.still(p.uri, "div", {}, () => h("img", { src: p.uri, alt: p.name })), h("button", { "aria-label": "Remove " + p.name, title: "Remove", onclick: () => { S.pics[key] = pics.filter((_, n) => n !== i); VR.set({}); } }, I("x", 11)))),
-    blind && h("p", { class: "err" }, blind + " can't read pictures. Choose a model that can, or remove them."));
+  const strip = (key, pics, blind, now) => h("div", { class: "strip" }, pics.map((p, i) => h("div", { class: "pic" }, VR.still(p.uri, "div", {}, () => h("img", { src: p.uri, alt: p.name })), h("button", { "aria-label": "Remove " + p.name, title: "Remove", onclick: () => { S.pics[key] = pics.filter((_, n) => n !== i); VR.set({}); } }, I("x", 11)))),
+    blind && h("p", { class: "err" }, blind + " can't read pictures. Choose a model that can, or remove them."),
+    !blind && now && h("p", { class: "note" }, now + " answers until your GPU is ready, and can't read pictures."));
   // The files "@" offers, over the box.
   function files(key) {
     const at = S.at;
@@ -177,7 +178,7 @@
     const effort = t ? (t.model && t.model.variant) || "default" : S.prefs.effort;
     const access = t ? VR.accessOf(t.permissions) : S.prefs.access;
     const look = el => VR.lookFor(key, el);
-    return [h("div", { class: "box" }, strip(key, pics, blind),
+    return [h("div", { class: "box" }, strip(key, pics, blind, pics.length && who.blind && who.now),
       h("textarea", { rows: 1, "data-key": "box-" + key, "aria-label": "Message", placeholder, value,
         oninput: e => { S.drafts[key] = e.target.value; look(e.target); VR.set({}); },
         onclick: e => look(e.currentTarget),

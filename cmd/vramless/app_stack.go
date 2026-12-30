@@ -140,7 +140,7 @@ func (g *stackGPU) Setup(context.Context) (app.Setup, error) {
 		if r.stack.Provider == config.ProviderOpenRouter && !f.OnOpenRouter() || r.stack.Provider == config.ProviderBedrock && !f.OnBedrock() {
 			continue
 		}
-		row := app.SetupFrontier{ID: n, Served: hybridServedName(n), Name: f.Name, Ready: f.OutOfBox(), Canada: f.Profiles["ca"] != "" || f.CallIn["ca"] != "", Efforts: effortsOf(f.Efforts)}
+		row := app.SetupFrontier{ID: n, Served: hybridServedName(n), Name: f.Name, Ready: f.OutOfBox(), Canada: f.Profiles["ca"] != "" || f.CallIn["ca"] != "", Images: !f.NoImages, Efforts: effortsOf(f.Efforts)}
 		if route, err := f.Route(r.stack.Region, catalog.RoutingAuto); err == nil && f.OnBedrock() {
 			row.In, row.Out = route.Prices.In, route.Prices.Out
 			switch {
@@ -158,7 +158,7 @@ func (g *stackGPU) Setup(context.Context) (app.Setup, error) {
 	}
 	for n, a := range r.cfg.APIs {
 		v.Providers = append(v.Providers, app.SetupProvider{ID: n, Name: "Your API " + n, Line: a.Model + ", in " + a.Location})
-		v.Frontier = append(v.Frontier, app.SetupFrontier{ID: n, Served: hybridServedName(n), Name: a.Model, Where: a.Location, Ready: true})
+		v.Frontier = append(v.Frontier, app.SetupFrontier{ID: n, Served: hybridServedName(n), Name: a.Model, Where: a.Location, Ready: true, Images: true})
 		if v.Fallback == n || v.Hybrid == n {
 			v.Provider = n
 		}

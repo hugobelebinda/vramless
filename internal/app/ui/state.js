@@ -475,7 +475,7 @@ VR.answers = (state, m) => {
   }
   const mine = { text: own.family, logo: own.brand, own: true }, f = VR.frontierOf(s, s.fallback);
   if (gpu.state === "ready") return { ...mine, why: "Answers now" };
-  return f ? { ...mine, now: f.name, why: `${f.name} answers until your GPU is ready` } : { ...mine, why: "Waits for your GPU" };
+  return f ? { ...mine, now: f.name, blind: f.images === false, why: `${f.name} answers until your GPU is ready` } : { ...mine, why: "Waits for your GPU" };
 };
 // How much a model thinks, from the least to the most, in words.
 VR.EFFORTS = [{ id: "default", name: "Default", sub: "The model decides" }, { id: "none", name: "Off", sub: "Answers without thinking" }, { id: "minimal", name: "Minimal", sub: "Hardly thinks" }, { id: "low", name: "Low", sub: "Quick answers" },

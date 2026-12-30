@@ -130,6 +130,9 @@ func (m Model) validate(c *Catalog, evalResults fs.FS) []error {
 			add("files: %q is not a pattern of the repository's paths", p)
 		}
 	}
+	if m.Images && textOnly(m.Args) {
+		add("images: its args leave the picture reader out")
+	}
 	switch m.EngineName() {
 	case EngineVLLM:
 	case EngineLlamaCpp:
