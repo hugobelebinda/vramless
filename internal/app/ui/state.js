@@ -531,7 +531,7 @@ VR.bedrockOf = (setup, m) => (m && m.providerID === BEDROCK && setup && (setup.b
 VR.ACCOUNTS = [
   { id: "claude", name: "Claude", maker: "Anthropic", plan: "Claude plan", has: ["claude-agent", "anthropic"], keys: "https://platform.claude.com/settings/keys" },
   { id: "openai", name: "OpenAI", maker: "OpenAI", plan: "ChatGPT plan", has: ["openai"], keys: "https://platform.openai.com/api-keys" },
-  { id: "google", name: "Google", maker: "Google", plan: "Google AI Ultra plan", has: ["google-ai-plan", "google"], logo: "gemini", keys: "https://aistudio.google.com/apikey" },
+  { id: "google", name: "Google", maker: "Google", main: true, has: ["google"], logo: "gemini", keys: "https://aistudio.google.com/apikey" },
   { id: "copilot", name: "GitHub Copilot", maker: "GitHub", plan: "GitHub Copilot plan", has: ["github-copilot"] },
   { id: "xai", name: "xAI", maker: "xAI", has: ["xai"], keys: "https://console.x.ai" },
   { id: "mistral", name: "Mistral", maker: "Mistral", has: ["mistral"], keys: "https://console.mistral.ai/api-keys" },
@@ -543,7 +543,7 @@ const LOCAL = "vramless-local"; // the person's own model server (D68)
 VR.paidBy = (state, m) => {
   const a = VR.accountOf(m), now = a && (state.accounts || []).find(x => x.id === a.id), using = (now && now.using) || [];
   if (!a) return null;
-  const plan = m.providerID === "claude-agent" || m.providerID === "google-ai-plan" || m.providerID === "github-copilot" || (a.id === "openai" && using.includes("plan"));
+  const plan = m.providerID === "claude-agent" || m.providerID === "github-copilot" || (a.id === "openai" && using.includes("plan"));
   return plan ? `Your ${a.plan}` : "Your API key";
 };
 // The models of an account to show first: the newest of each line, without the variants of one. OpenAI

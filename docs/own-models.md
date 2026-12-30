@@ -10,7 +10,7 @@ Open **Settings**, find **AI accounts** and press **Connect**.
 |---|---|---|
 | **Claude** | Yes, through [Claude Code](https://claude.com/product/claude-code). The app installs it if you don't have it, and you sign in on Anthropic's page | Yes |
 | **OpenAI** | Yes, a ChatGPT plan | Yes |
-| **Google** | A Google AI Ultra plan. Google may read what you send and train on it | Yes, and it's the better way |
+| **Google** | Not yet | Yes |
 | **GitHub Copilot** | Yes, with a code that you enter at GitHub | No |
 | **xAI, Mistral, DeepSeek** | No | Yes, under **Another service** |
 
