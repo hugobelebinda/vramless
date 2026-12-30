@@ -150,6 +150,8 @@
   VR.closeSetup = () => { if (!S.saving) VR.go(["task", "github", "usage", "settings"].includes(S.back) ? S.back : "new", { choice: null, setupError: null }); };
   const running = () => S.gpu && ["starting", "ready"].includes(S.gpu.state);
   const moved = () => S.setup.team || S.setup.gpu !== S.choice.gpu || S.setup.model !== S.choice.model || S.setup.region !== S.choice.region;
+  // A GPU, chosen by someone who worked without one: it answers again.
+  const chosen = async () => { if (S.prefs.no_gpu) try { await VR.backToGpu(); } catch (e) { VR.toast(e.message); } };
   async function finish(gpu, start, whose) {
     const first = !mine().deployed, c = { ...VR.changeOf(S.choice), gpu, start: !!start, ...(whose ? { whose } : {}) };
     if (!gpu && c.fallback === "off") c.fallback = S.setup.default_frontier;
@@ -164,6 +166,7 @@
       return VR.set({ setupError: e.message });
     }
     S.saving = false;
+    await chosen();
     VR.refreshGpu();
     if (first) VR.openNew(); else VR.go("settings");
     if (!start) VR.toast(gpu && first ? "Saved. Start your GPU when you need it" : "Saved");
@@ -195,6 +198,7 @@
       return VR.set({ setupError: e.message });
     }
     S.saving = false;
+    await chosen();
     VR.refreshGpu();
     VR.loadTeams();
     if (first) VR.openNew(); else VR.go("settings");
@@ -255,7 +259,7 @@
       m.tier === "team" && first && h("p", { class: "note" }, "The Team GPU is made to be shared: anyone in your AWS account can join it from their own Vramless."),
       s.team && h("p", { class: "note" }, "You leave your place on the team's GPU to your teammates, and can come back any time.")],
       [h("b", {}, `${t.name} in ${city(c.region)}`), hint()],
-      [first && noGpu && h("button", { class: "btn plain", disabled: !!S.saving, onclick: () => finish(false) }, "No GPU"),
+      [first && noGpu && h("button", { class: "btn plain", disabled: !!S.saving, title: "A frontier model in AWS answers everything, billed by use", onclick: () => finish(false) }, "Frontier model only"),
         first ? [h("button", { class: "btn", disabled: !!S.saving, title: "Save without starting the GPU", onclick: () => finish(true) }, S.saving === "save" && h("span", { class: "spin" }), "Save"),
           h("button", { class: "btn primary", disabled: !!S.saving || !!short(m, c.region), onclick: () => finish(true, true) }, S.saving === "start" && h("span", { class: "spin" }), "Start")]
           : h("button", { class: "btn primary", disabled: !!S.saving || moved() && !!short(m, c.region), onclick: () => finish(true) }, S.saving && h("span", { class: "spin" }), s.team ? "Use my own GPU" : running() && moved() ? "Save and restart" : "Save")]);

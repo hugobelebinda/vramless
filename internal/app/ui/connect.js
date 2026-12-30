@@ -37,10 +37,12 @@
   const dialogs = VR.dialogs = {};
   let before = null; // what had the focus
   const shade = h("div", { id: "shade" });
-  VR.openDialog = (kind, extra) => { if (!S.dialog) before = document.activeElement; VR.set({ menu: null, dialog: { kind, ...extra } }); };
+  // One that stays comes back after the one that was opened from it.
+  VR.openDialog = (kind, extra) => { if (!S.dialog) before = document.activeElement; const under = S.dialog && (S.dialog.stays ? S.dialog : S.dialog.under); VR.set({ menu: null, dialog: { kind, under, ...extra } }); };
   VR.closeDialog = kind => {
     if (!S.dialog || (kind && S.dialog.kind !== kind)) return;
     if (S.dialog.leave) S.dialog.leave();
+    if (S.dialog.under) return VR.set({ dialog: S.dialog.under });
     VR.set({ dialog: null });
     if (before && before.isConnected) before.focus();
     before = null;
@@ -153,7 +155,7 @@
 
   // An action failed because something isn't connected: connect it, then go on with then.
   VR.connects = (e, then) => {
-    if (e.needs === "aws") { VR.closeDialog(); VR.openConnect({ then, again: true }); return true; }
+    if (e.needs === "aws") { VR.set({ dialog: null }); VR.openConnect({ then, again: true }); return true; }
     if (e.needs === "openrouter") { VR.openDialog("openrouter", { then }); return true; }
     if (e.needs === "quota" && S.view !== "setup") { VR.openSetup(); VR.toast(e.message); return true; }
     return false;

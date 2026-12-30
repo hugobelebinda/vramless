@@ -5,6 +5,7 @@ globalThis.VR = globalThis.VR || {};
 VR.newState = () => ({
   view: "new",            // "new" | "task" | "github" | "usage" | "settings" | "setup" | "connect" | "welcome"
   guide: null,            // the first run's step: "hello", or one of VR.STEPS
+  way: null,              // what the person chose there to answer their tasks: "account" | "local" | "aws"
   copies: null,           // the tasks' copies on the disk [{dir, bytes}], for Settings
   settled: false,         // it is known whether this is a first run
   side: true,             // the sidebar is shown
@@ -16,7 +17,7 @@ VR.newState = () => ({
   folded: {},             // folder -> folded away
   showSettled: false,     // the settled tasks are shown
   projects: [],           // absolute folder paths, from the preferences
-  prefs: { projects: [], model: null, plan: null, access: "commands", effort: "medium", inplace: false, profile: "", quiet: false, limit: 0, limit_stop: false, helper: null, local: null },
+  prefs: { projects: [], model: null, plan: null, access: "commands", effort: "medium", inplace: false, profile: "", quiet: false, limit: 0, limit_stop: false, helper: null, local: null, no_gpu: false },
   info: null,             // {version, opencode, home, copies}
   programs: [],           // opencode, gh and git: {name, state, version, done, total, error}
   dialog: null,           // the open pop-up: {kind, ...}
@@ -90,13 +91,15 @@ VR.when = time => {
 // The first run, step by step. It is for someone with no GPU chosen and no project yet.
 VR.STEPS = [{ id: "tools", name: "Tools" }, { id: "models", name: "Models" }, { id: "aws", name: "AWS" }, { id: "github", name: "GitHub" }, { id: "gpu", name: "GPU" }];
 VR.isNew = S => !!S.setup && !S.setup.configured && !S.setup.deployed && !S.projects.length;
+// The steps of the way they chose: AWS is there only for those who want a GPU in it.
+VR.stepsOf = S => VR.STEPS.filter(s => S.way === "aws" ? s.id !== "models" : s.id !== "aws" && s.id !== "gpu");
 // The step after this one. The GPU's needs an AWS account: without one the first run ends.
 VR.nextStep = S => {
-  const next = VR.STEPS[VR.STEPS.findIndex(s => s.id === S.guide) + 1];
+  const steps = VR.stepsOf(S), next = steps[steps.findIndex(s => s.id === S.guide) + 1];
   return !next || (next.id === "gpu" && !(S.account && S.account.account)) ? null : next.id;
 };
 VR.stepDone = (S, id) => id === "tools" ? S.programs.length > 0 && VR.toolsOf(S.programs).every(p => p.state === "ready")
-  : id === "models" ? !!S.prefs.local || (S.accounts || []).some(a => a.using.length)
+  : id === "models" ? VR.hasOther(S)
   : id === "aws" ? !!(S.account && S.account.account)
   : id === "github" ? !!S.github && !S.github.sign_in && !S.github.problem
   : !!S.setup && S.setup.configured;
@@ -122,6 +125,12 @@ VR.bootFill = (was, b) => {
   const now = VR.bootBar(b);
   return was && now.step >= was.step && now.of === was.of ? { ...now, fill: Math.max(now.fill, was.fill) } : now;
 };
+
+// The person has a model that needs nothing in AWS: on their own hardware, or of an AI account.
+VR.hasOther = S => !!S.prefs.local || (S.accounts || []).some(a => a.using.length > 0);
+// They work without their GPU (D75): what is set up in AWS waits, and its models can't answer.
+const without = state => !!(state.prefs && state.prefs.no_gpu), gone = (state, m) => without(state) && !!m && m.providerID === "vramless";
+VR.withoutGpu = models => models.filter(m => m.providerID !== "vramless");
 
 // Vramless serves models of its own once there is a setup: its GPU's, or a frontier model's.
 VR.expectsOwn = setup => !!setup && !!setup.configured;
@@ -589,7 +598,8 @@ VR.modelGroups = (setup, models) => {
 VR.startModel = state => {
   const g = VR.modelGroups(state.setup, state.models), own = [...g.vramless, ...g.computer, ...g.opencode], theirs = g.accounts.flatMap(a => VR.mainModels(a.models).main), all = [...own, ...g.accounts.flatMap(a => a.models)];
   const find = (m, list) => m && list.find(x => x.providerID === m.providerID && x.id === m.id);
-  const m = find(state.prefs.model, all) || [find(state.defaultModel, own), ...own, ...theirs].find(x => x && x.providerID !== "opencode");
+  const first = without(state) ? [...g.computer, ...theirs, ...own] : [find(state.defaultModel, own), ...own, ...theirs];
+  const m = find(state.prefs.model, all) || first.find(x => x && x.providerID !== "opencode");
   return m ? { providerID: m.providerID, id: m.id } : null;
 };
 // A model's brand has a logo in logos/. Amazon is last: its Bedrock ids name other brands' models too.
@@ -600,6 +610,7 @@ VR.brand = id => Object.keys(VR.BRANDS).find(b => VR.BRANDS[b][1].test(id || "")
 VR.frontierBrand = f => f ? VR.brand(f.id + " " + f.name) : null;
 // {text, logo, why, own, now}: own says that the person's GPU has to answer, now who answers in its place.
 VR.answers = (state, m) => {
+  if (gone(state, m)) m = VR.startModel(state); // the task moves to it with its next message
   const s = state.setup, gpu = state.gpu || {}, own = VR.ownModel(s, m), known = m && state.models.find(x => x.providerID === m.providerID && x.id === m.id);
   if (!m) return { text: state.models.length ? "Choose a model" : "…", logo: null, why: "Choose who answers" };
   if (!own) {
@@ -610,6 +621,12 @@ VR.answers = (state, m) => {
   const mine = { text: own.family, logo: own.brand, own: true }, f = VR.frontierOf(s, s.fallback);
   if (gpu.state === "ready") return { ...mine, why: "Answers now" };
   return f ? { ...mine, now: f.name, blind: f.images === false, why: `${f.name} answers until your GPU is ready` } : { ...mine, why: "Waits for your GPU" };
+};
+// Who answers in place of a GPU, for its card and the settings: {name, sub}.
+VR.otherNow = state => {
+  const m = VR.startModel(state), l = state.prefs.local;
+  if (!m) return l ? { name: l.models[0].name, sub: "On your own hardware" } : { name: "No GPU", sub: "Your AI account answers" };
+  return { name: VR.answers(state, m).text, sub: m.providerID === LOCAL ? "On your own hardware" : VR.paidBy(state, m) || "Answers your tasks" };
 };
 // How much a model thinks, from the least to the most, in words.
 VR.EFFORTS = [{ id: "default", name: "Default", sub: "The model decides" }, { id: "none", name: "Off", sub: "Answers without thinking" }, { id: "minimal", name: "Minimal", sub: "Hardly thinks" }, { id: "low", name: "Low", sub: "Quick answers" },
@@ -630,7 +647,7 @@ VR.withEffort = (models, m, effort) => m && { providerID: m.providerID, id: m.id
 const same = (a, b) => !!a && !!b && a.providerID === b.providerID && a.id === b.id;
 // A choice for Plan holds for the hybrid mode it was made under (plan_at, and a task's own "planner"):
 // another choice of who plans, in the settings or in a terminal, goes before it.
-VR.hybridNow = state => (state.setup && state.setup.hybrid) || "off";
+VR.hybridNow = state => (!without(state) && state.setup && state.setup.hybrid) || "off";
 const plannedNow = (state, t) => (ours(t).planner || "off") === VR.hybridNow(state);
 VR.planModel = (state, build) => {
   const s = state.setup, has = m => m && state.models.some(x => same(x, m)), f = s && s.gpu && VR.frontierOf(s, s.hybrid), plan = state.prefs.plan;
@@ -643,12 +660,13 @@ VR.newModelFor = (state, agent) => { const m = VR.startModel(state); return agen
 // have. A task that never had another model for Plan keeps its own.
 VR.switchModel = (state, t, agent) => {
   const now = t.model || state.defaultModel, had = (t.models || {})[agent], build = VR.startModel(state);
-  if (had && (agent !== "plan" || plannedNow(state, t))) return had;
+  if (had && !gone(state, had) && (agent !== "plan" || plannedNow(state, t))) return had;
   if (agent === "plan") return VR.planModel(state, now);
   return build && same(now, VR.planModel(state, build)) ? build : now;
 };
 // The model a task in Plan moves to, because the hybrid mode was changed since it got its own; null: none.
 VR.replan = (state, t) => {
+  if (gone(state, t.model)) return t.running ? null : VR.newModelFor(state, t.agent); // their GPU doesn't answer any more
   if (t.agent !== "plan" || t.running || !t.model || !state.setup || !state.models.length || plannedNow(state, t)) return null;
   const s = state.setup, planner = served(s.frontier, t.model), build = (t.models || {}).build || (planner && s.gpu && VR.startModel(state)) || t.model, m = VR.planModel(state, build);
   return same(m, t.model) ? null : m;

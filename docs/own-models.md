@@ -1,6 +1,6 @@
 # The models you already have
 
-The [desktop app](desktop.md) doesn't need a GPU in AWS. It can use the AI accounts you pay for, and a model server on your own computer. Both are in the **Models** step of the first run, and in the settings.
+The [desktop app](desktop.md) doesn't need a GPU in AWS. It can use the AI accounts you pay for, and a model server on your own computer. Choose either on the welcome screen, or add them later in the settings. If you have a GPU in AWS and want to stop using it, see [Work without a GPU](desktop.md#work-without-a-gpu).
 
 ## Connect an AI account
 

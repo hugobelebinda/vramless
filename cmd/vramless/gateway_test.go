@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -234,6 +235,60 @@ func TestTheGatewayRunsWhileTheAppIsOpen(t *testing.T) {
 	openApp(t, h, func(app.Options) {})
 	if !runs() || appGateway(dir) != "" || h.gatewayStarts() != starts {
 		t.Errorf("gateway %v, the app's %q, started again %d times", runs(), appGateway(dir), h.gatewayStarts()-starts)
+	}
+}
+
+// Without their GPU (D75) nothing of the stack runs or is asked for, and it is all
+// there when they come back.
+func TestTheAppWithoutTheGPU(t *testing.T) {
+	h := newHarness(t)
+	gatewayIsCurrent(h)
+	h.mustUp("--model", "dev-tiny", "--yes", "--no-code")
+	h.mustDown()
+	runs := func() bool { return h.env.services(h.home).Installed("dev") }
+	choose := func(noGPU bool) {
+		data := fmt.Sprintf(`{"projects":[],"access":"commands","no_gpu":%v}`, noGPU)
+		if err := os.WriteFile(filepath.Join(h.home, ".vramless", "app.json"), []byte(data), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	key := func(environ []string) bool {
+		return slices.ContainsFunc(environ, func(kv string) bool { return strings.HasPrefix(kv, envAPIKey+"=") && !strings.HasSuffix(kv, "=stale") })
+	}
+	openApp(t, h, func(o app.Options) {
+		waitGPU(t, "the gateway", runs)
+		choose(true)
+		if key(o.Environ(t.Context())) {
+			t.Error("opencode has the stack's key")
+		}
+		waitGPU(t, "the gateway to stop", func() bool { return !runs() })
+		if st := o.GPU.Status(t.Context()); st.State != "none" || st.Place != "" || st.Problem != "" {
+			t.Errorf("status = %+v, want none", st)
+		}
+		choose(false)
+		if !key(o.Environ(t.Context())) {
+			t.Error("opencode doesn't have the key again")
+		}
+		waitGPU(t, "the gateway again", runs)
+		if st := o.GPU.Status(t.Context()); st.State != "off" {
+			t.Errorf("back with the GPU: %+v", st)
+		}
+	})
+
+	// A GPU that is on is shown all the same: AWS bills it. Signed out, there is nothing to say.
+	h.mustUp("--yes", "--no-code")
+	g, _ := newTestGPU(t, h)
+	g.unused = func() bool { return true }
+	if st := g.Status(t.Context()); st.State != "ready" {
+		t.Errorf("the GPU is on: %+v", st)
+	}
+	h.cloud.Errors["DescribeAutoScalingGroups"] = errors.New("the SSO session has expired")
+	if st := g.Status(t.Context()); st.State != "none" || st.SignIn || st.Problem != "" {
+		t.Errorf("signed out: %+v", st)
+	}
+	g.failure, g.kept = "AWS refused to delete it", true
+	if st := g.Status(t.Context()); st.Problem != g.failure {
+		t.Errorf("not deleted: %+v", st)
 	}
 }
 

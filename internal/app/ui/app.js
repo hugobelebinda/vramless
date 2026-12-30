@@ -129,6 +129,7 @@
       try {
         const g = await VR.api.gpu();
         VR.set({ gpu: Object.assign({}, g, { bar: g.boot ? VR.bootFill(S.gpu && S.gpu.bar, g.boot) : null, left: g.idle_left || 0, full: g.idle_full || 0, at: Date.now() }) });
+        if (was && was.state === "stopping" && g.state !== "stopping") VR.loadSetup(); // it may be deleted
         gpuNews(was);
       } catch { /* keep the last status and try again */ }
     }
@@ -151,12 +152,13 @@
   VR.gpuBox = () => {
     const g = S.gpu || { state: "wait" }, s = S.setup, frontier = VR.frontierOf(s, s && s.fallback);
     const saved = g.state === "not_deployed" && s && s.configured && s.gpu; // set up, and never started
-    const local = g.state === "not_deployed" && !saved && S.prefs.local; // the person's own hardware does it
+    // Another model does it: the person chose so, or never set up a GPU.
+    const mine = (S.prefs.no_gpu && g.state === "none") || (g.state === "not_deployed" && !saved && VR.hasOther(S)), other = mine && VR.otherNow(S);
     const state = g.state === "not_deployed" ? "off" : ["unknown", "wait"].includes(g.state) ? "none" : g.state;
-    const word = { none: "No GPU", off: "GPU off", starting: g.team ? "Connecting" : "Starting", ready: "GPU ready", stopping: s && s.team ? "Disconnecting" : "Turning off", not_deployed: saved ? "GPU off" : local ? local.models[0].name : "No GPU yet", unknown: g.sign_in ? "Not connected" : "Can't see your GPU", wait: "GPU", away: "Not connected" }[g.team === "away" && g.state === "off" ? "away" : g.state] || g.state;
-    const place = g.state === "none" ? (frontier ? frontier.name + " answers" : "") : local ? "On your own hardware" : g.state === "not_deployed" && !saved ? "Choose one to start" : g.sign_in ? g.problem : g.place || VR.placeName(s);
+    const word = mine ? other.name : { none: "No GPU", off: "GPU off", starting: g.team ? "Connecting" : "Starting", ready: "GPU ready", stopping: s && s.team ? "Disconnecting" : "Turning off", not_deployed: saved ? "GPU off" : "No GPU yet", unknown: g.sign_in ? "Not connected" : "Can't see your GPU", wait: "GPU", away: "Not connected" }[g.team === "away" && g.state === "off" ? "away" : g.state] || g.state;
+    const place = mine ? other.sub : g.state === "none" ? (frontier ? frontier.name + " answers" : "") : g.state === "not_deployed" && !saved ? "Choose one to start" : g.sign_in ? g.problem : g.place || VR.placeName(s);
     const button = (text, label, fn, main) => h("button", { class: "btn small" + (main ? " primary" : ""), "aria-label": label, onclick: fn }, text);
-    const action = g.sign_in ? button("Sign in", "Sign in to AWS", () => VR.openConnect({ again: true }), true) : g.state === "none" || local ? button(local ? "Add GPU" : "Add", "Add a GPU", VR.openSetup) : g.state === "not_deployed" && !saved ? button("Set up", "Set up a GPU", VR.openSetup, true)
+    const action = g.sign_in ? button("Sign in", "Sign in to AWS", () => VR.openConnect({ again: true }), true) : mine ? !S.prefs.no_gpu && button("Add GPU", "Add a GPU", VR.openSetup) : g.state === "none" ? button("Add", "Add a GPU", VR.openSetup) : g.state === "not_deployed" && !saved ? button("Set up", "Set up a GPU", VR.openSetup, true)
       : g.state === "off" || saved ? button(g.team === "away" ? "Connect" : "Start", g.team === "away" ? "Connect to your team's GPU" : "Start the GPU", () => VR.gpuAction("start"), true) : ["ready", "starting"].includes(g.state) && button(g.team ? "Disconnect" : "Stop", g.team ? "Disconnect from your team's GPU" : "Stop the GPU", () => VR.gpuAction("stop"));
     const counts = g.state === "ready" && g.idle_left != null;
     const note = g.state === "starting" ? (frontier ? frontier.name + " answers until then" : "Requests wait for it")

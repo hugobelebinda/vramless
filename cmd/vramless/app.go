@@ -160,6 +160,7 @@ func runServer(ctx context.Context, out, errOut io.Writer, load catalogLoader, e
 	gpu := newStackGPU(env, load, flag)
 	gpu.coding = results.NewestCoding
 	gpu.started = changed
+	gpu.unused = func() bool { return app.NoGPU(dir) }
 	release := version.Version
 	ctx, cancel := context.WithCancel(ctx)
 	var gateways sync.WaitGroup
@@ -179,6 +180,14 @@ func runServer(ctx context.Context, out, errOut io.Writer, load catalogLoader, e
 		FindOpencode: func(ctx context.Context) (app.Opencode, error) { return findOpencode(ctx, env, toolsDir) },
 		Install:      app.InstallTool(toolsDir),
 		Environ: func(ctx context.Context) []string {
+			if gpu.unused() {
+				gateways.Go(func() {
+					if err := gpu.leaveGateway(life); err != nil && life.Err() == nil {
+						fmt.Fprintf(out, "The gateway didn't stop: %v\n", err)
+					}
+				})
+				return env.environ()
+			}
 			environ, note := gpuEnviron(ctx, env, load, gpu.which())
 			if note != "" {
 				fmt.Fprintln(out, note)

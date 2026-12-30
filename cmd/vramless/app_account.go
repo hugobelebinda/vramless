@@ -184,7 +184,7 @@ func (g *stackGPU) Remove(ctx context.Context, weights bool) error {
 		g.mu.Lock()
 		g.stopping = false
 		if err != nil {
-			g.failure = err.Error()
+			g.failure, g.kept = err.Error(), true
 		}
 		g.mu.Unlock()
 		// The scores were read for a stack that kept its region.

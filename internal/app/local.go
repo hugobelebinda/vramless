@@ -255,7 +255,7 @@ func section(config map[string]any, name string) map[string]any {
 
 // sameModels says whether opencode's settings are the same with both.
 func sameModels(a, b Prefs) bool {
-	if !reflect.DeepEqual(a.Helper, b.Helper) || (a.Local == nil) != (b.Local == nil) {
+	if a.NoGPU != b.NoGPU || !reflect.DeepEqual(a.Helper, b.Helper) || (a.Local == nil) != (b.Local == nil) {
 		return false
 	}
 	return a.Local == nil || a.Local.URL == b.Local.URL && slices.Equal(a.Local.Models, b.Local.Models)

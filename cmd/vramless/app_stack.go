@@ -334,7 +334,7 @@ func (g *stackGPU) Save(ctx context.Context, c app.SetupChange) error {
 			}
 		}
 		// Saved without a start, a GPU can wait for its quota.
-		if c.GPU && (c.Start || deployed.Region != "" && g.Status(ctx).State == "ready") {
+		if c.GPU && (c.Start || deployed.Region != "" && g.status(ctx).State == "ready") {
 			if err := g.enoughQuota(ctx, cat, want); err != nil {
 				return err
 			}
@@ -342,7 +342,7 @@ func (g *stackGPU) Save(ctx context.Context, c app.SetupChange) error {
 	}
 	was := ""
 	if !c.GPU && left == "" {
-		was = g.Status(ctx).State
+		was = g.status(ctx).State
 	}
 	if moved {
 		if err := g.runInit(ctx, r, want); err != nil {
@@ -371,7 +371,7 @@ func (g *stackGPU) Save(ctx context.Context, c app.SetupChange) error {
 
 // apply has the GPU, or without one the gateway, do what was saved.
 func (g *stackGPU) apply(ctx context.Context, name string, c app.SetupChange, deployed, moved bool, was string) error {
-	switch state := g.Status(ctx).State; {
+	switch state := g.status(ctx).State; {
 	case !c.GPU:
 		return g.withoutGPU(name, was)
 	case state == "ready" && moved:

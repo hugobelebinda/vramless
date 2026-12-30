@@ -8,13 +8,13 @@ The app is where most people use Vramless: your projects, your coding tasks and 
 
 ## The first time
 
-The app opens on a welcome. Press **Get Started** and follow the steps at the top. You can go back to an earlier step, skip one, or leave with **Skip setup** and do the rest later in the settings.
+The app opens on a welcome and asks what should answer your tasks: **An AI account**, **Your own hardware** or **A GPU in AWS**. You can add the others later. The steps at the top follow from your answer, so without a GPU in AWS you never sign in to AWS. You can go back to an earlier step, skip one, or leave with **Skip setup** and do the rest later in the settings.
 
 1. **Tools.** opencode is the open source agent that reads your code, edits it and runs commands. `gh` is GitHub's command line tool. Press **Install** next to what your computer doesn't have. Vramless uses your own opencode when it is recent enough.
-2. **Models.** Connect an AI account you pay for, such as Claude, OpenAI, Google or GitHub Copilot, or a model server on your own computer. With one of them you can press **Start working** and skip the rest. See [The models you already have](own-models.md).
-3. **AWS.** Press **Sign in with AWS**. Your browser opens AWS's page, and the window goes on when you're done. If your company gives you AWS access, choose **Through your company** and enter its address, such as `company.awsapps.com/start`. New to AWS? **Create an account** starts there.
+2. **Models**, for an AI account or your own hardware. Connect an account you pay for, such as Claude, OpenAI, Google or GitHub Copilot, or a model server on your own computer. See [The models you already have](own-models.md).
+3. **AWS**, for a GPU in AWS. Press **Sign in with AWS**. Your browser opens AWS's page, and the window goes on when you're done. If your company gives you AWS access, choose **Through your company** and enter its address, such as `company.awsapps.com/start`. New to AWS? **Create an account** starts there.
 4. **GitHub.** Press **Connect GitHub**, and enter the code that the app shows you on GitHub's page.
-5. **GPU.** If your AWS account has a team, the app offers to join it: see [Share a GPU with your team](#share-a-gpu-with-your-team). For a GPU of your own, pick a GPU and a region. Each has a score from 1 to 10, how likely AWS is to have one for you now, and its price an hour. If your data must stay in Canada, turn on **Keep my data in Canada**.
+5. **GPU**, for a GPU in AWS. If your AWS account has a team, the app offers to join it: see [Share a GPU with your team](#share-a-gpu-with-your-team). For a GPU of your own, pick a GPU and a region. Each has a score from 1 to 10, how likely AWS is to have one for you now, and its price an hour. If your data must stay in Canada, turn on **Keep my data in Canada**.
    A frontier model helps your GPU. **What it does** is yours to choose: answer while the GPU starts or is busy (fallback), plan (hybrid), both or neither.
    Then press **Start**. This is where AWS starts billing. To start later, press **Save**: **Start** is then on the card at the bottom left. The GPU takes a while to be ready, longer the first time because the model is copied to your account. A frontier model answers in the meantime.
 
@@ -63,6 +63,15 @@ AWS counts a GPU in your quota until it is really off. If your quota fits one, *
 
 Closing the window ends the agents and the gateway they use. The GPU then turns itself off after its idle time: press **Stop** first if you're done for the day.
 
+### Work without a GPU
+
+Do you have hardware that runs your model now, or an AI account you prefer? In **Settings**, under **GPU**, press **Use no GPU**. Your GPU turns off, and your own hardware or your AI account answers your tasks. If you have neither yet, the app helps you connect one first.
+
+- **Keep the setup in AWS** to go back at any time with **Use it again**. AWS bills the storage of the model's files meanwhile. This works without signing in to AWS.
+- **Delete it from AWS** removes what Vramless made in your account.
+
+The stack's frontier models stop answering too. To keep only those, billed by use, press **Use only a frontier model in AWS** in the same dialog.
+
 ## Share a GPU with your team
 
 A team is one big GPU in an AWS account that several people use. The app looks for one as soon as you sign in to AWS, so when you reach the GPU step it is there: which model it runs, where, whether it is on and who is connected.
@@ -80,7 +89,7 @@ If your account already has a GPU that one person set up, the app asks if it is 
 
 | Part | What you can change |
 |---|---|
-| **GPU** | Your team, another GPU or model, when it turns itself off, and deleting everything from AWS |
+| **GPU** | Your team, another GPU or model, when it turns itself off, working without one, and deleting everything from AWS |
 | **Frontier model** | Which one, what it does and where it runs |
 | **Spending** | A limit for each day: the app tells you, or also stops the GPU. It watches while it is open |
 | **AI accounts** | [Claude, OpenAI, Google, GitHub Copilot and others](own-models.md) |

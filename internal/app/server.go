@@ -472,6 +472,9 @@ func (s *server) prefsHandler(w http.ResponseWriter, r *http.Request) {
 			s.useProfile(saved.Profile)
 			s.gpus.invalidate()
 		}
+		if saved.NoGPU != before.NoGPU {
+			s.gpus.invalidate()
+		}
 		if s.opencode != nil && !sameModels(saved, before) {
 			go s.opencode.Refresh(s.life) // with the new models, once no task works
 		}

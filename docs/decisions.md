@@ -878,6 +878,21 @@ Why Vramless is built the way it is: each decision, the reason, and what was tur
 
 ---
 
+## D75: Working without a GPU is a choice of the app, not of the stack
+
+**Decision.** (2026-12-30) "Use no GPU" in the settings is a preference of the app on this computer (`no_gpu`). The stack in `config.yaml` and in AWS stays as it is, unused, unless the person deletes it in the same dialog. The first screen asks what should answer the tasks, and AWS is one of three answers.
+
+**Why.** A person who bought better hardware, or has an AI account, shouldn't need AWS to stop using AWS. Changing the stack runs `vramless init`, which checks the account, and needs a frontier model there.
+
+- **Going back is one button,** since nothing was taken apart. AWS bills the storage of the model's files meanwhile, which the dialog says.
+- **New tasks go to the person's own hardware first,** then to an AI account: the code stays with them when it can. A model they chose themselves goes before both.
+- **A GPU that is on is still shown,** with Stop: AWS bills it, whatever the app was told. Signed out of AWS the app can't turn it off, and says that its idle time will.
+- **The frontier models of the stack go too.** They answer through its gateway, with its key. A frontier model alone is the stack without a GPU (Phase 10D). The same dialog offers it.
+
+**Turned down.** Setting `gpu: "off"` in the stack: it is another product, frontier models billed by AWS, and going back would mean setting the GPU up again. Hiding AWS until someone looks for it: a GPU of one's own is still what Vramless does that others don't.
+
+---
+
 ## Research behind the decisions
 
 What was checked, and when. These are notes of their date, not today's state: prices, quotas and the models on offer have changed since.

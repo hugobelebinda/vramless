@@ -30,6 +30,7 @@ As of 2026-12-30, the latest release is **v0.6.0**, the desktop app. Live checks
 | 11F | Desktop app, the main way in | Yes | All of them |
 | 11G | The models you already have: accounts, your own hardware, helpers | Yes | All of them, and Anthropic's answer before a release |
 | 11H | The app on another computer | Yes | All of them |
+| 11I | Without a GPU, from the first screen or later | Yes | All of them |
 | 12 | Team mode | Yes | None |
 | 12A | Tier picker | Yes | None |
 | 12B | More models | In part | Mistral 5 Nano on Team |
@@ -38,7 +39,7 @@ As of 2026-12-30, the latest release is **v0.6.0**, the desktop app. Live checks
 | 13B | Benchmarks of scale mode (after v1.0.0) | No | |
 | 14–17 | Faster cold starts, observability, evals, launch | No | |
 
-**Next:** v0.6.x, for what the first people who install it run into. Then Phase 11G (v0.7.0) and Phase 11H (v0.8.0), so that the app also works with accounts and hardware the person already has. After that v1.0.0, which means that the app is solid for one person or a small team (D65). The rest of its work is in [its milestone](https://github.com/momoElbn/vramless/milestone/1), one issue per phase. The open live checks have [issues](https://github.com/momoElbn/vramless/issues) too, for anyone with the machine or the account they need.
+**Next:** v0.6.x, for what the first people who install it run into. Then Phase 11G (v0.7.0), and Phases 11H and 11I (v0.8.0), so that the app also works with accounts and hardware the person already has. After that v1.0.0, which means that the app is solid for one person or a small team (D65). The rest of its work is in [its milestone](https://github.com/momoElbn/vramless/milestone/1), one issue per phase. The open live checks have [issues](https://github.com/momoElbn/vramless/issues) too, for anyone with the machine or the account they need.
 
 ---
 
@@ -572,8 +573,9 @@ type Upgrade interface {                   // internal/upgrade; nil when this co
 - **An error** is `{"error"}`, with `"needs": "aws" | "openrouter"` when connecting that fixes it, `"quota"` when the account's Spot quota is too small for the GPU, or `"whose"` when the account has a GPU for one person under the name this one would get: the same `PUT` with `"whose": "mine"` or `"other"` answers it.
 - `GET /api/app/info` → `{"version","opencode","home","copies","command"}`; `command` is false when `vramless` isn't on the PATH and the app can put it there; `copies` is `~/.vramless/worktrees`, where the tasks' own copies are.
 - `GET /api/app/gpu` → `GPUStatus`, answered from a copy at most 10 s old; `POST /api/app/gpu/start` and `/stop` → 202, or 409 `{"error"}`. A stack that was saved and isn't in AWS yet starts too; one that was never set up doesn't. `POST /api/app/gpu/keep` → 204 restarts the agent's idle clock, with a request that has no work for the model. On a team's GPU `team` is `connected`, or `away` when this computer's gateway doesn't run: `state` is then `off` whatever the GPU does for the others, start connects and stop disconnects.
+- With `no_gpu` in the prefs, `state` is `none` and the stack isn't used: opencode doesn't get its key and the app's gateway stops. Nothing changes in `config.yaml` or AWS, so it needs no sign-in, and `false` brings all of it back. A GPU that is on, starting or turning off is reported as it is, since AWS bills it, and `problem` says why a removal failed.
 - `GET /api/app/answered?task=<session>` → `[{"at","until","backend","model","reason"}]`, the task's requests as the gateway counted them: opencode only knows which model was asked for. `POST /api/app/notify {"title","body"}` → 204 shows a desktop notification (at most 200 characters each; 501 where there are none). While the app's window is open, the gateway leaves "the GPU is ready" to it.
-- `GET` and `PUT /api/app/prefs` → `{"projects": ["<absolute folder>"], "model": {"providerID","id"} | null, "plan": the same, for Plan (D57), "plan_at": "<the hybrid setting it was chosen under>", "access": "ask" | "commands" | "full", "effort": "medium" (or "default", or the model's own word), "inplace": false, "profile": "<AWS profile, or empty>", "quiet": false (no notifications), "limit": 0 (dollars a day; 0 for none), "limit_stop": false (stop at it, D61), "local": {"url","models"} | null (D68), "helper": {"providerID","id"} | null (D69)}`, kept in `~/.vramless/app.json` (owner only). A `PUT` whose folder doesn't exist gets 400 `{"error"}`. Another `local` or `helper` starts opencode again once no task works.
+- `GET` and `PUT /api/app/prefs` → `{"projects": ["<absolute folder>"], "model": {"providerID","id"} | null, "plan": the same, for Plan (D57), "plan_at": "<the hybrid setting it was chosen under>", "access": "ask" | "commands" | "full", "effort": "medium" (or "default", or the model's own word), "inplace": false, "profile": "<AWS profile, or empty>", "quiet": false (no notifications), "limit": 0 (dollars a day; 0 for none), "limit_stop": false (stop at it, D61), "local": {"url","models"} | null (D68), "helper": {"providerID","id"} | null (D69), "no_gpu": false (work without the stack, D75)}`, kept in `~/.vramless/app.json` (owner only). A `PUT` whose folder doesn't exist gets 400 `{"error"}`. Another `local`, `helper` or `no_gpu` starts opencode again once no task works.
 - `GET` and `PUT /api/app/setup` → `Setup`; the `PUT` takes a `SetupChange` and saves as the CLI does. A frontier model's `efforts` is empty when its effort is fixed, null for the person's own API. Another GPU, region or model, and the first setup, run `vramless init` (without `--yes`, so nothing is billed by it), and its first problem is the error. `start: true`, or a GPU that runs, then runs `vramless up`, and needs enough Spot quota before anything else runs. With the GPU off, a deployed stack's opencode config is written and opencode and the gateway start again with the new settings (D57). A stack that is deployed keeps its region. A model of the Team tier makes a team, with the person as its first member. On a team, `own` is the person's own GPU that waits (a `SetupChange` and `deployed`), or null, and the `PUT` moves the app to it, or to a new `solo-<login>`, after `vramless down` has left the team.
 - `GET /api/app/teams` → `[Team]`, the account's teams in every region of `config.Regions`; it only reads. `Team` is `{"stack","region","city","model","name","brand","gpu","vram","on","connected": ["<username>"],"fits": ["1M","512K"],"member","current","context","username","problem"}`: `fits` is what the person can reserve now, `problem` that this version doesn't have its model. `POST /api/app/team {"stack","region","context","username","fallback","hybrid","canada","start"}` → `Setup` joins it, or changes a member's own place; it runs `vramless up` with `start` or while they are connected. A new member's frontier models are on Bedrock.
 - `~/.vramless/app-stack` names the stack the app is on, when it was opened without `--stack` and `VRAMLESS_STACK` (D66).
@@ -1588,6 +1590,40 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
 - [ ] The desktop's screen is locked, and the laptop goes on. Its tray icon names the laptop, opens the window and turns it off.
 
 **Cost cap:** $0.
+
+---
+
+### Phase 11I — Without a GPU, from the first screen or later
+
+**Status:** built (D75). The live checks are open.
+
+**Goal:** the app fits a person with an AI account, a person with their own hardware and a person with a GPU in AWS equally well, and one who changes from one to another. Someone who relied on a GPU in AWS and bought better hardware switches in the settings.
+
+**Why it is separate:** 11G made the other models work. This makes them a first choice, without AWS in the way.
+
+**Needs:** Phase 11G.
+
+**Changes**
+- **The welcome** asks what should answer the tasks: an AI account, your own hardware or a GPU in AWS. The steps follow from it: AWS and the GPU are steps only for the third.
+- **Settings, GPU, "Use no GPU".** The GPU turns off, and new tasks go to the person's own hardware first, else to their AI account. A task that had the GPU's model moves with its next message. Without either, the app asks to connect one first, and also offers a frontier model alone (Phase 10D).
+- **What is in AWS** is kept, for a way back with one button, or deleted. Keeping it needs no AWS sign-in.
+- **"Use it again"** in the same place brings the GPU's model and the frontier models back.
+- **The GPU card** shows the model that answers and how it is paid for, and doesn't ask for a GPU.
+- **Contract.** `no_gpu` in [the app's prefs](#contracts): it belongs to this computer, not to the stack.
+
+**Not in this version:** the same choice for the `vramless` command, which is about the stack.
+
+**Done when**
+- [x] Tests: with `no_gpu` opencode has no key of the stack, the gateway stops, the status is `none` also when signed out of AWS, a GPU that is on is still shown, and `false` brings the gateway and the key back.
+- [x] Tests: which model answers next, a task that had the GPU's model, and the steps of each way through the first run.
+- [x] In a browser, with a pretend server: each way through the first run, keep, delete, a refused delete, nothing connected yet, and back to the GPU.
+- [x] `make lint test` passes.
+
+**🟠 Live checks**
+- [ ] A person with a GPU in AWS switches to a local model while signed out of AWS, does a task, and goes back.
+- [ ] "Delete it from AWS" in the same dialog: `make cloud-leaks` lists nothing afterwards.
+
+**Cost cap:** $1 on AWS.
 
 ---
 

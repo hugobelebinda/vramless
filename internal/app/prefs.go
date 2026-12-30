@@ -58,6 +58,9 @@ type Prefs struct {
 	// Helper is the model that a task's helpers run on (D69); nil: the task's own.
 	Helper *ModelRef `json:"helper"`
 	Local  *Local    `json:"local"` // the person's own model server (D68); nil: none
+	// NoGPU leaves the stack unused (D75): other models answer, and what is in
+	// AWS waits as it is.
+	NoGPU bool `json:"no_gpu"`
 }
 
 // ModelRef is one model of the catalog: the provider and the model's id.
@@ -136,7 +139,7 @@ var errBroken = errors.New("broken preferences")
 // was saved before may be gone since (an unplugged drive): it stays, or nothing
 // else could be saved.
 func validatePrefs(p Prefs, before []string) (Prefs, error) {
-	out := Prefs{Projects: []string{}, Model: p.Model, Plan: p.Plan, PlanAt: p.PlanAt, Access: p.Access, Effort: p.Effort, InPlace: p.InPlace, Profile: p.Profile, Quiet: p.Quiet, Limit: p.Limit, LimitStop: p.LimitStop, Helper: p.Helper, Local: p.Local}
+	out := Prefs{Projects: []string{}, Model: p.Model, Plan: p.Plan, PlanAt: p.PlanAt, Access: p.Access, Effort: p.Effort, InPlace: p.InPlace, Profile: p.Profile, Quiet: p.Quiet, Limit: p.Limit, LimitStop: p.LimitStop, Helper: p.Helper, Local: p.Local, NoGPU: p.NoGPU}
 	if p.Limit < 0 || p.Limit > maxLimit {
 		return Prefs{}, fmt.Errorf("a daily limit is between $0 and $%d", maxLimit)
 	}
@@ -265,4 +268,11 @@ func SavedProfile(dir string) string {
 		return ""
 	}
 	return p.Profile
+}
+
+// NoGPU says whether the person chose, in the app that keeps its files in dir,
+// to work without the stack (D75).
+func NoGPU(dir string) bool {
+	p, err := newPrefsStore(filepath.Join(dir, "app.json")).load()
+	return err == nil && p.NoGPU
 }
