@@ -130,6 +130,13 @@ func TestSystemdFindsTheUnitWhateverConfigHomeSays(t *testing.T) {
 		"set in the shell only": func(t *testing.T, m *Manager) { m.ConfigHome = t.TempDir() },
 		// As if systemd had another ~/.config: the unit isn't where it looks.
 		"set for systemd only": func(t *testing.T, m *Manager) { m.Home = t.TempDir() },
+		// ~/.config is a link to the folder where systemd looks: one file, two paths.
+		"a link to systemd's folder": func(t *testing.T, m *Manager) {
+			m.Home = t.TempDir()
+			if err := os.Symlink(configDir, filepath.Join(m.Home, ".config")); err != nil {
+				t.Fatal(err)
+			}
+		},
 		// A unit that an earlier version enabled where systemd looks, and Vramless no longer writes.
 		"after an earlier version": func(t *testing.T, m *Manager) {
 			m.Home, m.ConfigHome = t.TempDir(), configDir
@@ -182,6 +189,34 @@ func TestSystemdFindsTheUnitWhateverConfigHomeSays(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// Someone deletes systemd's link to the unit while the gateway runs: systemd no
+// longer finds the unit, and it still has to stop.
+func TestSystemdStopsAUnitThatLostItsLink(t *testing.T) {
+	configDir, err := os.UserConfigDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, s := systemdManager(t, "lostlink")
+	m.Home = t.TempDir() // not where systemd looks, so it is linked
+	unit := m.Name(s.Stack)
+	t.Cleanup(func() { _ = m.systemctl(context.Background(), "stop", unit) }) // if Remove didn't
+	if err := m.Install(t.Context(), s); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, unit, "running", func() bool { return m.Running(t.Context(), s.Stack) })
+	for _, link := range []string{unit, filepath.Join("default.target.wants", unit)} {
+		if err := os.Remove(filepath.Join(configDir, "systemd", "user", link)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := m.Remove(t.Context(), s.Stack); err != nil {
+		t.Fatal(err)
+	}
+	if m.Running(t.Context(), s.Stack) {
+		t.Error("Remove succeeded and the service still runs")
 	}
 }
 

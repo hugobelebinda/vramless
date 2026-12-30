@@ -89,8 +89,8 @@ func (m Manager) Path(stack string) string {
 		return filepath.Join(m.Home, "Library", "LaunchAgents", m.Name(stack)+".plist")
 	}
 	// Not in $XDG_CONFIG_HOME: systemd looks in its own, and a shell profile
-	// that sets the variable doesn't change that one. Install enables the unit
-	// by its path, which works wherever systemd looks.
+	// that sets the variable doesn't change that one. Where systemd doesn't
+	// look here, Install enables the unit by its path.
 	return filepath.Join(m.Home, ".config", "systemd", "user", m.Name(stack))
 }
 
@@ -279,7 +279,14 @@ func (m Manager) installLinux(ctx context.Context, stack string, earlier bool) e
 			return fmt.Errorf("service: %w", err)
 		}
 	}
-	if err := m.systemctl(ctx, "enable", path); err != nil {
+	// By name where systemd finds the unit: by path, it refuses a file that it
+	// also sees under another path, as when ~/.config is a link. Elsewhere by
+	// path, which links the unit to where systemd looks.
+	err = m.systemctl(ctx, "enable", name)
+	if errors.Is(err, errUnknownUnit) {
+		err = m.systemctl(ctx, "enable", path)
+	}
+	if err != nil {
 		return err
 	}
 	return m.systemctl(ctx, "restart", name)
@@ -306,7 +313,14 @@ func (m Manager) removeLinux(ctx context.Context, stack string) error {
 	if errors.Is(err, errNoSystemd) {
 		return m.removeFile(stack) // nothing can be running
 	}
-	if err != nil && !errors.Is(err, errUnknownUnit) {
+	if errors.Is(err, errUnknownUnit) {
+		// systemd can't find the unit's file any more, and may still run it.
+		err = nil
+		if m.Running(ctx, stack) {
+			err = m.systemctl(ctx, "stop", m.Name(stack))
+		}
+	}
+	if err != nil {
 		return err
 	}
 	if err := m.removeFile(stack); err != nil {

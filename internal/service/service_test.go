@@ -112,7 +112,7 @@ func TestInstallAndRemove(t *testing.T) {
 		"linux": {
 			install: []string{
 				"systemctl --user daemon-reload",
-				"systemctl --user enable PATH", // systemd links it if it looks elsewhere
+				"systemctl --user enable vramless-gateway-dev.service",
 				"systemctl --user restart vramless-gateway-dev.service",
 			},
 			remove: []string{
@@ -301,7 +301,7 @@ func TestLinuxReplacesAUnitInConfigHome(t *testing.T) {
 		want := []string{
 			"systemctl --user daemon-reload",
 			"systemctl --user disable vramless-gateway-dev.service",
-			"systemctl --user enable " + m.Path("dev"),
+			"systemctl --user enable vramless-gateway-dev.service",
 			"systemctl --user restart vramless-gateway-dev.service",
 		}
 		if !slices.Equal(rec.calls, want) {
@@ -334,19 +334,51 @@ func TestLinuxReplacesAUnitInConfigHome(t *testing.T) {
 	})
 }
 
-func TestLinuxRemoveWithoutAUnitToStop(t *testing.T) {
-	unknown := func(_ context.Context, _ string, args ...string) ([]byte, error) {
-		if slices.Contains(args, "disable") {
-			return []byte("Failed to disable unit: Unit file vramless-gateway-dev.service does not exist.\n"), errors.New("exit status 1")
+// Where systemd doesn't look in ~/.config, the unit is enabled by its path.
+func TestLinuxEnablesByPathWhatSystemdDoesNotFind(t *testing.T) {
+	rec := &recorder{}
+	m, s := linuxManager(t, true, func(ctx context.Context, name string, args ...string) ([]byte, error) {
+		out, err := rec.run(ctx, name, args...)
+		if slices.Equal(args, []string{"--user", "enable", "vramless-gateway-dev.service"}) {
+			return []byte("Failed to enable unit: Unit file vramless-gateway-dev.service does not exist."), errors.New("exit status 1")
 		}
-		return nil, nil
+		return out, err
+	})
+	if err := m.Install(t.Context(), s); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{
+		"systemctl --user daemon-reload",
+		"systemctl --user enable vramless-gateway-dev.service",
+		"systemctl --user enable " + m.Path("dev"),
+		"systemctl --user restart vramless-gateway-dev.service",
+	}
+	if !slices.Equal(rec.calls, want) {
+		t.Errorf("ran %q, want %q", rec.calls, want)
+	}
+}
+
+func TestLinuxRemoveWithoutAUnitToStop(t *testing.T) {
+	// systemd doesn't find the unit; the commands in fail fail too.
+	unknown := func(fail ...string) RunFunc {
+		return func(_ context.Context, _ string, args ...string) ([]byte, error) {
+			if slices.Contains(args, "disable") {
+				return []byte("Failed to disable unit: Unit file vramless-gateway-dev.service does not exist.\n"), errors.New("exit status 1")
+			}
+			if slices.Contains(fail, args[1]) {
+				return []byte("can't " + args[1]), errors.New("exit status 3")
+			}
+			return nil, nil
+		}
 	}
 	for name, tc := range map[string]struct {
 		booted bool
 		run    RunFunc
 		want   string // in the error; empty means the file goes
 	}{
-		"systemd doesn't know it": {booted: true, run: unknown},
+		"systemd doesn't know it": {booted: true, run: unknown("is-active", "stop")},
+		"it still runs":           {booted: true, run: unknown()},
+		"it runs and won't stop":  {booted: true, run: unknown("stop"), want: "can't stop"},
 		"systemd doesn't run":     {run: noBus},
 		"no session":              {booted: true, run: noBus, want: "log in on the desktop or over SSH"},
 		"another error":           {booted: true, run: (&recorder{fail: "disable"}).run, want: "boom"},
