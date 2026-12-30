@@ -60,9 +60,9 @@ func panelHelper(mode string) {
 	loop()
 }
 
-// openHelper opens the window as Vramless.app does: the loading page first and
-// the app's page a second later, with the window in full screen from the start. It
-// prints how long the main thread was busy at most from the moment the window was
+// openHelper opens the window as Vramless.app does: the logo first, and the window
+// when the app's page, asked a second later, is in it. It puts it in full screen at
+// once, prints how long the main thread was busy at most from the moment the window was
 // there, then goes to another app and prints what that made ready.
 func openHelper() {
 	if err := start(); err != nil {
@@ -70,6 +70,7 @@ func openHelper() {
 		os.Exit(1)
 	}
 	began := time.Now()
+	time.AfterFunc(time.Second, func() { post(func() { show("about:blank") }) })
 	go func() {
 		for on := make(chan bool); ; time.Sleep(5 * time.Millisecond) {
 			post(func() { on <- shown })
@@ -81,7 +82,6 @@ func openHelper() {
 		time.AfterFunc(300*time.Millisecond, func() {
 			post(func() { win.Send(objc.RegisterName("toggleFullScreen:"), objc.ID(0)) })
 		})
-		time.AfterFunc(time.Second, func() { post(func() { show("about:blank") }) })
 		var longest time.Duration
 		for began := time.Now(); time.Since(began) < 5*time.Second; time.Sleep(20 * time.Millisecond) {
 			sent, ran := time.Now(), make(chan struct{})
@@ -91,7 +91,8 @@ func openHelper() {
 		}
 		post(func() {
 			const fullScreen = 1 << 14
-			fmt.Printf("full screen %t, page %t\n", objc.Send[uint](win, objc.RegisterName("styleMask"))&fullScreen != 0, view != 0)
+			fmt.Printf("full screen %t, page %t\n", objc.Send[uint](win, objc.RegisterName("styleMask"))&fullScreen != 0,
+				objc.Send[float64](view, sel("estimatedProgress")) == 1)
 			fmt.Printf("busy %d ms, dialog ready %t\n", longest.Milliseconds(), warmed)
 			app.Send(objc.RegisterName("hide:"), objc.ID(0)) // the app behind it is the active one now
 		})
