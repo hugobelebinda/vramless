@@ -43,7 +43,7 @@ const claudeAgent = "claude-agent" // opencode's integration that runs Claude Co
 var accounts = []account{
 	{id: "claude", name: "Claude", login: &ocLogin{integration: claudeAgent, methods: []string{"claude-login"}}, key: "anthropic"},
 	{id: "openai", name: "OpenAI", login: &ocLogin{integration: "openai", methods: []string{"chatgpt-token-sharing", "chatgpt-browser"}}, key: "openai"},
-	{id: "google", name: "Google", login: &ocLogin{integration: "google-ai-plan", methods: []string{"google"}}, key: "google"},
+	{id: "google", name: "Google", key: "google"}, // no plan: Google's trial is for listed apps (D67)
 	{id: "copilot", name: "GitHub Copilot", login: &ocLogin{integration: "github-copilot", methods: []string{"device"}, answer: map[string]string{"deploymentType": "github.com"}, code: true}},
 	{id: "xai", name: "xAI", key: "xai"},
 	{id: "mistral", name: "Mistral", key: "mistral"},

@@ -1521,7 +1521,7 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
   | Claude | Anthropic's own program, which the app installs when it is missing (D72): `claude auth login`, then opencode's `claude-agent` | The person's Claude plan |
   | OpenAI | opencode's "Sign in with ChatGPT", in the browser | The person's ChatGPT plan |
   | GitHub Copilot | opencode's device code, typed at GitHub | The person's Copilot plan |
-  | Google | An API key from Google AI Studio, or a Google AI Ultra plan | Billed per token, or the plan |
+  | Google | An API key from Google AI Studio | Billed per token |
 
   An API key for Claude and OpenAI works the same way as Google's, and xAI, Mistral and DeepSeek take a key under "Another service". An account that opencode has already is there from the start.
 - **Your own hardware** (D68). The first run's Models step and the settings have "Find it". It looks for an OpenAI-compatible server on the usual ports of this computer (llama.cpp, Strata, LM Studio, Ollama, vLLM), or takes an address, and lists its models from `/v1/models`. It asks what the server doesn't say: the context, and whether the model reads pictures. It needs no AWS account. A server that wants a key isn't supported yet.

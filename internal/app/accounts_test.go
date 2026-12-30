@@ -42,7 +42,6 @@ func (f *fakeAccounts) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			"claude-agent":   {{"type": "external", "id": "claude-login"}},
 			"openai":         {{"type": "key"}, {"type": "oauth", "id": "chatgpt-browser"}},
 			"github-copilot": {{"type": "oauth", "id": "device"}},
-			"google-ai-plan": {{"type": "oauth", "id": "google"}},
 		}[id]
 		connections := []map[string]string{}
 		for _, c := range f.connected[id] {
@@ -157,7 +156,7 @@ func TestAccountWithAKey(t *testing.T) {
 	f.late = 2 // opencode has just started
 
 	for _, body := range []string{`{"id":"nobody","how":"key","key":"` + secret + `"}`, `{"id":"copilot","how":"key","key":"` + secret + `"}`,
-		`{"id":"xai","how":"login"}`, `{"id":"google","how":"key","key":"two words"}`, `{"id":"google","how":"key","key":""}`, `{"id":"google"}`} {
+		`{"id":"xai","how":"login"}`, `{"id":"google","how":"login"}`, `{"id":"google","how":"key","key":"two words"}`, `{"id":"google","how":"key","key":""}`, `{"id":"google"}`} {
 		if rec := ask(t, s, http.MethodPost, "/api/app/accounts/connect", body); rec.Code != http.StatusBadRequest || strings.Contains(rec.Body.String(), secret) {
 			t.Errorf("%s: %d %s", body, rec.Code, rec.Body)
 		}
@@ -167,7 +166,7 @@ func TestAccountWithAKey(t *testing.T) {
 	if f.keys["google"] != secret {
 		t.Errorf("opencode got the key %q", f.keys["google"])
 	}
-	if a := accountNow(t, s, "google"); !slices.Equal(a.Using, []string{"key"}) || !slices.Equal(a.Ways, []string{"login", "key"}) {
+	if a := accountNow(t, s, "google"); !slices.Equal(a.Using, []string{"key"}) || !slices.Equal(a.Ways, []string{"key"}) {
 		t.Errorf("Google is %+v", a)
 	}
 	answers += ask(t, s, http.MethodGet, "/api/app/accounts/connect", "").Body.String() + ask(t, s, http.MethodGet, "/api/app/accounts", "").Body.String()
@@ -242,10 +241,10 @@ func TestAccountSignIn(t *testing.T) {
 	mu.Unlock()
 
 	f.set("pending", "")
-	start("google")
+	start("openai")
 	login(t, s, "browser")
 	ask(t, s, http.MethodDelete, "/api/app/accounts/connect", "")
-	for end := time.Now().Add(5 * time.Second); !f.called("DELETE /api/integration/google-ai-plan/connect/oauth/con_1"); time.Sleep(time.Millisecond) {
+	for end := time.Now().Add(5 * time.Second); !f.called("DELETE /api/integration/openai/connect/oauth/con_1"); time.Sleep(time.Millisecond) {
 		if time.Now().After(end) {
 			t.Fatal("opencode still waits for a sign-in that was dropped")
 		}

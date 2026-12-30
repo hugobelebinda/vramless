@@ -37,7 +37,7 @@
       return ["missing", "failed"].includes(p.state) ? h("div", { class: "kv" }, h("div", { class: "grow" }, "Accounts need opencode", h("div", { class: "sub" }, "It signs in to them, and runs your tasks")), h("button", { class: "btn", onclick: () => VR.openDialog("opencode") }, "Install"))
         : h("div", { class: "kv" }, h("span", { class: "row faint" }, spinner(), S.accountsError || "Asking opencode"));
     }
-    const main = a => !!a.plan, on = a => (nowOf(a.id) || { using: [] }).using.length > 0, more = VR.ACCOUNTS.filter(a => !main(a) && !on(a));
+    const main = a => !!a.plan || a.main, on = a => (nowOf(a.id) || { using: [] }).using.length > 0, more = VR.ACCOUNTS.filter(a => !main(a) && !on(a));
     return [VR.ACCOUNTS.filter(a => main(a) || on(a)).map(accountRow),
       more.length > 0 && h("div", { class: "kv" }, h("div", { class: "grow" }, "Another service", h("div", { class: "sub" }, "With an API key")),
         VR.menu({ key: "account-more", label: "Another service", text: "Choose", value: null, options: more.map(a => ({ id: a.id, name: a.name, logo: a.id })), pick: VR.connectAccount }))];
@@ -69,8 +69,7 @@
   };
   VR.connectAccount = id => {
     const now = nowOf(id) || { ways: [] };
-    // With Google the key is the better way: a plan's prompts may be read and trained on.
-    VR.openDialog("account", { id, how: id === "google" || !now.ways.includes("login") ? "key" : "login", key: "", leave: stop });
+    VR.openDialog("account", { id, how: !now.ways.includes("login") ? "key" : "login", key: "", leave: stop });
   };
   dialogs.account = d => {
     const a = VR.ACCOUNTS.find(x => x.id === d.id), now = nowOf(d.id) || { ways: [], needs: "" }, at = S.accountLogin, cancel = button("Cancel", () => VR.closeDialog());
@@ -93,8 +92,7 @@
     }
     if (a.id === "claude" && now.needs === "claude") return { icon, title: "Connect Claude", body: [say("Vramless installs Claude Code, Anthropic's own program. Then you sign in on Anthropic's page, and what you do counts towards your plan."), note("You can use Claude Code in a terminal too. It keeps itself up to date."), canada, wrong(error), swap],
       actions: [cancel, button(at.state === "failed" ? "Try again" : "Install and sign in", () => connect({ id: a.id, how: "login" }), true)] };
-    return { icon, title: `Connect ${a.name}`, body: [say({ claude: "You sign in with Claude Code, on Anthropic's page. Vramless uses it through opencode, and what you do counts towards your plan.",
-      google: "With a Google AI Ultra plan. Google may read what you send and train on it, which a billed API key doesn't allow." }[a.id] || `You sign in on ${a.maker}'s page, and what you do counts towards your plan.`), canada, wrong(error), swap],
+    return { icon, title: `Connect ${a.name}`, body: [say(a.id === "claude" ? "You sign in with Claude Code, on Anthropic's page. Vramless uses it through opencode, and what you do counts towards your plan." : `You sign in on ${a.maker}'s page, and what you do counts towards your plan.`), canada, wrong(error), swap],
     actions: [cancel, button(at.state === "failed" ? "Try again" : "Sign in", () => connect({ id: a.id, how: "login" }), true)] };
   };
   dialogs.dropAccount = d => {
