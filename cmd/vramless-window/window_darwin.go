@@ -52,10 +52,11 @@ var (
 	app      objc.ID // NSApplication
 	delegate objc.ID // alloc'd once and never released, so it outlives the process
 	win      objc.ID
-	logo     objc.ID // what the window shows until there is a page
+	logo     objc.ID // what the window shows until its page is drawn
 	view     objc.ID // the WKWebView; 0 until it is made
 
 	shown  bool   // the window is on the screen
+	asked  bool   // it should be, once there is a view
 	wanted string // the page to open once there is a view
 	warmed bool   // a folder dialog was made
 
@@ -322,18 +323,16 @@ func quit() {
 //go:embed loading.html
 var loading string
 
-// prepare has the window made as soon as loop runs, with only the logo in it: one
-// that is there before can't answer yet. Nothing slow may run on the main thread,
-// or macOS shows its spinning cursor over the window. So WebKit, the slowest, is
-// loaded beside it, and its view is made in steps that let the person in between.
+// prepare has the window made once loop runs, and shows it when its view is ready.
+// Starting WebKit stops the main thread, several times and for longer on a computer
+// that just started. With the window on the screen the person would get the spinning
+// cursor for that, or a full screen that stutters. Before it, the icon in the Dock
+// bounces, as it does for every app.
 func prepare(visible bool) {
 	post(func() {
+		asked = asked || visible
 		if win == 0 {
 			makeWindow()
-		}
-		if visible {
-			front()
-			app.Send(sel("activateIgnoringOtherApps:"), true)
 		}
 		go func() {
 			if err := load(webkit); err != nil {
@@ -345,17 +344,16 @@ func prepare(visible bool) {
 	})
 }
 
+// front puts the window on the screen, or has makeView do it when it is done.
 func front() {
+	asked = true
+	if view == 0 {
+		return
+	}
 	shown = true
 	win.Send(sel("makeKeyAndOrderFront:"), objc.ID(0))
-	focus()
-}
-
-// focus has what the person types go to the page.
-func focus() {
-	if shown && view != 0 {
-		win.Send(sel("makeFirstResponder:"), view)
-	}
+	win.Send(sel("makeFirstResponder:"), view) // what the person types goes to the page
+	app.Send(sel("activateIgnoringOtherApps:"), true)
 }
 
 func show(url string) {
@@ -366,7 +364,6 @@ func show(url string) {
 	openWanted()
 	if !shown { // or the person may be in another app by now
 		front()
-		app.Send(sel("activateIgnoringOtherApps:"), true)
 	}
 }
 
@@ -390,7 +387,6 @@ func toFront() {
 	}
 	win.Send(sel("deminiaturize:"), objc.ID(0))
 	front()
-	app.Send(sel("activateIgnoringOtherApps:"), true)
 }
 
 var trayMenu, trayText objc.ID // the menu, and the line that says who is connected
@@ -456,7 +452,8 @@ func makeWindow() {
 	win = w
 }
 
-// makeView makes the web view, over the logo.
+// makeView makes the web view, over the logo, and then shows the window. Its steps
+// are posted one by one, so that the app still answers macOS between them.
 func makeView() {
 	config := allocInit("WKWebViewConfiguration")
 	config.Send(sel("setWebsiteDataStore:"), objc.ID(objc.GetClass("WKWebsiteDataStore")).Send(sel("nonPersistentDataStore")))
@@ -477,7 +474,9 @@ func makeView() {
 					v.Send(sel("loadHTMLString:baseURL:"), nsString(loading), objc.ID(0))
 				}
 				openWanted()
-				post(focus)
+				if asked {
+					post(front)
+				}
 			})
 		})
 	})

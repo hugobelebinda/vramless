@@ -62,27 +62,32 @@ func panelHelper(mode string) {
 
 // openHelper opens the window as Vramless.app does: the loading page first and
 // the app's page a second later, with the window in full screen from the start. It
-// prints how long the main thread was busy at most, then goes to another app and
-// prints what that made ready.
+// prints how long the main thread was busy at most from the moment the window was
+// there, then goes to another app and prints what that made ready.
 func openHelper() {
 	if err := start(); err != nil {
 		fmt.Println(err)
 		os.Exit(1)
 	}
-	open := make(chan struct{})
-	post(func() { close(open) }) // runs when loop does
+	began := time.Now()
 	go func() {
-		<-open
+		for on := make(chan bool); ; time.Sleep(5 * time.Millisecond) {
+			post(func() { on <- shown })
+			if <-on {
+				break
+			}
+		}
+		fmt.Printf("the window came after %d ms\n", time.Since(began).Milliseconds())
 		time.AfterFunc(300*time.Millisecond, func() {
 			post(func() { win.Send(objc.RegisterName("toggleFullScreen:"), objc.ID(0)) })
 		})
 		time.AfterFunc(time.Second, func() { post(func() { show("about:blank") }) })
 		var longest time.Duration
 		for began := time.Now(); time.Since(began) < 5*time.Second; time.Sleep(20 * time.Millisecond) {
-			asked, ran := time.Now(), make(chan struct{})
+			sent, ran := time.Now(), make(chan struct{})
 			post(func() { close(ran) })
 			<-ran
-			longest = max(longest, time.Since(asked))
+			longest = max(longest, time.Since(sent))
 		}
 		post(func() {
 			const fullScreen = 1 << 14
