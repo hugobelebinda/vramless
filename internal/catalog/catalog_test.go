@@ -107,6 +107,7 @@ func TestInvalidFixtures(t *testing.T) {
 		"unpinned-image":          `model "big": image "vllm/vllm-openai:latest" is not pinned`,
 		"unknown-fallback":        `model "big": fallback "opus" is not in fallbacks`,
 		"stable-without-revision": `model "big": status stable needs a pinned revision`,
+		"images-without-reader":   `model "packed": images: its args leave the picture reader out`,
 		// The shape of entries.
 		"unknown-key":           "field max_concurency not found",
 		"duplicate-id":          `model "big": listed twice`,

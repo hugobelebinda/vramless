@@ -1,0 +1,80 @@
+// Talking to the server: JSON in, JSON out. An error is {"error"} (ours) or {"message"} (opencode's).
+globalThis.VR = globalThis.VR || {};
+VR.api = (() => {
+  const send = async (url, method, body) => {
+    const res = await fetch(url, method == null ? undefined : {
+      method,
+      headers: body === undefined ? undefined : { "Content-Type": "application/json" },
+      body: body === undefined ? undefined : JSON.stringify(body)
+    });
+    if (res.status === 204) return null;
+    let out = null;
+    try { out = await res.json(); } catch { /* an empty body is fine */ }
+    if (!res.ok) {
+      const err = new Error((out && (out.error || out.message)) || res.statusText || ("HTTP " + res.status));
+      err.status = res.status;
+      err.needs = out && out.needs; // "aws" or "openrouter": connecting it fixes this
+      throw err;
+    }
+    // The answer takes a while: ask for it again. macOS drops a request that waits for a minute.
+    if (res.status === 202 && out && out.wait) return send("/api/app/wait?id=" + out.wait);
+    return out;
+  };
+  // opencode takes the folder as location[directory]; the proxy at /api/oc adds its password.
+  const dir = folder => "?location[directory]=" + encodeURIComponent(folder);
+  return {
+    info: () => send("/api/app/info"),
+    gpu: () => send("/api/app/gpu"),
+    gpuStart: () => send("/api/app/gpu/start", "POST"),
+    gpuStop: () => send("/api/app/gpu/stop", "POST"),
+    gpuKeep: () => send("/api/app/gpu/keep", "POST"),
+    answered: id => send("/api/app/answered?task=" + encodeURIComponent(id)),
+    notify: (title, body) => send("/api/app/notify", "POST", { title, body }),
+    prefs: () => send("/api/app/prefs"),
+    savePrefs: prefs => send("/api/app/prefs", "PUT", prefs),
+    setup: () => send("/api/app/setup"),
+    saveSetup: change => send("/api/app/setup", "PUT", change),
+    scores: fresh => send("/api/app/scores" + (fresh ? "?fresh" : "")),
+    usage: days => send("/api/app/usage?days=" + days),
+    account: () => send("/api/app/account"),
+    git: dirs => send("/api/app/git?" + dirs.map(d => "dir=" + encodeURIComponent(d)).join("&")),
+    changes: dir => send("/api/app/changes?dir=" + encodeURIComponent(dir)),
+    fetch: folder => send("/api/app/fetch", "POST", { folder }),
+    branch: (folder, name) => send("/api/app/branch", "POST", { folder, name }),
+    mayBranch: (folder, command) => send("/api/app/branch", "POST", { folder, command }),
+    copy: (folder, name) => send("/api/app/copy", "POST", { folder, name }),
+    copies: () => send("/api/app/copies"),
+    removeCopies: remove => send("/api/app/copies", "POST", { remove }),
+    restoreCopy: restore => send("/api/app/copies", "POST", { restore }),
+    github: fresh => send("/api/app/github" + (fresh ? "?fresh" : "")),
+    pulls: dir => send("/api/app/github/pulls?dir=" + encodeURIComponent(dir)),
+    createPull: (folder, title, body) => send("/api/app/github/pr", "POST", { folder, title, body }),
+    mergePull: (folder, n) => send("/api/app/github/merge", "POST", { folder, n }),
+    readyPull: (folder, n) => send("/api/app/github/ready", "POST", { folder, n }),
+    programs: () => send("/api/app/programs"),
+    program: (name, what) => send("/api/app/programs", "POST", { name, do: what }),
+    update: () => send("/api/app/update"),
+    installUpdate: () => send("/api/app/update", "POST", {}),
+    restart: () => send("/api/app/update", "POST", { restart: true }),
+    command: () => send("/api/app/command", "POST"),
+    aws: () => send("/api/app/aws"),
+    awsSignIn: request => send("/api/app/aws", "POST", request),
+    awsCancel: () => send("/api/app/aws", "DELETE"),
+    awsPage: () => send("/api/app/aws/page", "POST"),
+    awsRole: (account, role) => send("/api/app/aws/role", "POST", { account, role }),
+    openRouter: () => send("/api/app/openrouter", "POST"),
+    removeSetup: weights => send("/api/app/setup/remove", "POST", { weights }),
+    ghLogin: () => send("/api/app/github/connect"),
+    ghConnect: () => send("/api/app/github/connect", "POST"),
+    ghCancel: () => send("/api/app/github/connect", "DELETE"),
+    pickFolder: () => send("/api/app/folder", "POST"),
+    skills: what => send("/api/app/skills", "POST", what),
+    openPage: url => send("/api/app/open", "POST", { url }),
+    oc: (path, query) => send("/api/oc" + path + (query || "")),
+    ocPost: (path, body) => send("/api/oc" + path, "POST", body === undefined ? {} : body),
+    ocPatch: (path, body) => send("/api/oc" + path, "PATCH", body),
+    ocPut: (path, body) => send("/api/oc" + path, "PUT", body),
+    ocDelete: path => send("/api/oc" + path, "DELETE"),
+    dirQuery: dir
+  };
+})();

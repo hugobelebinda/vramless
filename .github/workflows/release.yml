@@ -1,10 +1,12 @@
 name: release
 
-# A tag vX.Y.Z builds the archives for macOS, Linux and Windows, their checksums and
-# SBOMs, publishes them as a GitHub release, updates the Homebrew tap and the Scoop
-# bucket, and opens the WinGet pull request (.goreleaser.yaml).
-# A pull request that changes the release setup does the same build as a dry run:
-# it publishes nothing and checks that every archive is there and carries the agent.
+# A tag vX.Y.Z builds the desktop app's installers for macOS, Windows and Linux
+# (packaging/) and the archives (.goreleaser.yaml), publishes them as one GitHub
+# release, updates the Homebrew tap and the Scoop bucket, and opens the WinGet pull
+# request. The macOS and Windows installers are installed, opened and removed first,
+# on a real macOS and Windows.
+# A pull request that changes the release setup does the same as a dry run: it
+# publishes nothing.
 on:
   push:
     tags: ["v*"]
@@ -13,6 +15,9 @@ on:
       - ".goreleaser.yaml"
       - ".github/workflows/release.yml"
       - "cmd/**"
+      - "internal/upgrade/**"
+      - "packaging/**"
+      - "scripts/check-*"
       - "go.mod"
   workflow_dispatch:
 
@@ -25,11 +30,105 @@ concurrency:
 
 env:
   GORELEASER_VERSION: "2.20.6"
+  VERSION: ${{ github.ref_type == 'tag' && github.ref_name || 'v0.0.0-dev' }}
 
 jobs:
+  mac-app:
+    name: Vramless.app
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      # Without the person's Developer ID certificate the app is signed ad hoc, and
+      # macOS asks before it opens a downloaded one (docs/install.md).
+      - name: The certificate, when there is one
+        if: github.ref_type == 'tag'
+        run: |
+          [[ -n $CERTIFICATE ]] || { echo "no certificate: the app is signed ad hoc"; exit 0; }
+          keychain="$RUNNER_TEMP/sign.keychain-db" password=$(uuidgen)
+          base64 --decode <<<"$CERTIFICATE" >"$RUNNER_TEMP/certificate.p12"
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings -lut 3600 "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          security import "$RUNNER_TEMP/certificate.p12" -k "$keychain" -P "$CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$keychain" >/dev/null
+          security list-keychains -d user -s "$keychain" login.keychain-db
+          rm "$RUNNER_TEMP/certificate.p12"
+          xcrun notarytool store-credentials vramless --apple-id "$APPLE_ID" --team-id "$APPLE_TEAM_ID" --password "$APPLE_APP_PASSWORD"
+          echo "MACOS_SIGN_IDENTITY=Developer ID Application" >>"$GITHUB_ENV"
+          echo "MACOS_NOTARY_PROFILE=vramless" >>"$GITHUB_ENV"
+        env:
+          CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE }}
+          CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+      - run: packaging/macos/build.sh "$VERSION" installers
+      - name: Install it, open it, update it, remove it
+        run: scripts/check-mac-app.sh installers/Vramless-macOS.dmg installed-macOS.png
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: installer-macos
+          path: installers/*
+          if-no-files-found: error
+          retention-days: 7
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: picture-macos
+          path: installed-macOS.png
+          if-no-files-found: ignore
+          retention-days: 7
+
+  windows-app:
+    name: Windows setup
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends nsis
+      - run: packaging/windows/build.sh "$VERSION" installers
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: installer-windows
+          path: installers/*
+          if-no-files-found: error
+          retention-days: 7
+
+  windows-app-check:
+    name: Windows setup, installed
+    needs: windows-app
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: installer-windows
+          path: installers
+      - name: Install it, open it, upgrade it, remove it
+        run: ./scripts/check-windows-setup.ps1 installers/Vramless-Windows-x64-Setup.exe "$PWD/installed-Windows.png"
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: picture-windows
+          path: installed-Windows.png
+          if-no-files-found: ignore
+          retention-days: 7
+
   dry-run:
     name: Dry run
     if: github.ref_type != 'tag'
+    needs: [mac-app, windows-app]
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -39,6 +138,11 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: installer-*
+          path: installers
+          merge-multiple: true
       - uses: anchore/sbom-action/download-syft@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
       - uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
         with:
@@ -47,18 +151,27 @@ jobs:
       - uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
         with:
           version: ${{ env.GORELEASER_VERSION }}
-          args: release --snapshot --clean --skip=publish,homebrew
+          args: release --snapshot --clean --skip=publish
         env:
-          # A snapshot publishes nothing; these only let the Scoop and WinGet
-          # manifests be written, so the next step can check them.
+          # A snapshot publishes nothing; this only lets the Scoop manifest be
+          # written, so the next step can check it.
           SCOOP_BUCKET_TOKEN: dry-run
-          WINGET_PKGS_TOKEN: dry-run
-      - name: Check the archives
+      - name: Check the release
         run: scripts/check-release.sh dist-release
+      - name: The Linux package installs and starts
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ./dist-release/Vramless-Linux-amd64.deb
+          vramless version
+          desktop-file-validate /usr/share/applications/vramless.desktop || test "$?" = 127
+          test -x /usr/lib/vramless/vramless-window -a -x /usr/lib/vramless/linux-amd64/vramless-agent
+          sudo apt-get remove -y vramless
+          test ! -e /usr/bin/vramless -a ! -e /usr/lib/vramless
 
   release:
     name: Release
     if: github.ref_type == 'tag'
+    needs: [mac-app, windows-app, windows-app-check]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -72,6 +185,11 @@ jobs:
           go-version-file: go.mod
       - name: Test before publishing
         run: make lint test
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: installer-*
+          path: installers
+          merge-multiple: true
       - uses: anchore/sbom-action/download-syft@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
       - uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
         with:
@@ -79,12 +197,21 @@ jobs:
           args: release --clean
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          # A token that can write momoElbn/homebrew-tap (the person makes it; PLAN.md, Phase 11).
-          HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
           # A token that can write momoElbn/scoop-bucket.
           SCOOP_BUCKET_TOKEN: ${{ secrets.SCOOP_BUCKET_TOKEN }}
+      - name: Check the release
+        run: scripts/check-release.sh dist-release
+      # A pre-release tag (v0.6.0-rc1) stays out of the package managers.
+      - name: Homebrew
+        if: ${{ !contains(github.ref_name, '-') }}
+        run: packaging/publish.sh homebrew "$VERSION" dist-release/checksums.txt
+        env:
+          # A token that can write momoElbn/homebrew-tap (the person makes it; PLAN.md, Phase 11).
+          GH_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+      - name: WinGet
+        if: ${{ !contains(github.ref_name, '-') }}
+        run: packaging/publish.sh winget "$VERSION" dist-release/checksums.txt
+        env:
           # A token that can push to the person's fork of microsoft/winget-pkgs and open
           # a pull request from it.
-          WINGET_PKGS_TOKEN: ${{ secrets.WINGET_PKGS_TOKEN }}
-      - name: Check the archives
-        run: scripts/check-release.sh dist-release
+          GH_TOKEN: ${{ secrets.WINGET_PKGS_TOKEN }}

@@ -18,10 +18,12 @@ import (
 type member struct {
 	script []error
 	calls  int
+	body   string // of the last call
 }
 
-func (m *member) Chat(context.Context, *backend.Request) (backend.Stream, error) {
+func (m *member) Chat(_ context.Context, req *backend.Request) (backend.Stream, error) {
 	m.calls++
+	m.body = string(req.Body)
 	if len(m.script) > 0 {
 		err := m.script[0]
 		m.script = m.script[1:]
@@ -190,5 +192,42 @@ func TestNewRefusesBadMembers(t *testing.T) {
 		if _, err := New(Config{Members: ms}); err == nil {
 			t.Errorf("New(%v) worked", ms)
 		}
+	}
+}
+
+// opencode's prompt names the GPU's model: each member is told its own name.
+func TestEachMemberIsToldItsOwnName(t *testing.T) {
+	first, second := &member{script: []error{throttled("")}}, &member{}
+	p, err := New(Config{Logger: slog.New(slog.DiscardHandler), Members: []Member{
+		{Name: "ergo", Title: "Amazon Ergo 1.0", Efforts: []string{}, Backend: first}, {Name: "deepseek-v3.2", Title: "DeepSeek V3.2", Backend: second},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	prompt := func(name, id string) string {
+		return `{"messages":[{"role":"system","content":"# Your Model\n- Name: ` + name + `\n- Provider ID: vramless\n- Model ID: ` + id + `\nMore"}]}`
+	}
+	req := &backend.Request{Path: backend.PathChatCompletions, Body: []byte(prompt("muse", "muse-1"))}
+	if _, err := p.Chat(t.Context(), req); err != nil {
+		t.Fatal(err)
+	}
+	effort := &backend.Request{Path: backend.PathChatCompletions, Body: []byte(`{"reasoning_effort":"xhigh"}`)}
+	for _, m := range p.cfg.Members { // Ergo's effort is fixed; nothing is known about the other
+		one, err := New(Config{Logger: slog.New(slog.DiscardHandler), Members: []Member{m}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		was := m.Backend.(*member).body
+		if _, err := one.Chat(t.Context(), effort); err != nil {
+			t.Fatal(err)
+		}
+		want := map[string]string{"ergo": `{}`, "deepseek-v3.2": `{"reasoning_effort":"xhigh"}`}[m.Name]
+		if got := m.Backend.(*member).body; got != want {
+			t.Errorf("%s got %s, want %s", m.Name, got, want)
+		}
+		m.Backend.(*member).body = was
+	}
+	if first.body != prompt("Amazon Ergo 1.0", "ergo") || second.body != prompt("DeepSeek V3.2", "deepseek-v3.2") || string(req.Body) != prompt("muse", "muse-1") {
+		t.Errorf("first got %s\nsecond got %s\nthe request is now %s", first.body, second.body, req.Body)
 	}
 }

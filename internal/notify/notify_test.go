@@ -131,6 +131,22 @@ func TestHandoverNotifiesOnceAfterFallbackAndReady(t *testing.T) {
 	}
 }
 
+// The desktop app says it itself while its window is open.
+func TestHandoverLeavesReadyToTheApp(t *testing.T) {
+	fake := &recorder{}
+	h := notify.NewHandover(fake, quiet())
+	asked := make(chan struct{}, 1)
+	h.ReadySaid = func() bool { asked <- struct{}{}; return true }
+	h.State(wake.Warming)
+	h.FallbackUsed("warming")
+	h.State(wake.Ready)
+	<-asked
+	time.Sleep(10 * time.Millisecond)
+	if got := fake.calls(); len(got) != 0 {
+		t.Fatalf("notifications = %v", got)
+	}
+}
+
 func TestHandoverTracksTheRealSubscription(t *testing.T) {
 	fake := &recorder{}
 	h := notify.NewHandover(fake, quiet())

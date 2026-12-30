@@ -46,6 +46,14 @@ type Provider struct {
 	Context int
 	Output  int
 
+	// Efforts are the reasoning efforts the model takes, listed as its
+	// variants. Empty: none. Nil: not known, and opencode offers its own list.
+	Efforts []string
+
+	// Images says that the model reads images. Without it opencode is told
+	// that it doesn't, and leaves them out with a note to the model.
+	Images bool
+
 	// Hybrid is the hybrid model (Phase 10B), listed next to the GPU's
 	// model for opencode's plan agent; nil when hybrid mode is off.
 	Hybrid *Model
@@ -57,13 +65,27 @@ type Model struct {
 	DisplayName string // how opencode lists it
 	Context     int    // its limits, as for Provider; zero when unknown
 	Output      int
+	Efforts     []string // as for Provider
+	Images      bool     // as for Provider
 }
 
-func modelEntry(name string, context, output int) map[string]any {
-	m := map[string]any{"name": name}
+func modelEntry(name string, context, output int, efforts []string, images bool) map[string]any {
+	input := []any{"text"} // as JSON decodes it: Merge compares the block with the file
+	if images {
+		input = append(input, "image")
+	}
+	// opencode takes a model that says nothing for one that reads images.
+	m := map[string]any{"name": name, "modalities": map[string]any{"input": input, "output": []any{"text"}}}
 	// opencode's schema wants both or neither.
 	if context > 0 && output > 0 {
 		m["limit"] = map[string]any{"context": context, "output": output}
+	}
+	if efforts != nil {
+		variants := map[string]any{}
+		for _, e := range efforts {
+			variants[e] = map[string]any{"reasoningEffort": e}
+		}
+		m["variants"] = variants
 	}
 	return m
 }
@@ -71,9 +93,9 @@ func modelEntry(name string, context, output int) map[string]any {
 // Block returns the value of "provider"."vramless". It holds a reference to
 // the key (`{env:VRAMLESS_API_KEY}`), never the key.
 func (p Provider) Block() map[string]any {
-	models := map[string]any{p.Model: modelEntry(p.DisplayName, p.Context, p.Output)}
+	models := map[string]any{p.Model: modelEntry(p.DisplayName, p.Context, p.Output, p.Efforts, p.Images)}
 	if h := p.Hybrid; h != nil {
-		models[h.ID] = modelEntry(h.DisplayName, h.Context, h.Output)
+		models[h.ID] = modelEntry(h.DisplayName, h.Context, h.Output, h.Efforts, h.Images)
 	}
 	return map[string]any{
 		"name": "Vramless (your AWS)",

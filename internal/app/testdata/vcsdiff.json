@@ -1,0 +1,14 @@
+{
+ "location": {
+  "directory": "C:\\code\\shop"
+ },
+ "data": [
+  {
+   "file": "sum.js",
+   "patch": "diff --git a/sum.js b/sum.js\nindex 2abed46..bc5f04d 100644\n--- a/sum.js\n+++ b/sum.js\n@@ -1 +1 @@\n-export const sum = (a, b) => a - b;\n+export const sum = (a, b) => a + b;\n",
+   "additions": 1,
+   "deletions": 1,
+   "status": "modified"
+  }
+ ]
+}

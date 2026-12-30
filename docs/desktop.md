@@ -1,0 +1,112 @@
+# The desktop app
+
+> Part of the [Vramless documentation](../README.md#documentation).
+
+The app is where most people use Vramless: your projects, your coding tasks and your GPU in one window. [Install it](install.md), open it, and it takes you through the rest.
+
+<p align="center"><img src="assets/app.png" alt="The Vramless app with sample projects: a task that waits for the approval of a command, its changes, and the GPU, which is ready." width="900"></p>
+
+## The first time
+
+The app opens on a welcome. Press **Get Started** and follow the steps at the top. You can go back to an earlier step, skip one, or leave with **Skip setup** and do the rest later in the settings.
+
+1. **Tools.** opencode is the open source agent that reads your code, edits it and runs commands. `gh` is GitHub's command line tool. Press **Install** next to what your computer doesn't have. Vramless uses your own opencode when it is recent enough.
+2. **AWS.** Press **Sign in with AWS**. Your browser opens AWS's page, and the window goes on when you're done. If your company gives you AWS access, choose **Through your company** and enter its address, such as `company.awsapps.com/start`. New to AWS? **Create an account** starts there.
+3. **GitHub.** Press **Connect GitHub**, and enter the code that the app shows you on GitHub's page.
+4. **GPU.** Pick a GPU and a region. Each has a score from 1 to 10, how likely AWS is to have one for you now, and its price an hour. If your data must stay in Canada, turn on **Keep my data in Canada**.
+   Then press **Start**. This is where AWS starts billing. To start later, press **Save**: **Start** is then on the card at the bottom left. The GPU takes a while to be ready, longer the first time because the model is copied to your account. A frontier model answers in the meantime.
+
+A new AWS account has no GPU quota. The setup says so and links to AWS's request, which takes minutes to days. Until then you can save your choice. The setup starts from a GPU and a context that your quota allows, and what needs more is grey.
+
+## Projects and tasks
+
+**Add a project** picks a folder. **New task** describes a change, and the agent starts on it. It uses your own models: one that opencode hosts is used only if you choose it.
+
+- Each task works in its own copy of the repository (a git worktree), so your folder stays as it was and several tasks can run at once. It starts from the latest `main` on GitHub, whatever branch your folder is on. Work you haven't pushed isn't in it.
+- The agent makes a branch when it starts to change something, and the task shows its name.
+- The check button settles a task you're done with, and a merged pull request does too. Settled tasks are at the bottom of the sidebar. The arrow takes one up again, or just write to it.
+- In the sidebar, each task shows its pull request (green is open, gray a draft, purple merged or closed) and the logo of the model that answered last.
+- Files that git ignores, such as `.env`, aren't in the copy. Settings can turn this off.
+- **Build** writes code, **Plan** only reads it and proposes. Each has its own model, and the message box shows the one that is on. With hybrid mode, the frontier model plans until you choose another one there. If you turn hybrid mode on or off later, the tasks that are in Plan follow.
+- While your GPU is off or starting, the box also says who answers for now.
+- The model menu has Vramless's models first, then the ones opencode brings. From Amazon Bedrock it shows only the models in Vramless's catalog.
+- Under the text box are the effort, with the levels that the chosen model has ("Fixed effort" when it has none), and the permissions. New tasks start with the effort you last chose on the New task page. The permissions are: ask for everything, ask before commands (the default), or full access.
+- While the agent works, a line next to a small brain says what it is thinking, one sentence at a time.
+- The box at the top right shows the task's branch, the branch's pull request, the changes and the subagents. Press one to open it. **Ready** marks a draft as ready for review.
+- The changes, the pull request and a terminal open next to the task. The terminal is in your project's folder, not in the task's copy. In the changes, press a line to write a comment on it for the agent.
+- Type `@` to name a file. Paste or drop a picture, such as a screenshot: Qwen4 and Muse Glimmer read them, and so do some frontier models. The app says so when the model you chose can't.
+- Type `#` to name a pull request, and pick it from the list: green is open, gray a draft, purple closed or merged. The agent gets its title, branch and address, and reads the rest with `gh`.
+- Type `/` to ask for a skill (see below).
+- **Undo** next to one of your messages takes the task and its files back to before it. What a command did outside the folder stays done.
+- When a plan is ready, **Start building** hands it to Build.
+- Under each answer is the model that gave it. The ring under the message box shows how full the model's context is; press it to shorten the conversation.
+
+With GitHub connected you can start a task from an issue, open a pull request and merge it.
+
+## Skills
+
+A skill is a page of instructions, such as how your project writes release notes. The agent reads one when a task calls for it. To ask for one yourself, type `/` in a message.
+
+**Skills** in the sidebar lists the ones you have. The skills you made for Claude Code, Codex or opencode are there already. **New skill** writes one, and **Add a folder** copies one you downloaded, or all those of a repository. Both go to `~/.agents/skills` and work in every project. A project's own skills are in its `.claude/skills`, `.opencode/skills` or `.agents/skills`.
+
+An agent follows what a skill says, so read one from the internet before you add it.
+
+## Your GPU
+
+The card at the bottom left shows whether your GPU is on, with **Start** and **Stop**, and what today cost. While it starts, a bar shows the step it is on: preparing AWS, copying the model (the first time only), waiting for a GPU, booting, downloading and loading the model. The GPU turns itself off after 15 minutes without a request, even if the app is closed or your computer is asleep. In its last minutes the card offers **Keep it on**.
+
+AWS counts a GPU in your quota until it is really off. If your quota fits one, **Start** first waits for the last one.
+
+**Start** and **Stop** are for the GPU alone. While it is off, your frontier model answers, billed by use, and your next message to the GPU's model starts the GPU again.
+
+Closing the window ends the agents and the gateway they use. The GPU then turns itself off after its idle time: press **Stop** first if you're done for the day.
+
+## Settings
+
+| Part | What you can change |
+|---|---|
+| **GPU** | Another GPU or model, when it turns itself off, and deleting everything from AWS |
+| **Frontier model** | Which one, what it does and where it runs |
+| **Spending** | A limit for each day: the app tells you, or also stops the GPU. It watches while it is open |
+| **AWS** | The account or the profile |
+| **Agents** | The permissions that new tasks start with, separate copies, and the disk space of settled tasks |
+| **This app** | Notifications, when a task finishes or needs you and when your GPU is ready or about to turn off |
+| **Connected** | opencode, GitHub and git |
+| **Your own editor** | The `vramless` command |
+
+## Use your own editor
+
+The `vramless` command comes with the app and uses the same GPU and settings. In a project's folder:
+
+```sh
+vramless up
+```
+
+It opens opencode there. The gateway it starts goes on when you close the app, until `vramless down`. For another client, `vramless up --no-code` starts the gateway only: an OpenAI-compatible API on `127.0.0.1:4141`.
+
+If you got the app from the disk image on macOS, install the command first: **Settings**, then **Your own editor**.
+
+## Updates
+
+When there is a new version, a row above the GPU card says so. If you installed the app from the disk image on macOS or the setup program on Windows, press it: the app downloads the new version, checks it and opens again. Otherwise it opens the download page, and you update the way you installed it.
+
+## What it keeps, and where
+
+- `~/.vramless`: the settings, your usage, the tasks' copies (`worktrees`), and the opencode and `gh` that the app installed (`tools`).
+- `~/.aws`: your AWS sign-in, where AWS's own tools keep it. It is temporary, and Vramless never sees your password.
+- Your tasks' conversations are in opencode, on this computer.
+
+The app runs a server that only this computer can reach, with a key that only its window has. It sends nothing about you anywhere. Twice a day at most, it asks GitHub whether there is a new version.
+
+## When something is wrong
+
+| What you see | What to do |
+|---|---|
+| "Your AWS sign-in has ended" | Press **Sign in**. AWS ends a sign-in after some hours |
+| The company sign-in says no account | Ask whoever manages AWS for a role that may create resources |
+| The GPU stays on "Starting" | AWS may have none to spare. The frontier model goes on answering; another region or GPU may have a better score |
+| The app doesn't open | Its log is `~/.vramless/app.log` |
+
+## For developers: a new opencode
+
+The app was tested with the version in `internal/tools`. To move to another: change the version, take the sums from the release's `SHA256SUMS`, run `VRAMLESS_TOOLS_TEST=1 go test ./internal/tools` and `go test ./internal/app ./cmd/vramless`, then do a task in the app, with a command to approve and a file changed.

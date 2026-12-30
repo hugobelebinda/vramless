@@ -217,6 +217,15 @@ type Model struct {
 	Context   int `yaml:"context,omitempty"`
 	MaxOutput int `yaml:"max_output,omitempty"`
 
+	// Images says that the model reads pictures as it is served here: its
+	// engine loads the picture reader. ReadsImages asks.
+	Images bool `yaml:"images,omitempty"`
+
+	// Efforts are the values of reasoning_effort the model takes, from its
+	// engine's recipe or source. None: it takes no effort, and the gateway
+	// leaves one out.
+	Efforts []string `yaml:"efforts,omitempty"`
+
 	// Speed is how fast it answers, as measured; nil until it is.
 	Speed *Speed `yaml:"speed,omitempty"`
 }
@@ -278,6 +287,15 @@ func (m Model) EngineTitle() string {
 		return "Strata"
 	}
 	return "vLLM"
+}
+
+// ReadsImages reports whether the model reads pictures when its engine is
+// started with args: its own, or those a team's GPU was started with.
+func (m Model) ReadsImages(args []string) bool { return m.Images && !textOnly(args) }
+
+// textOnly reports whether args leave the picture reader out.
+func textOnly(args []string) bool {
+	return slices.Contains(args, "--language-model-only") || slices.Contains(args, "VISION=off")
 }
 
 // LocalFiles reports whether the engine reads the model's files from the
@@ -402,6 +420,9 @@ type Fallback struct {
 	// MaxOutput is zero when the card states none.
 	Context   int `yaml:"context"`
 	MaxOutput int `yaml:"max_output,omitempty"`
+	// Efforts are the values of reasoning_effort that change how much the
+	// model thinks, from its Bedrock card. None: its effort is fixed.
+	Efforts []string `yaml:"efforts,omitempty"`
 	// CachePoints means the model takes Converse cache points (explicit
 	// prompt caching). The others cache by themselves, if at all.
 	CachePoints bool `yaml:"cache_points,omitempty"`

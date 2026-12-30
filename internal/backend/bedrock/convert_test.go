@@ -128,12 +128,12 @@ func TestToolsUsedInTheHistoryAreDeclared(t *testing.T) {
 	}
 }
 
-// TestReasoningEffortByFamily: only Kimi and GLM take reasoning_effort
-// through Converse's additional fields.
+// TestReasoningEffortByFamily: Kimi, GLM and Claude take an effort through
+// Converse's additional fields.
 func TestReasoningEffortByFamily(t *testing.T) {
 	for model, want := range map[string]bool{
 		"moonshotai.kimi-k3.1": true, "zai.glm-5.4": true,
-		"amazon.ergo-1.0": false, "openai.gpt-6-sol": false, "anthropic.claude-sonnet-5-5": false, "xai.grok-4.7": false,
+		"amazon.ergo-1.0": false, "openai.gpt-6-sol": false, "anthropic.claude-sonnet-5-5": true, "xai.grok-4.7": false,
 	} {
 		in, err := converter(t, model).convert([]byte(`{"messages": [{"role": "user", "content": "hi"}], "reasoning_effort": "low"}`))
 		if err != nil {

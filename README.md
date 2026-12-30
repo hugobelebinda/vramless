@@ -27,11 +27,12 @@
 </p>
 
 <p align="center">
-  <img src="docs/assets/hero.png" alt="The plan that vramless up --dry-run prints: the model, the plan agent and the fallback, ready to start." width="820">
+  <img src="docs/assets/app.png" alt="The Vramless app with sample projects: a task that waits for the approval of a command, its changes, and the GPU, which is ready." width="900">
 </p>
 
-Good coding models need a big GPU. You can rent one all month and pay for the hours you sleep, or send your code to someone else's API. **Vramless is the third way:** a private GPU in your AWS account, connected to [opencode](https://opencode.ai), that costs nothing but storage when you're not using it.
+Good coding models need a big GPU. You can rent one all month and pay for the hours you sleep, or send your code to someone else's API. **Vramless is the third way:** a private GPU in your AWS account, with a desktop app for coding agents on top, that costs nothing but storage when you're not using it.
 
+- **One app for all of it.** Your projects, tasks, diffs, pull requests and your GPU, on macOS, Windows and Linux. The agent is [opencode](https://opencode.ai).
 - **Pay only while you code.** The GPU turns itself off after 15 minutes without a request, even if your laptop is asleep.
 - **Keep your code in your account.** There is no Vramless server, no sign-up and no telemetry.
 - **Don't wait for the GPU.** A frontier model on Amazon Bedrock answers while it starts, or if AWS takes it back.
@@ -40,7 +41,25 @@ Good coding models need a big GPU. You can rent one all month and pay for the ho
 
 ## Quickstart
 
-You need an AWS account with credentials on your computer (`aws sso login` or `aws configure`) and [opencode](https://opencode.ai) 2.x.
+**1. Download the app**
+
+| macOS | Windows 11 | Linux |
+|---|---|---|
+| [**Download for Mac**](https://github.com/momoElbn/vramless/releases/latest/download/Vramless-macOS.dmg) | [**Download for Windows**](https://github.com/momoElbn/vramless/releases/latest/download/Vramless-Windows-x64-Setup.exe) | [`.deb`](https://github.com/momoElbn/vramless/releases/latest/download/Vramless-Linux-amd64.deb) or [`.rpm`](https://github.com/momoElbn/vramless/releases/latest/download/Vramless-Linux-amd64.rpm) |
+| Apple silicon and Intel | [For Arm](https://github.com/momoElbn/vramless/releases/latest/download/Vramless-Windows-arm64-Setup.exe) | [For Arm, and the rest](docs/install.md) |
+
+**2. Open it.** It installs opencode if you don't have it, signs you in to AWS in your browser, and asks which GPU you want and where.
+
+**3. Add a project and describe a change.** A frontier model answers while your GPU starts.
+
+[The desktop app](docs/desktop.md) has the details. macOS or Windows may warn about an app they don't know yet: [what to press](docs/install.md#the-app).
+
+> [!NOTE]
+> A new AWS account has no GPU quota. The setup checks yours and links to the request, which takes AWS minutes to days. Meanwhile, you can work with a frontier model and no GPU.
+
+## In your own editor
+
+Prefer a terminal, or opencode in your own editor? The `vramless` command comes with the app and uses the same GPU.
 
 ```sh
 brew install momoelbn/tap/vramless
@@ -48,29 +67,19 @@ vramless init
 vramless up
 ```
 
-<details>
-<summary><b>Windows 11</b></summary>
+<p align="center">
+  <img src="docs/assets/hero.png" alt="The plan that vramless up --dry-run prints: the model, the plan agent and the fallback, ready to start." width="760">
+</p>
 
-```powershell
-scoop bucket add vramless https://github.com/momoElbn/scoop-bucket
-scoop install vramless
-vramless init
-vramless up
-```
-
-</details>
-
-Linux without Homebrew, a release archive, upgrading or removing: see [Install](docs/install.md).
+On Windows, install it with the setup program above, or with [Scoop](docs/install.md#windows-11-with-scoop). The command needs AWS credentials on your computer, from the app's sign-in or `aws login`.
 
 `init` checks your account, then asks for the region, the GPU tier and the model, once. `up` shows what AWS will bill and asks before it creates anything, then opens opencode.
-
-> [!NOTE]
-> A new AWS account has no GPU quota. `vramless init` checks yours and links to the request, which takes AWS minutes to days. Meanwhile, `vramless init --gpu off` runs on a frontier model with no GPU.
 
 ## Everyday commands
 
 | Command | What it does |
 |---|---|
+| `vramless app` | Opens the desktop app |
 | `vramless up` | Creates what is missing, wakes the GPU and opens opencode |
 | `vramless status` | Shows what is running, what today cost and what to fix |
 | `vramless down` | Turns the GPU off now |
@@ -110,13 +119,13 @@ Each speed is from its own test, so compare them loosely. The Budget and Premium
 
 ```mermaid
 flowchart LR
-    A["opencode"] --> G["Vramless gateway<br/>on your laptop"]
+    A["Vramless app, or opencode"] --> G["Vramless gateway<br/>on your laptop"]
     G -- "GPU ready" --> P["Spot GPU<br/>in your AWS account"]
     G -- "GPU off or starting" --> F["Frontier model<br/>Amazon Bedrock"]
     S[("Model weights<br/>in your S3 bucket")] --> P
 ```
 
-1. `vramless up` builds a small private stack in your account with Terraform, and starts a gateway on your laptop.
+1. **Start** in the app, or `vramless up`, builds a small private stack in your account with Terraform, and starts a gateway on your laptop.
 2. Your first request wakes a **Spot GPU**: spare AWS capacity, sold at a discount.
 3. Until it is ready, the frontier model answers. After that, requests go to your GPU.
 4. When you stop, the GPU turns itself off.
@@ -168,7 +177,7 @@ AWS gives about two minutes' notice. The gateway stops sending new requests to t
 <details>
 <summary><b>Can I use something other than opencode?</b></summary>
 <br>
-Yes. The gateway is an OpenAI-compatible API on <code>127.0.0.1:4141</code>, with the key in <code>VRAMLESS_API_KEY</code>. <code>vramless up --no-code</code> starts it without opening opencode.
+Yes. The app's agent is opencode, but the gateway is an OpenAI-compatible API on <code>127.0.0.1:4141</code>, with the key in <code>VRAMLESS_API_KEY</code>. <code>vramless up --no-code</code> starts it without opening opencode.
 </details>
 
 <details>
@@ -188,9 +197,10 @@ It is early software, tested on a real AWS account: the <a href="docs/live-check
 | Use it | Understand it |
 |---|---|
 | [Install, upgrade and remove](docs/install.md) | [What Vramless is, and why](VRAMLESS.md) |
-| [Frontier models](docs/frontier-models.md) | [Architecture](docs/architecture/README.md) |
-| [Regions](docs/regions.md) | [Decisions](docs/decisions.md) |
-| [More than one computer](docs/multiple-computers.md) | [Build plan](PLAN.md) and [benchmark results](bench/results/) |
+| [The desktop app](docs/desktop.md) | [Architecture](docs/architecture/README.md) |
+| [Frontier models](docs/frontier-models.md) | [Decisions](docs/decisions.md) |
+| [Regions](docs/regions.md) | [Build plan](PLAN.md) |
+| [More than one computer](docs/multiple-computers.md) | [Benchmark results](bench/results/) |
 
 ## Roadmap
 
@@ -200,11 +210,12 @@ It is early software, tested on a real AWS account: the <a href="docs/live-check
 - [x] Team mode
 - [x] US regions
 - [x] Muse Glimmer 1.5 on every GPU tier
+- [x] Notifications on Windows
+- [ ] The desktop app, in its first version
 - [ ] [Scale mode](https://github.com/momoElbn/vramless/issues/62), a pool of GPUs for a department
 - [ ] [Faster cold starts](https://github.com/momoElbn/vramless/issues/64)
 - [ ] [Dashboards and traces](https://github.com/momoElbn/vramless/issues/65)
 - [ ] [Coding tests for each model](https://github.com/momoElbn/vramless/issues/66)
-- [x] Notifications on Windows
 
 Everything planned for v1.0.0 is in [its milestone](https://github.com/momoElbn/vramless/milestone/1).
 

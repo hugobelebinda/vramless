@@ -1,0 +1,309 @@
+{
+ "data": [
+  {
+   "id": "msg_2c0a10f2a001eiD6kRRoQCHLwd",
+   "time": {
+    "created": 1798528110378
+   },
+   "type": "idle",
+   "outcome": "succeeded"
+  },
+  {
+   "id": "msg_2c0a10ddb00105BhR5pt9kcMa4",
+   "time": {
+    "created": 1798528110046,
+    "firstToken": 1798528110106,
+    "streamed": 1798528110330,
+    "completed": 1798528110375
+   },
+   "type": "assistant",
+   "agent": "build",
+   "model": {
+    "id": "qwen4",
+    "providerID": "local",
+    "variant": "default"
+   },
+   "content": [
+    {
+     "type": "reasoning",
+     "text": "The edit succeeded, and the command output 1. The user asked me to say \"done.\"",
+     "native": {
+      "reasoningField": "reasoning_content"
+     },
+     "time": {
+      "created": 1798528110108,
+      "completed": 1798528110327
+     }
+    },
+    {
+     "type": "text",
+     "text": "Done. `sum.js` now adds (`a + b`), and the shell command ran successfully, outputting `1`."
+    }
+   ],
+   "snapshot": {
+    "start": "e73f21e011ee097f4fedbae7be972cd3a6f85097",
+    "end": "e73f21e011ee097f4fedbae7be972cd3a6f85097",
+    "files": []
+   },
+   "finish": "stop",
+   "rawFinish": "stop",
+   "cost": 0,
+   "tokens": {
+    "input": 14,
+    "output": 27,
+    "reasoning": 21,
+    "cache": {
+     "read": 9886,
+     "write": 0
+    }
+   }
+  },
+  {
+   "id": "msg_2c0a10bab001Kam2qz7GSHvfrY",
+   "time": {
+    "created": 1798528109486,
+    "firstToken": 1798528109557,
+    "streamed": 1798528109785,
+    "completed": 1798528110037
+   },
+   "type": "assistant",
+   "agent": "build",
+   "model": {
+    "id": "qwen4",
+    "providerID": "local",
+    "variant": "default"
+   },
+   "content": [
+    {
+     "type": "reasoning",
+     "text": "Next, I'll run the shell command exactly as requested: node -e \"console.log(1)\".",
+     "native": {
+      "reasoningField": "reasoning_content"
+     },
+     "time": {
+      "created": 1798528109558,
+      "completed": 1798528109782
+     }
+    },
+    {
+     "type": "tool",
+     "id": "call_0dc81595060e4254a7eb99b6",
+     "name": "shell",
+     "executed": false,
+     "state": {
+      "status": "completed",
+      "input": {
+       "command": "node -e \"console.log(1)\""
+      },
+      "content": [
+       {
+        "type": "text",
+        "text": "1\n"
+       }
+      ],
+      "metadata": {
+       "status": "completed",
+       "truncated": false,
+       "exit": 0
+      }
+     },
+     "time": {
+      "created": 1798528109693,
+      "ran": 1798528109784,
+      "completed": 1798528109995
+     }
+    }
+   ],
+   "snapshot": {
+    "start": "e73f21e011ee097f4fedbae7be972cd3a6f85097",
+    "end": "e73f21e011ee097f4fedbae7be972cd3a6f85097",
+    "files": []
+   },
+   "finish": "tool-calls",
+   "rawFinish": "tool_calls",
+   "cost": 0,
+   "tokens": {
+    "input": 19,
+    "output": 34,
+    "reasoning": 22,
+    "cache": {
+     "read": 9812,
+     "write": 0
+    }
+   }
+  },
+  {
+   "id": "msg_2c0a10612001nRXGU0j9b6o41K",
+   "time": {
+    "created": 1798528108053,
+    "firstToken": 1798528108415,
+    "streamed": 1798528109257,
+    "completed": 1798528109478
+   },
+   "type": "assistant",
+   "agent": "build",
+   "model": {
+    "id": "qwen4",
+    "providerID": "local",
+    "variant": "default"
+   },
+   "content": [
+    {
+     "type": "reasoning",
+     "text": "The bug is obvious: `a - b` should be `a + b`. Fix it with the edit tool, then run the shell command exactly as specified.",
+     "native": {
+      "reasoningField": "reasoning_content"
+     },
+     "time": {
+      "created": 1798528108416,
+      "completed": 1798528109252
+     }
+    },
+    {
+     "type": "text",
+     "text": "The bug is in the arrow function body — it uses `-` instead of `+`. Fixing it now:"
+    },
+    {
+     "type": "tool",
+     "id": "call_aa822664f7114f3a8d0aa563",
+     "name": "edit",
+     "executed": false,
+     "state": {
+      "status": "completed",
+      "input": {
+       "path": "C:\\code\\shop\\sum.js",
+       "oldString": "export const sum = (a, b) => a - b;",
+       "newString": "export const sum = (a, b) => a + b;"
+      },
+      "content": [
+       {
+        "type": "text",
+        "text": "Edited sum.js (1 replacement)"
+       }
+      ],
+      "metadata": {
+       "files": [
+        {
+         "file": "sum.js",
+         "patch": "Index: sum.js\n===================================================================\n--- sum.js\n+++ sum.js\n@@ -1,1 +1,1 @@\n-export const sum = (a, b) => a - b;\n+export const sum = (a, b) => a + b;\n",
+         "status": "modified",
+         "additions": 1,
+         "deletions": 1
+        }
+       ],
+       "truncated": false
+      }
+     },
+     "time": {
+      "created": 1798528108671,
+      "ran": 1798528109255,
+      "completed": 1798528109263
+     }
+    }
+   ],
+   "snapshot": {
+    "start": "ac939aa4e933df18b7e9e80e9e60437c848e4271",
+    "end": "e73f21e011ee097f4fedbae7be972cd3a6f85097",
+    "files": [
+     "sum.js"
+    ]
+   },
+   "finish": "tool-calls",
+   "rawFinish": "tool_calls",
+   "cost": 0,
+   "tokens": {
+    "input": 110,
+    "output": 171,
+    "reasoning": 34,
+    "cache": {
+     "read": 9498,
+     "write": 0
+    }
+   }
+  },
+  {
+   "id": "msg_2c0a101e5001VfWsGjlu40loUm",
+   "time": {
+    "created": 1798528106984,
+    "firstToken": 1798528107236,
+    "streamed": 1798528107994,
+    "completed": 1798528108044
+   },
+   "type": "assistant",
+   "agent": "build",
+   "model": {
+    "id": "qwen4",
+    "providerID": "local",
+    "variant": "default"
+   },
+   "content": [
+    {
+     "type": "reasoning",
+     "text": "The user is asking me to fix the bug in sum.js (where it's subtracting instead of adding), then run a specific shell command, and say \"done\".\n\nFirst, let's take a look at sum.js.",
+     "native": {
+      "reasoningField": "reasoning_content"
+     },
+     "time": {
+      "created": 1798528107238,
+      "completed": 1798528107990
+     }
+    },
+    {
+     "type": "tool",
+     "id": "call_fe1f5632b3f04361af218356",
+     "name": "read",
+     "executed": false,
+     "state": {
+      "status": "completed",
+      "input": {
+       "path": "C:\\code\\shop\\sum.js"
+      },
+      "content": [
+       {
+        "type": "text",
+        "text": "Read file C:\\code\\shop\\sum.js, lines 1-1\n1: export const sum = (a, b) => a - b;"
+       }
+      ],
+      "metadata": {
+       "truncated": false
+      }
+     },
+     "time": {
+      "created": 1798528107623,
+      "ran": 1798528107993,
+      "completed": 1798528107998
+     }
+    }
+   ],
+   "snapshot": {
+    "start": "ac939aa4e933df18b7e9e80e9e60437c848e4271",
+    "end": "ac939aa4e933df18b7e9e80e9e60437c848e4271",
+    "files": []
+   },
+   "finish": "tool-calls",
+   "rawFinish": "tool_calls",
+   "cost": 0,
+   "tokens": {
+    "input": 4,
+    "output": 96,
+    "reasoning": 47,
+    "cache": {
+     "read": 9352,
+     "write": 0
+    }
+   }
+  },
+  {
+   "id": "msg_2c0a100fc0019VFx4hnNetgW35",
+   "time": {
+    "created": 1798528106970
+   },
+   "text": "sum.js has a bug: it subtracts. Fix it with an edit, then run exactly this shell command: node -e \"console.log(1)\". Then say done.",
+   "type": "user"
+  }
+ ],
+ "cursor": {
+  "previous": "eyJpZCI6Im1zZ18yYzBhMTBmMmEwMDFlaUQ2a1JSb1FDSEx3ZCIsIm9yZGVyIjoiZGVzYyIsImRpcmVjdGlvbiI6InByZXZpb3VzIn0",
+  "next": "eyJpZCI6Im1zZ18yYzBhMTAwZmMwMDE5VkZ4NGhuTmV0Z1czNSIsIm9yZGVyIjoiZGVzYyIsImRpcmVjdGlvbiI6Im5leHQifQ"
+ }
+}

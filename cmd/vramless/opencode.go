@@ -7,7 +7,6 @@ import (
 	"io"
 	"net"
 	"os"
-	"os/exec"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -24,7 +23,7 @@ type opencodeEnv struct {
 	home   func() (string, error)
 	cwd    func() (string, error)
 	now    func() time.Time
-	look   func(string) (string, error) // exec.LookPath
+	look   func(string) (string, error) // lookProgram
 	run    opencode.RunFunc
 }
 
@@ -34,7 +33,7 @@ func realOpencodeEnv() opencodeEnv {
 		home:   os.UserHomeDir,
 		cwd:    os.Getwd,
 		now:    time.Now,
-		look:   exec.LookPath,
+		look:   lookProgram,
 		run:    opencode.Exec,
 	}
 }
@@ -94,24 +93,8 @@ Needs opencode ` + fmt.Sprint(opencode.SupportedMajor) + `.x. With another versi
 			if stack.NoGPU() {
 				return configureFrontierOnly(cmd, env, load, cfg, stackName, stack, project)
 			}
-			model, err := findModel(load, stack.Model)
-			if err != nil {
-				return fmt.Errorf("stack %q: %w", stackName, err)
-			}
-			var hybrid *opencode.Model
-			if stack.Hybrid != config.HybridOff {
-				cat, err := load()
-				if err != nil {
-					return err
-				}
-				h, err := resolveHybrid(cat, cfg, stack)
-				if err != nil {
-					return fmt.Errorf("stack %q: %w", stackName, err)
-				}
-				hybrid = hybridModel(h)
-			}
 			out := cmd.OutOrStdout()
-			note, err := configureOpencode(cmd.Context(), env, stack, model, hybrid, project, out, cmd.ErrOrStderr())
+			note, err := configureStack(cmd.Context(), env, load, cfg, stackName, stack, project, out, cmd.ErrOrStderr())
 			if err != nil {
 				return err
 			}
@@ -142,6 +125,29 @@ func gatewayBaseURL(listen string) string {
 	return "http://" + net.JoinHostPort(host, port) + "/v1"
 }
 
+// configureStack is configureOpencode with the models of a stack that has a GPU,
+// as its settings are now.
+func configureStack(ctx context.Context, env opencodeEnv, load catalogLoader, cfg *config.Config, name string, stack config.Stack,
+	project bool, out, errOut io.Writer) (hybridNote string, err error) {
+	model, err := findModel(load, stack.Model)
+	if err != nil {
+		return "", fmt.Errorf("stack %q: %w", name, err)
+	}
+	var hybrid *opencode.Model
+	if stack.Hybrid != config.HybridOff {
+		cat, err := load()
+		if err != nil {
+			return "", err
+		}
+		h, err := resolveHybrid(cat, cfg, stack)
+		if err != nil {
+			return "", fmt.Errorf("stack %q: %w", name, err)
+		}
+		hybrid = hybridModel(h)
+	}
+	return configureOpencode(ctx, env, stack, model, hybrid, project, out, errOut)
+}
+
 // configureOpencode merges the provider block of the stack's gateway and model
 // into opencode's global config, or the project's. hybrid, when set, is the
 // hybrid model, listed too unless the opencode found is older than
@@ -155,6 +161,8 @@ func configureOpencode(ctx context.Context, env opencodeEnv, stack config.Stack,
 		DisplayName: model.ID + " (Vramless)",
 		Context:     model.Context,
 		Output:      model.MaxOutput,
+		Efforts:     effortsOf(model.Efforts),
+		Images:      model.ReadsImages(model.Args),
 		Hybrid:      hybrid,
 	}
 	return applyProvider(ctx, env, p, project, out, errOut)

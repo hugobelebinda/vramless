@@ -25,6 +25,7 @@ As of 2026-12-27, the latest release is **v0.5.8**. Live checks are the 🟠 box
 | 11C | Windows | Yes | The full run on Windows 11; WinGet waits for Microsoft's review |
 | 11D | One stack on several computers | Yes | Parts were run (docs/live-checks.md); no box is ticked yet |
 | 11E | Windows notifications | Yes | A real handover, and Do Not Disturb |
+| 11F | Desktop app, the main way in | In progress | Both |
 | 12 | Team mode | Yes | None |
 | 12A | Tier picker | Yes | None |
 | 12B | More models | In part | Mistral 5 Nano on Team |
@@ -55,7 +56,10 @@ As of 2026-12-27, the latest release is **v0.5.8**. Live checks are the 🟠 box
 vramless/
 ├── cmd/vramless/            # CLI + gateway (cobra); `vramless serve` runs the gateway
 ├── cmd/vramless-agent/      # runs on the GPU instance
+├── cmd/vramless-window/     # the desktop app's window on macOS and Linux (from Phase 11F)
+├── cmd/vramless-app/        # starts the desktop app on Windows, without a console window (Phase 11F)
 ├── internal/
+│   ├── app/        # the desktop app's local server and interface (`vramless app`, from Phase 11F)
 │   ├── api/        # OpenAI-compatible handlers, SSE relay, error mapping
 │   ├── router/     # model → backend, cold policy, retry-before-first-token
 │   ├── backend/    # vllm (HTTP + pinned TLS), bedrock, openai (OpenRouter and the person's own endpoint, from Phase 10A), mock
@@ -70,6 +74,8 @@ vramless/
 │   ├── config/     # ~/.vramless/config.yaml
 │   ├── opencode/   # read / merge / back up / write opencode config
 │   ├── tf/         # embedded Terraform, pinned binary install, state dir
+│   ├── awslogin/   # signing in to AWS in the browser: the console's sign-in and IAM Identity Center (Phase 11F)
+│   ├── tools/      # opencode and gh, pinned and checked, for a computer without them (Phase 11F)
 │   ├── awsx/       # AWS SDK v2 helpers: preflight, SG /32 updater, SSM, ASG, models bucket; awsfake for tests
 │   ├── service/    # the gateway as a user service: launchd (macOS), systemd user unit (Linux), Scheduled Task (Windows)
 │   ├── notify/     # desktop notifications (macOS, Linux, Windows)
@@ -88,7 +94,8 @@ vramless/
 ├── bench/   (overhead, coldstart, context, sweep, team, agentic; internal/live for the ones that use a deployed stack; results/*.json)
 ├── test/e2e/ (the real binary against a stub backend, or a local model with `make e2e-local`)
 ├── evals/   (suites, runner, results/*.json; Phase 16, not built)
-├── scripts/ (preflight, cloud-leaks, check-budget-model, check-release, e2e-local, reconcile, test-notifications)
+├── packaging/ (the app's installers: the macOS disk image and cask, the Windows setup and WinGet manifest, the Linux menu entry)
+├── scripts/ (preflight, cloud-leaks, check-budget-model, check-release, check-mac-app, check-windows-setup, e2e-local, reconcile, test-notifications)
 ├── docs/    (user guides, decisions.md, live-checks.md, architecture/, diagrams/)
 ├── site/    (the vramless.com product site, several pages; full docs from Phase 17)
 ├── .github/workflows/
@@ -106,9 +113,10 @@ All phases build against these. Change them only by editing this section in the 
 
 ### CLI
 
-There are four everyday commands, and `vramless --help` shows only these. Don't add one without changing this list in the same PR.
+There are five everyday commands, and `vramless --help` shows only these, the app first. Don't add one without changing this list in the same PR.
 
 ```
+vramless app                         # the desktop app, the main way to use Vramless (Phase 11F, D44)
 vramless init [--stack dev] [--region ca-central-1] [--model qwen4-35b] [--tier budget|premium|team] [--gpu on|off] [--provider openrouter|bedrock|api] [--fallback <frontier model>|<api>|off] [--hybrid <frontier model>|<api>|off] [--backups <frontier models>|off] [--idle-timeout 15m] [--no-browser] [--spending-cap <USD>] [--key-stdin] [--api-name <name> --api-url <https://…/v1> --api-model <model> --api-location <where>] [--yes]   # guided setup and checks → ~/.vramless/config.yaml
 vramless up [--stack dev] [--model qwen4-35b] [--tier budget|premium|team] [--gpu on|off] [--team-update] [--on-capacity wait|budget|premium|stop] [--chaos] [--fallback <frontier model>|off] [--hybrid <frontier model>|off] [--days-per-week 5] [--hours-per-day 4] [--yes] [--no-code] [--dry-run] [-v|--verbose]
 vramless down [--stack dev] [--remove] [--purge] [--yes]
@@ -243,13 +251,15 @@ models:
     revision: <commit sha>                 # always pinned
     served_name: vramless/qwen4-35b
     image: vllm/vllm-openai:qwen4@sha256:<digest>   # the engine's image; engine: vllm, the default
-    # vLLM's recipe for one RTX PRO 6000, text only (recipes.vllm.ai/Qwen/Qwen4-35B-A3B), weights from S3:
+    # vLLM's recipe for one RTX PRO 6000, with pictures and without video (recipes.vllm.ai/Qwen/Qwen4-35B-A3B), weights from S3:
     args: [--trust-remote-code, --enable-prefix-caching, --max-model-len, <measured; auto until then>,
                 --disable-flashinfer-autotune, --kv-cache-dtype, nvfp4, --attention-config.indexer_kv_dtype, fp8,
                 --enable-auto-tool-choice, --tool-call-parser, qwen4, --reasoning-parser, qwen4,
                 --speculative-config, '{"method":"mtp","num_speculative_tokens":3,"index_share_for_mtp_iteration":true}',
-                --language-model-only, --load-format, runai_streamer]
+                --limit-mm-per-prompt, '{"video":0}', --load-format, runai_streamer]
     context: <measured>                    # with max_output, once bench/context has measured it
+    images: true                           # its engine is started with the picture reader (D59)
+    efforts: [none, low, high, xhigh]      # the values of reasoning_effort it takes (D56); a frontier model has them too, and none when its effort is fixed
     max_concurrency: 16
     fallback: ergo
   - id: qwen4-35b-budget-1m               # selected by --tier budget (Phase 9B)
@@ -368,6 +378,7 @@ Validation rules:
 - `engine` is `vllm` (the default), `llamacpp` or `strata`. `files` are `path.Match` patterns of the repository's paths (none means every file); a `llamacpp` model needs them, and its `args` name one of them with `--model /models/<path>`. A `strata` model needs them too, and its `args` are `NAME=value` settings of Strata's image (it reads them from the environment): `MODEL` among them, and none of those the instance sets (`MODEL_PATH`, `PORT`, `API_KEY`, `API_KEY_FILE`). Its context is the `CONTEXT` setting. A `strata` model's optional `links` give its files more names (a file name → the repository's path of one of its `files`), since Strata finds a build's files by the names it pins, which another repository's copy may lack; other engines have none.
 - A model's optional `notice` is what a person must know before choosing it, such as a license with conditions: `init` and `up` show it and ask whether to go on (Phase 12B).
 - A model's optional `spot_allocation` is the group's Spot allocation strategy (`price-capacity-optimized`, `capacity-optimized`, `capacity-optimized-prioritized` or `lowest-price`); left out, the Terraform module chooses.
+- A model with `images: true` reads pictures as it is served, and opencode is told so. Its `args` may not turn the picture reader off (`--language-model-only`, Strata's `VISION=off`), and a Strata model's `files` hold the reader (D59).
 - A model's `speed` holds its measured output speed in tokens a second: `tokens_per_s` (one person, a short prompt), optionally `code_tokens_per_s` (writing code) and `eight_people_tokens_per_s` (each, with 8 people at once), and `source`, the `bench/results/` file whose medians they are. Every GPU model that can be deployed has one; `init`, `vramless models` and the site's models page show it.
 - A model's `context` and `max_output` are set together, with `max_output` below `context`. A measured context sets both: `max_output` is a quarter of it, at most 32768 tokens, and the engine's context argument (vLLM's `--max-model-len`, llama.cpp's `--ctx-size`, Strata's `CONTEXT`) takes the same value, so that the server and opencode agree.
 - Every `fallback` exists, or is `off` (no fallback; `off` can't name a fallback).
@@ -385,7 +396,7 @@ Other rules:
 - `POST /v1/chat/completions`, `POST /v1/completions`, `GET /v1/models`: OpenAI-compatible, streaming and non-streaming. `tools`, `tool_choice` and `response_format` are passed through untouched.
 - `/v1/*` needs `Authorization: Bearer <key>`: in solo mode the stack's API key, `VRAMLESS_API_KEY`. A missing or wrong key gets 401 (code `invalid_api_key`, with `WWW-Authenticate: Bearer`) before anything else, `GET /v1/models` included (from Phase 3).
 - A request names the stack's model by its `served_name` or its catalog `id`, or, with `hybrid` on, the hybrid model `vramless/<hybrid>` (such as `vramless/kimi-k3.1`). Any other model gets 404 (code `model_not_found`).
-- Response headers: `X-Vramless-Backend: gpu|bedrock|openrouter|api` (the last two from Phase 10A) and `X-Vramless-Cold-Wait-Ms` (the time spent waiting for the GPU) on every answer; `X-Vramless-Session` on every completion response. The session is the client's own `X-Vramless-Session` when it is 1–64 letters, digits or `._:-`; otherwise the gateway's current session, which starts anew after `session_gap` without requests.
+- Response headers: `X-Vramless-Backend: gpu|bedrock|openrouter|api` (the last two from Phase 10A) and `X-Vramless-Cold-Wait-Ms` (the time spent waiting for the GPU) on every answer; `X-Vramless-Session` on every completion response. The session is the client's own `X-Vramless-Session` when it is 1–64 letters, digits or `._:-`, else opencode's own `X-Opencode-Session` under the same rule (Phase 11F); otherwise the gateway's current session, which starts anew after `session_gap` without requests.
 - Errors use the OpenAI error JSON. A 503 includes `Retry-After`; a GPU that isn't ready and has no fallback gets 503 with code `gpu_unavailable`. A broken stream ends with an SSE `data: {"error": ...}` event and is then closed; `[DONE]` is never sent after an error.
 - A streamed request queued by `cold_policy: wait` gets an SSE comment (`: waiting for the GPU`) every 15 s. The first one sends the status line (200), so for that request `X-Vramless-Backend` and `X-Vramless-Cold-Wait-Ms` come as HTTP trailers, and a failure after it (such as `wait_timeout`) is an SSE error event.
 - `GET /healthz` → `{"status": "ok", "stack": "<stack>", "version": "<version>"}`: the gateway is up and says which build runs it; it says nothing about the GPU. A gateway older than the `version` field leaves it out. `vramless up` waits for it; `vramless status` reads it, and warns when the service still runs an older binary after an upgrade.
@@ -405,7 +416,7 @@ type Request struct {
     Path   string // "/chat/completions" or "/completions", relative to the OpenAI base URL (…/v1)
     Model  string // the body's "model"
     Stream bool   // the body's "stream"
-    Body   []byte // the client's JSON body, with stream_options.include_usage = true on streamed calls
+    Body   []byte // the client's JSON body, with stream_options.include_usage = true on streamed calls; a frontier model that answers in the GPU's place gets its own name in opencode's system prompt (D55), and an effort the answering model doesn't take is left out (D56)
 }
 type Stream interface {
     ContentType() string   // "text/event-stream" for a streamed answer
@@ -497,9 +508,88 @@ User data installs Docker if the AMI lacks it, downloads the agent to `/usr/loca
 - Private files (the config, the usage database, the stack's directory, the service files, the log) are readable by their owner only: mode 0700 and 0600 on macOS and Linux, and on Windows a protected access list holding the current user alone, set on `~\.vramless` and inherited by what is created in it (`internal/private`).
 - The agent `up` uploads is the linux/amd64 binary next to the CLI, `linux-amd64/vramless-agent` (where `make build` puts it) or `vramless-agent-linux-amd64`; `VRAMLESS_AGENT_BINARY` names another.
 
+### Desktop app (`internal/app`, from Phase 11F)
+
+`vramless app` starts one local server on `127.0.0.1` (a free port), one private `opencode serve --stdio`, and a window. It ends when the window closes or on Ctrl-C, and opencode ends with it: opencode exits when its standard input closes.
+
+```go
+type GPU interface {                       // implemented in cmd/vramless
+	Status(ctx context.Context) GPUStatus  // never fails: a problem is in the status
+	Start(ctx context.Context) error       // returns once the start is under way
+	Stop(ctx context.Context) error
+	Keep(ctx context.Context) error        // on for another whole idle timeout
+}
+type GPUStatus struct {
+	State    string   `json:"state"`               // none, not_deployed, off, starting, ready, stopping, unknown
+	Place    string   `json:"place"`               // "Budget in us-east-1"; empty with none
+	Model    string   `json:"model"`               // the catalog's name
+	Note     string   `json:"note,omitempty"`      // one line: "busy with 1 request"
+	IdleLeft *int     `json:"idle_left,omitempty"` // seconds until it turns itself off
+	IdleFull int      `json:"idle_full,omitempty"` // seconds of the whole idle timeout
+	TodayUSD *float64 `json:"today_usd"`           // null when unknown, never 0
+	Problem  string   `json:"problem,omitempty"`
+	Fix      string   `json:"fix,omitempty"`       // the command that fixes it
+	SignIn   bool     `json:"sign_in,omitempty"`   // signing in to AWS fixes it
+	Boot     *GPUBoot `json:"boot,omitempty"`      // while it starts
+}
+type GPUBoot struct {
+	Step    string `json:"step"`              // aws, copy, gpu, boot, files, load: in this order
+	First   bool   `json:"first,omitempty"`   // this start copies the model into the person's account: it has the copy step
+	Copied  int64  `json:"copied,omitempty"`  // bytes, in copy and files
+	Total   int64  `json:"total,omitempty"`   // 0 when the size isn't known
+	Seconds int    `json:"seconds,omitempty"` // how long boot, files or load has lasted
+	Refused string `json:"refused,omitempty"` // in gpu, why AWS gives none yet: capacity, quota, or last: the one before is still turning off
+	Crashes int    `json:"crashes,omitempty"` // how often the model's engine has failed; it is started again each time
+}
+type Stack interface {                     // implemented in cmd/vramless; the types are in internal/app/stack.go
+	Setup(ctx context.Context) (Setup, error)               // reads files only
+	Scores(ctx context.Context, fresh bool) (Scores, error) // asks AWS, or a copy at most 30 min old
+	Save(ctx context.Context, c SetupChange) error          // returns once saved; a start goes on by itself
+	Usage(ctx context.Context, days int) (Usage, error)     // a cost is null when a price isn't known, never 0
+	Account(ctx context.Context) (Account, error)           // the last 4 digits, the AWS profiles, and how this one signs in
+	Remove(ctx context.Context, weights bool) error         // deletes the stack; returns once it is under way
+	ConnectOpenRouter(ctx context.Context) error            // in the browser; the key goes to SSM
+	Answered(ctx context.Context, task string) ([]Answered, error) // who answered each request of a task, from the gateway's usage
+}
+type Upgrade interface {                   // internal/upgrade; nil when this copy isn't the app's to replace
+	Install(ctx context.Context, tag string, progress func(done, total int64)) error
+	Reopen() error // opens the new version once this one has ended
+}
+```
+
+- **The window** is part of the CLI on Windows (WebView2). On macOS (WKWebView) and Linux (WebKitGTK) it is `vramless-window`, a program next to the CLI (`$VRAMLESS_WINDOW_BINARY` names another), and the two talk over its standard input and output, one JSON message a line (`internal/app/window`): the app sends `{"open": "<url>"}`, `{"pick": "<title>"}` for a folder dialog or `{"error": "<text>"}`, and the window answers a `pick` with `{"folder": "<path, or empty>"}`. The end of the stream is the end of the other side. The page's address holds the one-time key, so it goes only through that pipe: never on a command line, where every program can read it.
+- **Opened without a terminal**, `vramless app --background` reads the environment of the person's login shell first (`PATH`, `AWS_PROFILE`), and writes to `~/.vramless/app.log`. On macOS `Vramless.app` starts it with `--window-pipe`: the window is there already, and the command's own standard input and output are the pipe.
+- **The key.** The window opens `GET /?key=<random>`, which sets the cookie `vramless_app_<port>` (HttpOnly, SameSite=Strict) and redirects to `/`. Every other request needs the cookie, else 401. A request whose `Host` isn't `127.0.0.1:<port>`, or whose `Origin` is another one, gets 403. The server can run commands on the computer: these checks are never optional.
+- `GET /` and the interface's files, embedded in the binary, with `Content-Security-Policy: default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'`: a picture that an answer names on the web is never loaded.
+- **The window opens before opencode does.** opencode is found, installed, started and restarted behind it (`internal/app/programs.go`), and `/api/oc/` answers 502 until it is there.
+- **A slow answer.** A call under `/api/app/` that takes over 20 s answers 202 `{"wait":"<id>"}`, and `GET /api/app/wait?id=<id>` has the answer, or another 202: macOS's web engine gives up on a request after a minute.
+- **An error** is `{"error"}`, with `"needs": "aws" | "openrouter"` when connecting that fixes it, or `"quota"` when the account's Spot quota is too small for the GPU.
+- `GET /api/app/info` → `{"version","opencode","home","copies","command"}`; `command` is false when `vramless` isn't on the PATH and the app can put it there; `copies` is `~/.vramless/worktrees`, where the tasks' own copies are.
+- `GET /api/app/gpu` → `GPUStatus`, answered from a copy at most 10 s old; `POST /api/app/gpu/start` and `/stop` → 202, or 409 `{"error"}`. A stack that was saved and isn't in AWS yet starts too; one that was never set up doesn't. `POST /api/app/gpu/keep` → 204 restarts the agent's idle clock, with a request that has no work for the model.
+- `GET /api/app/answered?task=<session>` → `[{"at","until","backend","model","reason"}]`, the task's requests as the gateway counted them: opencode only knows which model was asked for. `POST /api/app/notify {"title","body"}` → 204 shows a desktop notification (at most 200 characters each; 501 where there are none). While the app's window is open, the gateway leaves "the GPU is ready" to it.
+- `GET` and `PUT /api/app/prefs` → `{"projects": ["<absolute folder>"], "model": {"providerID","id"} | null, "plan": the same, for Plan (D57), "plan_at": "<the hybrid setting it was chosen under>", "access": "ask" | "commands" | "full", "effort": "medium" (or "default", or the model's own word), "inplace": false, "profile": "<AWS profile, or empty>", "quiet": false (no notifications), "limit": 0 (dollars a day; 0 for none), "limit_stop": false (stop at it, D61)}`, kept in `~/.vramless/app.json` (owner only). A `PUT` whose folder doesn't exist gets 400 `{"error"}`.
+- `GET` and `PUT /api/app/setup` → `Setup`; the `PUT` takes a `SetupChange` and saves as the CLI does. A frontier model's `efforts` is empty when its effort is fixed, null for the person's own API. Another GPU, region or model, and the first setup, run `vramless init` (without `--yes`, so nothing is billed by it), and its first problem is the error. `start: true`, or a GPU that runs, then runs `vramless up`, and needs enough Spot quota before anything else runs. With the GPU off, a deployed stack's opencode config is written and opencode and the gateway start again with the new settings (D57). A stack that is deployed keeps its region.
+- `GET /api/app/programs` → `[{"name": "opencode"|"gh"|"git", "state": "missing"|"installing"|"starting"|"ready"|"failed", "version", "done", "total", "error"}]`; `POST {"name","do": "install"|"start"}` → 202.
+- `/api/app/aws`: `POST {"how": "console"|"create"|"company"|"again", "address"}` starts a sign-in, `GET` says where it is (`{"state": "idle"|"browser"|"choose"|"done"|"failed", "roles", "profile", "error"}`), `DELETE` drops it. `POST /api/app/aws/role {"account","role"}` answers `choose`, and `POST /api/app/aws/page` opens the page once more. The page's address is never sent to the window.
+- `/api/app/github/connect`: `POST`, `GET` and `DELETE` in the same way, with the one-time `code` to type at GitHub; it installs `gh` first when there is none. `POST /api/app/openrouter` connects OpenRouter, whose key goes to SSM.
+- `POST /api/app/setup/remove {"weights": bool}` → 202: `vramless down --remove`, or `--purge` with the weights. `POST /api/app/command` installs the `vramless` command. `GET /api/app/update` → `{"version","url","install","state","done","total","problem"}` when GitHub has a newer release, asked at most every 12 hours; `install` says that the app can put it in its own place, and `state` is `downloading`, `installing`, `installed` or `failed`. `POST` → 202 does that, and `POST {"restart": true}` → 204 then closes this version and opens the new one (D60).
+- `GET /api/app/scores[?fresh]` → `Scores`; `GET /api/app/usage?days=1..90` → `Usage`; `GET /api/app/account` → `Account`.
+- `GET /api/app/git?dir=…&dir=…` → for each folder `{"branch","detached","default","copy","gone","add","del","copies"}`; `POST /api/app/copy {"folder","name"}` → `{"directory","from","stale"}`, a git worktree without a branch at the latest `origin/<default>`; `stale` says why it may not be the latest. `POST /api/app/fetch {"folder"}` → 204 gets that branch ahead of time.
+- `GET /api/app/copies` → `[{"dir","bytes"}]`, the tasks' copies on the disk. `POST {"remove": ["<dir>"]}` → `{"removed","bytes","kept": [{"dir","why"}]}` deletes those whose work is safe in the repository, and leaves `<dir>.gone.json` with the branch and the commits; `gone` above says so. `POST {"restore": "<dir>"}` → 204 makes one again (D62).
+- `POST /api/app/branch {"folder","command"}` → `{"ok"}`: whether the agent may run a command that only makes the first branch of an untouched copy. With `{"folder","name"}` → `{"branch"}`: a copy with changes and no branch gets `task/<name>`. `GET /api/app/changes?dir=…` → `[{"file","patch","additions","deletions"}]`; a patch over 256 KB is empty. Both count a copy from the commit where its task started, and a project's folder from where its branch left the default one, or from its last commit on the default branch.
+- A call under `/api/app/` or `/api/oc/` that takes a second or more is a line in the log, with its path and its time only.
+- `GET /api/app/github[?fresh]` → `{"repos","prs","issues","problem"}`, read with the person's own `gh`; `POST /api/app/github/pr {"folder","title","body"}` → `{"n","url"}` commits the folder's changes, pushes its branch (a new one when it is on the default branch) and opens the pull request, and refuses when a new file looks like a secret; `POST /api/app/github/merge {"folder","n"}`; `POST /api/app/github/ready {"folder","n"}` marks a draft as ready for review.
+- `GET /api/app/github/pulls?dir=<project>` → `[{"n","title","url","state","draft","branch","into"}]`, the project's latest 500 pull requests, open or not, for `#` in a message (D63).
+- `POST /api/app/folder` → `{"folder"}`, the system's folder dialog (501 where there is none); `POST /api/app/open {"url"}` opens a web page (`http` or `https`, without a user name in it) in the browser, and nothing else.
+- `POST /api/app/skills` → `{"names"}`: `{"name","description","text"}` writes a new skill in `~/.agents/skills`, `{"folder"}` copies the skill of a folder there, or those under it or under its `skills`; a name that is taken is a 409. `{"show": "<path of a SKILL.md>"}` → 204 opens the file manager at it. The list itself is opencode's (`GET /api/oc/skill`) (D64).
+- `git` and `gh` run only in the person's projects and in the copies the app made, without a shell.
+- `/api/oc/<path>` → opencode's `/api/<path>`, with opencode's password added and the cookie removed. Only what the interface uses is let through (a list of methods and paths in the package); anything else gets 404. `GET /api/oc/event` is a stream (SSE) and isn't buffered.
+- opencode gets a random `OPENCODE_SERVER_PASSWORD`, and the environment `vramless up` would give it (the API key and the model) when the stack is deployed. Neither is ever logged, written or sent to the window. When the first start of the GPU makes them, opencode restarts with them once no task is working.
+- A session the app makes carries `metadata.vramless` = `{"issue","pr","active"}`; `active` keeps a task whose pull request is merged out of the settled ones. A settled task is an archived session of opencode. opencode names its session in `X-Opencode-Session`, which the gateway counts usage by, so a task's cost is a `cost --by session` group.
+
 ### opencode provider block
 
-`vramless up` merges this block into opencode's config. It backs the file up first and never writes the key itself. The model's `name` is `<catalog id> (Vramless)`, and its `limit` holds the catalog's `context` and `max_output` (`output`). A model without them gets no `limit`; opencode then asks for 32,000 output tokens, which a server with less context refuses.
+`vramless up` merges this block into opencode's config. It backs the file up first and never writes the key itself. The model's `name` is `<catalog id> (Vramless)`, and its `limit` holds the catalog's `context` and `max_output` (`output`). Its `modalities` say whether it reads pictures (the catalog's `images`, and `no_images` for a frontier model): without that opencode leaves a picture out. A model without a `context` gets no `limit`; opencode then asks for 32,000 output tokens, which a server with less context refuses.
 
 `vramless up` selects the model for the opencode it starts, without changing the default in any file, with `OPENCODE_CONFIG_CONTENT={"model":"vramless/<served_name>"}` in that process: opencode 2.3.2 merges it over its global and project config (merged into an `OPENCODE_CONFIG_CONTENT` the shell already has).
 
@@ -545,7 +635,7 @@ No Bedrock request is needed for the default frontier model or its backups (D23)
 | **v0.5** | 2026-12-24 to 2026-12-27 | Team mode, Muse Glimmer 1.5 and one coding score (v0.5.0); the team questions (v0.5.1); a GPU of one's own (v0.5.2); US regions and `vramless scores` (v0.5.3); Kimi K2.5 and GLM 5 removed (v0.5.4); Muse Glimmer 1.5 on Team, and at 512K on Premium (v0.5.5); on Budget, and each model's measured speed (v0.5.6); a faster Glimmer for teams, and `init` asks for the region of any stack that isn't in AWS (v0.5.7); notifications on Windows (v0.5.8). v0.4 was skipped | 12, 12B, 11B, 13, 11E |
 | **v1.0** | planned | Scale mode with its benchmarks, faster cold starts, evals, docs generated from result files, dashboards, and the launch | 13A, 13B, 14–17 |
 
-A release is a tag `vX.Y.Z` on `main`, pushed only when the person asks. `release.yml` tests, builds, publishes the archives and updates Homebrew, Scoop and the WinGet pull request. After it, check that the release has its 13 files, that `checksums.txt` matches, and that the program reports the version.
+A release is a tag `vX.Y.Z` on `main`, pushed only when the person asks. `release.yml` tests, builds, publishes the archives and updates Homebrew, Scoop and the WinGet pull request. After it, check that the release has its 20 files (13 until v0.5.8; the installers came with Phase 11F), that `checksums.txt` matches, and that the program reports the version.
 
 ---
 
@@ -902,7 +992,7 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
   - Recorded (the model cards, 2026-12-15), and how the adapter handles each:
     - Every family: system and developer messages become Converse system blocks; images are taken as base64 `data:` URLs only; a `tool` message becomes a `toolResult`. Reasoning comes back as `reasoningContent` (Grok streams it as `reasoningText` too) and is streamed as `reasoning_content`, signatures dropped; it is never sent back in a later turn (Kimi's card: Converse refuses earlier-turn reasoning).
     - `tool_choice`: `auto` stays, `required` becomes `any` and a named function `tool`; `none` leaves the tools out unless the history used them (Converse wants them declared then). Claude takes only `auto` and `none`, so `required` and a named function become `auto`.
-    - `reasoning_effort` goes in `additionalModelRequestFields` for Kimi and GLM, whose cards take it there; the others drop it.
+    - `reasoning_effort` goes in `additionalModelRequestFields` for Kimi and GLM, whose cards take it there; the others drop it. From Phase 11F Claude gets it too, as `output_config.effort` in the same place (Bedrock's guide to adaptive thinking, D56).
     - Prompt caching: explicit cache points only for Claude (`cache_points: true`): the system prompt, the tools and the last message. GPT, Grok and Kimi cache on their own; Kimi takes no cache point on Converse.
     - `/v1/completions` is refused on the fallback (400 `unsupported_path`): Converse is chat only.
     - Usage: `prompt_tokens` counts cache reads and writes; `prompt_tokens_details.cached_tokens` is the reads and `prompt_tokens_details.cache_write_tokens` (Vramless's own field) the writes. Bedrock's errors keep their status, with an OpenAI error body and `Retry-After`.
@@ -1319,6 +1409,64 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
 - [ ] With Focus assist on, the gateway keeps answering and the log has no error for the missing toast.
 
 **Cost cap:** $0 for the notifier itself; the real handover check is a normal `up` (a few dollars at most, against Phase 11C's cap).
+
+---
+
+### Phase 11F — Desktop app, the main way in
+
+**Status:** in progress.
+
+**Goal:** a person downloads Vramless as an app and does everything in its window, without a terminal: connect AWS, install opencode, set up the GPU, add a folder, describe a change, watch the agent work, approve its commands, read the diff, and start or stop the GPU. The design is `mockup/` (`mockup/DESIGN.md`).
+
+**Why it is separate:** the CLI and the gateway don't change. The app is one more client of opencode and of the stack.
+
+**Needs:** Phase 11E merged, and opencode 2.x.
+
+**Changes**
+- `internal/app`: the contract above. The interface is plain HTML, CSS and JavaScript in `internal/app/ui`, with no build step and one dependency, the terminal.
+- `vramless app`, the first of the everyday commands. It opens a native window of its own, never a browser (D41): on Windows with WebView2, which is part of Windows 11, through `github.com/jchv/go-webview2` (pure Go, MIT). Its profile is `~/.vramless/app-window`.
+- **It is what people download** (D44). `packaging/` makes `Vramless-macOS.dmg` (one `Vramless.app` for both processors, with the CLI and the agent inside), `Vramless-Windows-x64-Setup.exe` and `-arm64-` (NSIS, for one person, no administrator rights), and GoReleaser makes `Vramless-Linux-<amd64|arm64>.deb` and `.rpm`. All are on the release and in `checksums.txt`, and CI installs, opens and removes them. The Homebrew cask installs the app and the command, WinGet the setup program, and Scoop and the archives stay. On Windows `vramless-app.exe` starts `vramless app --background` without a console window, with the log in `~/.vramless/app.log`. With the secrets `MACOS_CERTIFICATE`, `MACOS_CERTIFICATE_PASSWORD`, `APPLE_ID`, `APPLE_TEAM_ID` and `APPLE_APP_PASSWORD` the macOS app is signed and notarized; without them it is signed ad hoc.
+- **It needs nothing first.** The window opens at once. The first run is guided (D49): a welcome, then the tools (opencode and `gh`, and git when it is missing, each with an Install button), AWS, GitHub and the GPU. Every step can be skipped, and someone who has a GPU setting or a project never sees it. Later, without opencode, a pop-up installs it (D45). AWS is a sign-in in the browser (D46), in the first run and whenever a sign-in has ended; an action that needs one goes on by itself afterwards. OpenRouter is connected the same way. Settings also delete everything from AWS, install the `vramless` command (macOS, from the disk image) and say when there is a new version.
+- **Every model has its maker's logo**: Qwen, Muse, Amazon, Claude, DeepSeek, Kimi and MiniMax (`internal/app/ui/logos`, with their sources).
+- The icon and the Windows manifest are in `cmd/vramless/rsrc_windows_*.syso`, made with `go run github.com/tc-hib/go-winres@v0.3.3 simply --icon internal/notify/windows/vramless.png --manifest gui --arch amd64,arm64 --product-name Vramless --file-description Vramless --out cmd/vramless/rsrc`.
+- **macOS and Linux** (D43): `cmd/vramless-window`, built without CGO through `github.com/ebitengine/purego` (Apache 2.0), with WKWebView on macOS 12 and later and WebKitGTK 4.1 (or 4.0) on Linux. The archives and the Homebrew cask carry it next to `vramless`. On macOS the first `vramless app` puts `Vramless.app` in `~/Applications`: the window with Vramless's name and icon, signed on the spot with `codesign`, which the Dock and Spotlight can open. On Linux it adds Vramless to the applications menu (`~/.local/share/applications/vramless.desktop` and its icon). Without WebKitGTK the command says which package to install; it never opens a browser instead.
+- **It looks like `mockup/`**, with real data behind every part. `tokens.css`, `app.css`, `views.css`, the icons and logos are the mockup's own files, with the computer's fonts instead of the mockup's (D58); `ui.css` holds what only the real app has: among others the light behind a conversation and the main buttons in the logo's blue (D47).
+- **Projects and tasks.** A project is a folder the person added; a task is an opencode session in it. By default a task works in its own copy of the repository (a git worktree) at the latest default branch of `origin`, so that two tasks don't meet and the project's folder stays as it was. The agent makes and names the branch, and the task shows it (D52). A task is settled with its check button or by the merge of its pull request, and waits under "Settled" to be taken up again (D53). Without a commit, or when the person turns it off, it works in the folder.
+- **A task.** The conversation as it is written, the person's messages on the right and the agent's on the left, each tool call as one line that opens, the approval of a command, Build or Plan, each with its own model (with hybrid on, the frontier model plans unless another is chosen, D57), who answers while the GPU isn't ready, a menu with Vramless's models and opencode's apart and only the catalog's from Bedrock (D48), the efforts that model takes (D56), the permissions, the branch, the cost, Stop, the changes, and the pull request. A new task is on the screen as soon as it is sent, with the step it is on, and it never starts by itself on a model that opencode hosts (D51). While the agent works, one sentence of what it thinks; at the top right, a box with the branch, the changes, the pull request and the subagents (D47).
+- **Permissions** are opencode's rules, set on the session: ask for everything, ask before commands (the default), full access. "Always allow" says the pattern opencode saves. opencode's question form is off: the agent asks in its answer. A task started from an issue asks before commands even where new tasks have full access, since the issue is someone else's text.
+- **Setup.** One screen: a GPU and a region by AWS's score and price, Canada only, the model, and the frontier model. It opens the first time and from the settings, on a GPU and a context that the account's Spot quota allows; what needs more is grey, and a line says the quota, the one recommended (what every GPU here fits in) and links to AWS's page. Save keeps the choice without starting it, and the GPU card then starts it in one click. Start, here or on that card, is the only thing in the app that creates resources in AWS, and the screen says so. "Delete from AWS" asks once more, and keeps the model's files unless the person says otherwise.
+- **GPU card.** The state, Start, Stop, the idle time and what today cost. Start and Stop are for the GPU alone: the gateway starts with the app and stops when its window closes, so the frontier models always answer (D54). The app runs `up` and `down` with the hidden `--keep-gateway`, and the stack's directory holds `gpu-off` (the gateway may not wake the GPU) and `gateway-app` (`open` or `closed`: the gateway is the app's; missing: a terminal's). A start is a bar that fills, with the step it is on and the bytes copied, from what AWS and the agent report (D50). A message for the GPU's model starts a GPU that is off.
+- **GitHub, usage, settings and the terminal** as in the mockup. The terminal is a shell of opencode in the project's folder, also for a task that works in a copy, drawn by xterm.js 6.0.0 and its fit add-on 0.11.0 (MIT), whose files and licence are in `internal/app/ui/vendor/xterm`.
+
+- **For everyday work.** Undo back to any of the person's messages, pictures, `@` for a file, `#` for a pull request, comments on a line of the changes, answers with colored code and tables, the model that gave each answer, how full the context is, and "Start building" after a plan (D63). Notifications while the person is elsewhere, "Keep it on" before the GPU turns off, a start that waits for the last GPU when the quota fits one, a daily limit (D61), the disk space of settled tasks (D62), and updates in one click (D60).
+- **Skills** (D64): opencode's own, listed and written on a page of the app, and asked for with `/` in a message.
+- **The GPU models read pictures** (D59).
+
+**Not in this version:** answering a review, cloning a repository, and changing a team's GPU.
+
+**Done when**
+- [x] Tests: no cookie, a wrong key, another `Host` and another `Origin` are refused; the proxy adds the password, lets only its list through and streams events without waiting; preferences are written for their owner only; opencode ends when the app ends; the GPU's states come from a fake AWS; Start refuses a stack that isn't set up; a copy, a pull request (with a local repository in GitHub's place) and the setup's saves.
+- [x] A task on a real opencode and a local model, in the interface: a prompt, an edit, a command that asks, its approval, and the diff.
+- [x] The first run on a computer with nothing: the window opens, installs the real opencode 2.6.7, signs in to a pretend AWS, sets up and does a task. Tests: both AWS sign-ins against a pretend AWS, the files they write, a changed download refused, opencode missing, too old, failing and restarted.
+- [ ] The installers, in CI: `Vramless.app` from the disk image and from the cask, the Windows setup and its removal, and the Linux package each open the app with nothing else installed.
+- [ ] The window's program opens a page, sees the end of the app and ends, on a real macOS and on Linux with a virtual screen (CI, `cmd/vramless-window`).
+- [ ] The app updates itself in CI on a real macOS and Windows: the release's own installer over the open app, which then opens again (`TestRealInstaller`).
+- [ ] `make lint test` passes.
+
+**🟠 Live checks**
+- [ ] A picture is read by each GPU model that is offered (Glimmer on the g7.2xlarge and the g7.4xlarge first, where memory is short), next to its drafter and its whole context, at about the speed in the catalog (D59).
+- [ ] "Keep it on" gives a real GPU its whole idle time again, and a Start right after a Stop waits for the last GPU on a quota that fits one.
+- [ ] macOS: a notification while another program is in front, none while the app is; and from a release, the update to the next one.
+- [ ] The setup screen on a real account: the scores, Start, and a wrong AWS profile says what to do.
+- [ ] A pull request from a task, and Merge.
+- [ ] With a deployed stack: Start from the app, a task answered by the GPU, the idle time counts down, Stop.
+- [ ] Sign in with AWS, and through a company, on a real account; "Delete from AWS" leaves nothing (`make cloud-leaks`).
+- [ ] Connect GitHub from the app on a computer without `gh`.
+- [ ] Windows: the setup program, then the app from the Start menu, with its name and icon; closing it leaves no process running; uninstalling removes it.
+- [ ] macOS, on a MacBook: the disk image, dragged to Applications, opens the app with its name and icon in the Dock; copy, paste, the folder dialog and the terminal work; closing it leaves no process running; it opens the same way from Spotlight.
+- [ ] Linux, on a desktop: the same with the `.deb` or `.rpm`, from the applications menu.
+
+**Cost cap:** $0 to build; the live check is a normal `up`.
 
 ---
 

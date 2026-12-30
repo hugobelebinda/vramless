@@ -43,6 +43,16 @@ func TestSessions(t *testing.T) {
 	if got := s.id(req("opencode:abc-1.2_3")); got != "opencode:abc-1.2_3" {
 		t.Errorf("client session = %q", got)
 	}
+	// Then opencode's.
+	oc := req("")
+	oc.Header.Set("X-Opencode-Session", "ses_d3f5eff44ffeabdcMjd0XBijvs")
+	if got := s.id(oc); got != "ses_d3f5eff44ffeabdcMjd0XBijvs" {
+		t.Errorf("opencode's session = %q", got)
+	}
+	oc.Header.Set(HeaderSession, "mine")
+	if got := s.id(oc); got != "mine" {
+		t.Errorf("X-Vramless-Session doesn't win over opencode's: %q", got)
+	}
 	for _, bad := range []string{"has space", "new\nline", "<script>", strings.Repeat("a", 65)} {
 		if got := s.id(req(bad)); got != second {
 			t.Errorf("invalid client session %q gave %q, want the gateway's %q", bad, got, second)

@@ -11,7 +11,16 @@ opencode.json:
             "context": 32768,
             "output": 4096
           },
-          "name": "dev-tiny (Vramless)"
+          "modalities": {
+            "input": [
+              "text"
+            ],
+            "output": [
+              "text"
+            ]
+          },
+          "name": "dev-tiny (Vramless)",
+          "variants": {}
         }
       },
       "name": "Vramless (your AWS)",

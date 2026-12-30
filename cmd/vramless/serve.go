@@ -32,6 +32,7 @@ import (
 	"github.com/momoElbn/vramless/internal/router"
 	"github.com/momoElbn/vramless/internal/team"
 	"github.com/momoElbn/vramless/internal/telemetry"
+	"github.com/momoElbn/vramless/internal/tf"
 	"github.com/momoElbn/vramless/internal/version"
 	"github.com/momoElbn/vramless/internal/wake"
 	"github.com/momoElbn/vramless/internal/wake/asg"
@@ -210,7 +211,11 @@ request.`,
 				}); err != nil {
 					return err
 				}
-				b, states = gpu.Backend(key), gpu
+				home, err := env.home()
+				if err != nil {
+					return fmt.Errorf("home directory: %w", err)
+				}
+				b, states = gpu.Backend(key), heldStates{StateSource: gpu, hold: holdPath(tf.StackDir(home, stackName))}
 				if stack.Fallback != config.FallbackOff {
 					if frontier, frontierName, err = frontierBackend(cmd.Context(), load, cfg, stackName, stack, clients, logger); err != nil {
 						return err
@@ -236,6 +241,7 @@ request.`,
 			var served, hybridModels []string
 			var routerModels []string
 			var maxConcurrency int
+			var efforts []string
 			switch {
 			case noGPU:
 				hybridModels = []string{hybridServedName(stack.Fallback)}
@@ -245,6 +251,7 @@ request.`,
 				served = []string{servedName(model)}
 				routerModels = modelNames(model)
 				maxConcurrency = model.MaxConcurrency
+				efforts = effortsOf(model.Efforts)
 				if hybrid != nil {
 					hybridModels = []string{hybridServedName(stack.Hybrid)}
 					served = append(served, hybridModels...)
@@ -264,6 +271,7 @@ request.`,
 				ColdPolicy:     stack.ColdPolicy,
 				WaitTimeout:    time.Duration(stack.WaitTimeout),
 				MaxConcurrency: maxConcurrency,
+				Efforts:        efforts,
 				Logger:         logger,
 			})
 			if err != nil {
@@ -274,6 +282,10 @@ request.`,
 			// fallback answered while it was starting (or being replaced),
 			// the next READY tells the user that new requests moved to it.
 			handover := notify.NewHandover(notify.New(env.goos, env.notifyRun), logger, frontierProviderLabel(frontierName))
+			if home, err := env.home(); err == nil {
+				dir := tf.StackDir(home, stackName)
+				handover.ReadySaid = func() bool { return appGateway(dir) == appOpen }
+			}
 			h, err := api.New(api.Config{
 				Router:     rt,
 				Auth:       clientAuth,
@@ -465,12 +477,16 @@ func frontierBackend(ctx context.Context, load catalogLoader, cfg *config.Config
 	if err != nil {
 		return nil, "", err
 	}
-	members := []pool.Member{{Name: stack.Fallback, Backend: first}}
+	cat, err := load()
+	if err != nil {
+		return nil, "", err
+	}
+	title, efforts := cat.Fallbacks[stack.Fallback].Name, effortsOf(cat.Fallbacks[stack.Fallback].Efforts)
+	if a, ok := cfg.APIs[stack.Fallback]; ok {
+		title, efforts = a.Model, nil
+	}
+	members := []pool.Member{{Name: stack.Fallback, Title: title, Efforts: efforts, Backend: first}}
 	if len(stack.Backups) > 0 {
-		cat, err := load()
-		if err != nil {
-			return nil, "", err
-		}
 		bs, err := backupRoutes(cat, stack)
 		if err != nil {
 			return nil, "", err
@@ -480,7 +496,7 @@ func frontierBackend(ctx context.Context, load catalogLoader, cfg *config.Config
 			if err != nil {
 				return nil, "", err
 			}
-			members = append(members, pool.Member{Name: b.Name, Backend: bb})
+			members = append(members, pool.Member{Name: b.Name, Title: b.Fallback.Name, Efforts: effortsOf(b.Fallback.Efforts), Backend: bb})
 			logger.Info("backup", slog.String("model", b.Name), slog.String("profile", b.Route.ProfileID), slog.String("region", b.Route.Region))
 		}
 	}
@@ -507,7 +523,11 @@ func hybridBackend(ctx context.Context, load catalogLoader, cfg *config.Config, 
 	if err != nil {
 		return nil, "", err
 	}
-	p, err := pool.New(pool.Config{Members: []pool.Member{{Name: stack.Hybrid, Backend: b}}, Logger: logger})
+	efforts := effortsOf(cat.Fallbacks[stack.Hybrid].Efforts)
+	if _, ok := cfg.APIs[stack.Hybrid]; ok {
+		efforts = nil
+	}
+	p, err := pool.New(pool.Config{Members: []pool.Member{{Name: stack.Hybrid, Efforts: efforts, Backend: b}}, Logger: logger})
 	if err != nil {
 		return nil, "", err
 	}

@@ -1,0 +1,332 @@
+//go:build darwin
+
+package main
+
+import (
+	"fmt"
+	"os"
+	"runtime"
+	"structs"
+	"sync"
+	"time"
+
+	"github.com/ebitengine/purego"
+	"github.com/ebitengine/purego/objc"
+)
+
+const (
+	cocoa  = "/System/Library/Frameworks/Cocoa.framework/Cocoa"
+	webkit = "/System/Library/Frameworks/WebKit.framework/WebKit"
+
+	// NSEventModifierFlag bits, for the menu's key equivalents.
+	modCommand = 1 << 20
+	modOption  = 1 << 19
+	modControl = 1 << 18
+
+	titleBar = 32 // its height, at most
+)
+
+// NSPoint, NSSize and NSRect as ObjC lays them out: float64 fields, C layout.
+type NSPoint struct {
+	_    structs.HostLayout
+	X, Y float64
+}
+
+type NSSize struct {
+	_             structs.HostLayout
+	Width, Height float64
+}
+
+type NSRect struct {
+	_      structs.HostLayout
+	Origin NSPoint
+	Size   NSSize
+}
+
+// One window per process, so globals for the native objects are fine.
+var (
+	app      objc.ID // NSApplication
+	delegate objc.ID // alloc'd once and never released, so it outlives the process
+	win      objc.ID
+	view     objc.ID // the WKWebView
+
+	sels map[string]objc.SEL // every selector, registered once in start()
+
+	postMu   sync.Mutex
+	postList []func()
+)
+
+func start() error {
+	for _, lib := range []string{cocoa, webkit} {
+		if _, err := purego.Dlopen(lib, purego.RTLD_GLOBAL|purego.RTLD_LAZY); err != nil {
+			return fmt.Errorf("load %s: %w", lib, err)
+		}
+	}
+	registerSelectors()
+
+	app = objc.ID(objc.GetClass("NSApplication")).Send(sel("sharedApplication"))
+	app.Send(sel("setActivationPolicy:"), 0) // regular: Dock icon and menu bar
+	// Dark whatever the system's setting is, the dialogs too.
+	app.Send(sel("setAppearance:"), objc.ID(objc.GetClass("NSAppearance")).Send(sel("appearanceNamed:"), nsString("NSAppearanceNameDarkAqua")))
+
+	// The two methods below are the process's only native callbacks: purego
+	// can make about 2000, so post() reuses vramlessRun: instead of making a
+	// callback per post.
+	class, err := objc.RegisterClass("VramlessDelegate", objc.GetClass("NSObject"), delegateProtocols(), nil, []objc.MethodDef{
+		{Cmd: sel("applicationShouldTerminateAfterLastWindowClosed:"), Fn: closeEndsApp},
+		{Cmd: sel("vramlessRun:"), Fn: runPosted},
+	})
+	if err != nil {
+		return fmt.Errorf("make the delegate class: %w", err)
+	}
+	delegate = objc.ID(class).Send(sel("alloc")).Send(sel("init"))
+	app.Send(sel("setDelegate:"), delegate)
+	buildMenuBar()
+	return nil
+}
+
+func delegateProtocols() []*objc.Protocol {
+	var protocols []*objc.Protocol
+	if p := objc.GetProtocol("NSApplicationDelegate"); p != nil {
+		protocols = append(protocols, p)
+	}
+	return protocols
+}
+
+func closeEndsApp(_ objc.ID, _ objc.SEL, _ objc.ID) bool { return true }
+
+// sel is a selector registered in start(): RegisterName takes the global ObjC
+// lock, so the results are cached instead of registered per call.
+func sel(name string) objc.SEL { return sels[name] }
+
+func allocInit(name string) objc.ID {
+	return objc.ID(objc.GetClass(name)).Send(sel("alloc")).Send(sel("init"))
+}
+
+// nsString makes an NSString for arguments that want an object. Go strings
+// passed straight to Send are copied for the call, which is what the char*
+// arguments take.
+func nsString(s string) objc.ID {
+	return objc.ID(objc.GetClass("NSString")).Send(sel("alloc")).Send(sel("initWithUTF8String:"), s)
+}
+
+func registerSelectors() {
+	names := []string{
+		// NSApplication
+		"sharedApplication", "setActivationPolicy:", "setDelegate:", "setMainMenu:",
+		"setWindowsMenu:", "activateIgnoringOtherApps:", "run", "terminate:",
+		// NSObject, NSAutoreleasePool
+		"alloc", "init", "drain",
+		// waking the main thread, and the delegate's own methods
+		"performSelectorOnMainThread:withObject:waitUntilDone:",
+		"applicationShouldTerminateAfterLastWindowClosed:", "vramlessRun:",
+		// NSWindow
+		"initWithContentRect:styleMask:backing:defer:", "setReleasedWhenClosed:",
+		"setTitle:", "setContentMinSize:", "setAppearance:", "setBackgroundColor:",
+		"setTitlebarAppearsTransparent:", "setTabbingMode:", "center",
+		"setFrameAutosaveName:", "setContentView:", "makeKeyAndOrderFront:",
+		"makeFirstResponder:",
+		// NSScreen
+		"mainScreen", "visibleFrame",
+		// NSAppearance, NSColor
+		"appearanceNamed:", "blackColor",
+		// NSMenu, NSMenuItem
+		"setSubmenu:", "addItem:", "separatorItem", "setAction:",
+		"setKeyEquivalent:", "setKeyEquivalentModifierMask:",
+		// NSString
+		"initWithUTF8String:", "UTF8String",
+		// WebKit
+		"setWebsiteDataStore:", "nonPersistentDataStore",
+		"initWithFrame:configuration:", "setUnderPageBackgroundColor:",
+		"setValue:forKey:", "numberWithBool:", "loadRequest:",
+		// NSURL, NSURLRequest
+		"URLWithString:", "requestWithURL:",
+		// NSAlert, NSOpenPanel
+		"setMessageText:", "setInformativeText:", "runModal", "openPanel",
+		"setCanChooseFiles:", "setCanChooseDirectories:", "setCanCreateDirectories:",
+		"setAllowsMultipleSelection:", "setMessage:", "setPrompt:",
+		// NSOpenPanel's URL, then NSURL's path
+		"URL", "path",
+	}
+	sels = make(map[string]objc.SEL, len(names))
+	for _, name := range names {
+		sels[name] = objc.RegisterName(name)
+	}
+}
+
+type item struct {
+	title  string
+	action string // Objective-C action; empty means a separator
+	key    string // key equivalent; empty means none
+	mod    uintptr
+}
+
+// The menus the app needs. Items have no target, so their actions go to the
+// first responder; without the Edit menu, Cmd+C and friends do nothing in a
+// web view.
+var menuTable = []struct {
+	title   string
+	windows bool // this menu becomes the app's Windows menu
+	items   []item
+}{
+	{title: "Vramless", items: []item{
+		{"Hide Vramless", "hide:", "h", modCommand},
+		{"Hide Others", "hideOtherApplications:", "h", modCommand | modOption},
+		{action: ""}, // separator
+		{"Show All", "unhideAllApplications:", "", 0},
+		{action: ""}, // separator
+		{"Quit Vramless", "terminate:", "q", modCommand},
+	}},
+	{title: "Edit", items: []item{
+		{"Undo", "undo:", "z", modCommand},
+		{"Redo", "redo:", "Z", modCommand},
+		{action: ""}, // separator
+		{"Cut", "cut:", "x", modCommand},
+		{"Copy", "copy:", "c", modCommand},
+		{"Paste", "paste:", "v", modCommand},
+		{"Select All", "selectAll:", "a", modCommand},
+	}},
+	{title: "Window", windows: true, items: []item{
+		{"Close", "performClose:", "w", modCommand},
+		{"Minimize", "performMiniaturize:", "m", modCommand},
+		{"Zoom", "performZoom:", "", 0},
+		{"Enter Full Screen", "toggleFullScreen:", "f", modCommand | modControl},
+	}},
+}
+
+func buildMenuBar() {
+	bar := allocInit("NSMenu")
+	for _, m := range menuTable {
+		sub := allocInit("NSMenu")
+		sub.Send(sel("setTitle:"), nsString(m.title))
+		entry := allocInit("NSMenuItem")
+		entry.Send(sel("setSubmenu:"), sub)
+		bar.Send(sel("addItem:"), entry)
+		for _, it := range m.items {
+			if it.action == "" {
+				sub.Send(sel("addItem:"), objc.ID(objc.GetClass("NSMenuItem")).Send(sel("separatorItem")))
+				continue
+			}
+			i := allocInit("NSMenuItem")
+			i.Send(sel("setTitle:"), nsString(it.title))
+			i.Send(sel("setAction:"), sel(it.action))
+			if it.key != "" {
+				i.Send(sel("setKeyEquivalent:"), nsString(it.key))
+				i.Send(sel("setKeyEquivalentModifierMask:"), it.mod)
+			}
+			sub.Send(sel("addItem:"), i)
+		}
+		if m.windows {
+			app.Send(sel("setWindowsMenu:"), sub)
+		}
+	}
+	app.Send(sel("setMainMenu:"), bar)
+}
+
+// post queues f for the main thread, from any goroutine. The queue is a slice
+// guarded by a mutex; the one vramlessRun: callback, made in start(), wakes
+// the main thread and runs everything queued.
+func post(f func()) {
+	runtime.LockOSThread() // the pool below belongs to this thread
+	defer runtime.UnlockOSThread()
+	pool := allocInit("NSAutoreleasePool")
+	postMu.Lock()
+	postList = append(postList, f)
+	postMu.Unlock()
+	delegate.Send(sel("performSelectorOnMainThread:withObject:waitUntilDone:"), sel("vramlessRun:"), objc.ID(0), false)
+	pool.Send(sel("drain"))
+}
+
+// runPosted is the delegate's one callback. It runs on the main thread and
+// runs everything post() has queued.
+func runPosted(_ objc.ID, _ objc.SEL, _ objc.ID) {
+	postMu.Lock()
+	list := postList
+	postList = nil
+	postMu.Unlock()
+	for _, f := range list {
+		f()
+	}
+}
+
+func loop() {
+	app.Send(sel("activateIgnoringOtherApps:"), true)
+	app.Send(sel("run"))
+}
+
+func quit() {
+	app.Send(sel("terminate:"), objc.ID(0)) // exits the process with status 0
+	os.Exit(0)                              // a dialog that is still open can refuse to terminate
+}
+
+func show(url string) {
+	if win == 0 {
+		makeWindow()
+		time.AfterFunc(2*time.Second, func() { post(warmPanel) }) // once the page is there
+	}
+	// Never log the url: it holds a key.
+	request := objc.ID(objc.GetClass("NSURLRequest")).Send(sel("requestWithURL:"),
+		objc.ID(objc.GetClass("NSURL")).Send(sel("URLWithString:"), nsString(url)))
+	view.Send(sel("loadRequest:"), request)
+	win.Send(sel("makeKeyAndOrderFront:"), objc.ID(0))
+	win.Send(sel("makeFirstResponder:"), view)
+	app.Send(sel("activateIgnoringOtherApps:"), true)
+}
+
+func makeWindow() {
+	rect := NSRect{Size: NSSize{Width: 1440, Height: 900}}
+	// A MacBook's screen can be smaller, less the menu bar and the Dock.
+	if screen := objc.ID(objc.GetClass("NSScreen")).Send(sel("mainScreen")); screen != 0 {
+		free := objc.Send[NSRect](screen, sel("visibleFrame")).Size
+		rect.Size.Width = min(rect.Size.Width, free.Width)
+		rect.Size.Height = min(rect.Size.Height, free.Height-titleBar)
+	}
+	w := objc.ID(objc.GetClass("NSWindow")).Send(sel("alloc")).Send(sel("initWithContentRect:styleMask:backing:defer:"),
+		rect, 1|2|4|8, 2, false) // titled|closable|miniaturizable|resizable, buffered, no defer
+	w.Send(sel("setReleasedWhenClosed:"), false)
+	w.Send(sel("setTitle:"), nsString("Vramless"))
+	w.Send(sel("setContentMinSize:"), NSSize{Width: 1000, Height: 680})
+	black := objc.ID(objc.GetClass("NSColor")).Send(sel("blackColor"))
+	w.Send(sel("setBackgroundColor:"), black)
+	w.Send(sel("setTitlebarAppearsTransparent:"), true)
+	w.Send(sel("setTabbingMode:"), 2) // disallowed: no tabs
+	w.Send(sel("center"))
+	w.Send(sel("setFrameAutosaveName:"), nsString("Vramless")) // after center: size and place are remembered
+
+	config := allocInit("WKWebViewConfiguration")
+	config.Send(sel("setWebsiteDataStore:"), objc.ID(objc.GetClass("WKWebsiteDataStore")).Send(sel("nonPersistentDataStore")))
+	v := objc.ID(objc.GetClass("WKWebView")).Send(sel("alloc")).Send(sel("initWithFrame:configuration:"), rect, config)
+	// Black from the first frame, so the window never flashes white.
+	v.Send(sel("setUnderPageBackgroundColor:"), black)
+	v.Send(sel("setValue:forKey:"), objc.ID(objc.GetClass("NSNumber")).Send(sel("numberWithBool:"), false), nsString("drawsBackground"))
+	w.Send(sel("setContentView:"), v)
+
+	win, view = w, v
+}
+
+func alert(text string) {
+	a := allocInit("NSAlert")
+	a.Send(sel("setMessageText:"), nsString("Vramless"))
+	a.Send(sel("setInformativeText:"), nsString(text))
+	app.Send(sel("activateIgnoringOtherApps:"), true)
+	a.Send(sel("runModal"))
+}
+
+// warmPanel makes a folder dialog that is never shown. macOS draws the dialog in
+// a program of its own, and the first one of a process waits for it to start.
+func warmPanel() { objc.ID(objc.GetClass("NSOpenPanel")).Send(sel("openPanel")) }
+
+func pickFolder(title string) string {
+	panel := objc.ID(objc.GetClass("NSOpenPanel")).Send(sel("openPanel"))
+	panel.Send(sel("setCanChooseFiles:"), false)
+	panel.Send(sel("setCanChooseDirectories:"), true)
+	panel.Send(sel("setCanCreateDirectories:"), true)
+	panel.Send(sel("setAllowsMultipleSelection:"), false)
+	panel.Send(sel("setMessage:"), nsString(title))
+	panel.Send(sel("setPrompt:"), nsString("Add"))
+	if objc.Send[int](panel, sel("runModal")) != 1 { // not OK
+		return ""
+	}
+	path := panel.Send(sel("URL")).Send(sel("path"))
+	return objc.Send[string](path, sel("UTF8String"))
+}

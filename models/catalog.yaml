@@ -6,6 +6,10 @@
 # set. Values that a later phase pins or measures are left out until then.
 
 models:
+  # efforts are the values of reasoning_effort a model takes, read on 2026-12-29:
+  # with vLLM from its recipe (recipes.vllm.ai), with Strata from its source.
+  # Qwen4's chat template fails on medium and max. Its "off" isn't listed on
+  # Strata, which has another word for it than vLLM.
   - id: qwen4-35b-team-1m
     status: candidate
     tier: team   # the 96 GB GPU shared by several people at once (Phase 12):
@@ -22,7 +26,7 @@ models:
     image: vllm/vllm-openai:qwen4@sha256:63a160daa7b2c7eac713d2097c6d84d52d4ccf9a935788acdd610a563d39d286
     served_name: vramless/qwen4-35b
     quant: FP8
-    # vLLM's recipe for one RTX PRO 6000, text only (recipes.vllm.ai/Qwen/Qwen4-35B-A3B,
+    # vLLM's recipe for one RTX PRO 6000, with pictures and without video (recipes.vllm.ai/Qwen/Qwen4-35B-A3B,
     # 2026-12-15), reading the weights from S3. The n-gram table stays in host
     # RAM, vLLM's default. --max-model-len auto becomes the measured context
     # (bench/context), and context and max_output are set with it.
@@ -31,10 +35,12 @@ models:
                 --kv-cache-dtype, nvfp4, --attention-config.indexer_kv_dtype, fp8,
                 --enable-auto-tool-choice, --tool-call-parser, qwen4, --reasoning-parser, qwen4,
                 --speculative-config, '{"method":"mtp","num_speculative_tokens":3,"index_share_for_mtp_iteration":true}',
-                --language-model-only,
+                --limit-mm-per-prompt, '{"video":0}',
                 --load-format, runai_streamer]
     context: 1048576   # measured: bench/results/context-qwen4-35b-2026-12-15.json
     max_output: 32768
+    images: true
+    efforts: [none, low, high, xhigh]
     speed: {tokens_per_s: 183.7, eight_people_tokens_per_s: 96.7, source: bench/results/team-everyday-2026-12-24.json}
     max_concurrency: 16
     fallback: ergo
@@ -96,8 +102,8 @@ models:
     served_name: vramless/muse-glimmer-1.5
     quant: 4-bit NVFP4
     # vLLM's recipe for one RTX PRO 6000
-    # (recipes.vllm.ai/meta-models/Muse-Glimmer-1.5-30B, 2026-12-24), text
-    # only, reading the weights from S3, with the 8-bit KV cache of the
+    # (recipes.vllm.ai/meta-models/Muse-Glimmer-1.5-30B, 2026-12-24), with
+    # pictures and without video, reading the weights from S3, with the 8-bit KV cache of the
     # Premium entry: a context takes half the memory. vLLM fetches the
     # DFlash2 drafter from Hugging Face at each start, at the revision named
     # here, and guesses fewer tokens ahead when 8 people or more ask at once;
@@ -108,10 +114,12 @@ models:
                 --kv-cache-dtype, fp8, --long-prefill-token-threshold, "2048",
                 --enable-auto-tool-choice, --tool-call-parser, muse_glimmer, --reasoning-parser, muse_glimmer,
                 --speculative-config, '{"method":"dflash","model":"meta-models/Muse-Glimmer-1.5-30B-NVFP4-assistant","revision":"29586efd3008f8df8f0c6fd573ec283e3cd85e43","num_speculative_tokens":15,"num_speculative_tokens_per_batch_size":[[1,7,15],[8,31,7],[32,64,3]]}',
-                --language-model-only,
+                --limit-mm-per-prompt, '{"video":0}',
                 --load-format, runai_streamer]
     context: 1048576   # prompts of up to 1,007,824 tokens answered: the team-capacity file above
     max_output: 32768
+    images: true
+    efforts: [low, medium, high, xhigh]
     speed: {tokens_per_s: 214.6, eight_people_tokens_per_s: 123.5, source: bench/results/team-everyday-muse-glimmer-1.5-team-1m-2026-12-25.json}
     max_concurrency: 16
     fallback: ergo
@@ -144,19 +152,21 @@ models:
     image: ghcr.io/niko1221/strata:0.2.33-cuda13@sha256:1b6c3a92b298cbb8a5dc1fcbb60c0b949262795d7f2b6ef622c7d2d7e7c582a5
     # Byte for byte the files Strata pins for UD-IQ4_XS: the model
     # (19.1 GiB), the IQ4_NL n-gram table (10.7 GiB; Strata checks it's there,
-    # named after UD-Q4_K_XL's) and the MTP layer (1.9 GiB). Then the Q8_0
+    # named after UD-Q4_K_XL's), the MTP layer (1.9 GiB) and the picture
+    # reader (0.8 GiB). Then the Q8_0
     # n-gram table (20.3 GiB), which the engine reads instead (ple-gguf
     # below): more exact than the 4-bit one, and as fast.
     files: [UD-IQ4_XS/Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf,
             UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00002-of-00002.gguf,
-            MTP/mtp-Qwen4-35B-A3B-Q8_0.gguf,
+            MTP/mtp-Qwen4-35B-A3B-Q8_0.gguf, mmproj-BF16.gguf,
             UD-Q6_K_XL/Qwen4-35B-A3B-UD-Q6_K_XL-00002-of-00002.gguf]
     # Strata's image reads its settings from the environment
     # (docs/DOCKER.md in Strata's repository):
     # - CONTEXT: 1,048,576. Past 256K, what Qwen4 was trained on, Strata adds
     #   rope scaling (D24);
     # - FAMILY, MODEL: the build; PARALLEL=1 (max_concurrency); an 8-bit KV
-    #   cache; VISION=off: no picture reader; TUNE=skip: no 20-minute tuning
+    #   cache; VISION=cpu: pictures are read on the CPU, so the model keeps
+    #   the whole GPU (D59); TUNE=skip: no 20-minute tuning
     #   on each new instance;
     # - DRAFT_VOCAB=en: the drafter guesses English and code (left out, a
     #   container without a language gets cjk);
@@ -167,10 +177,12 @@ models:
     #   on the GPU; expert-cache=auto, prefill=4096: Strata's defaults, said;
     #   vram-reserve-mib=768: GPU memory left free; ple-gguf: the Q8_0 table.
     args: [CONTEXT=1048576, FAMILY=qwen4-35b-a3b, MODEL=UD-IQ4_XS, PARALLEL=1, KV=int8,
-           VISION=off, TUNE=skip, DRAFT_VOCAB=en, DRAFTING=dflash2,
+           VISION=cpu, TUNE=skip, DRAFT_VOCAB=en, DRAFTING=dflash2,
            'STRATA_SET=spec=5 spec-min-p=0.35 kv-resident=32768 expert-cache=auto prefill=4096 vram-reserve-mib=768 ple-gguf=/models/UD-Q6_K_XL/Qwen4-35B-A3B-UD-Q6_K_XL-00002-of-00002.gguf']
     context: 1048576   # measured: bench/results/budget-strata-iq4-gemini-2026-12-17.json
     max_output: 32768
+    images: true
+    efforts: [low, high, xhigh]
     speed: {tokens_per_s: 102.6, source: bench/results/budget-strata-iq4-gemini-2026-12-17.json}
     max_concurrency: 1
 
@@ -199,8 +211,10 @@ models:
     engine: strata
     # A later Strata than the Qwen4 models': Glimmer needs 0.2.38 or newer.
     image: ghcr.io/niko1221/strata:0.2.43-cuda13@sha256:b0c0cf6ce6fb2dbf11a42268fd7f89a4e61bb16ee2f770c9d3db9d6a385520e9
-    # The model (12.5 GiB) and Meta's DFlash2 drafter (1.5 GiB).
-    files: [Muse-Glimmer-1.5-30B-GSQ-RCO-IQ3_S.gguf, dflash-Muse-Glimmer-1.5-30B-Q4_K.gguf]
+    # The model (12.5 GiB), Meta's DFlash2 drafter (1.5 GiB) and the picture
+    # reader (1.9 GiB).
+    files: [Muse-Glimmer-1.5-30B-GSQ-RCO-IQ3_S.gguf, dflash-Muse-Glimmer-1.5-30B-Q4_K.gguf,
+            mmproj-Muse-Glimmer-1.5-30B-Q8_0.gguf]
     # The settings are explained in qwen4-35b-budget-1m, except:
     # - KV=q8_0: the 8-bit cache, the one tested up to 475,306 tokens. fp16
     #   read a 247,624-token prompt faster, but wasn't tested past it (D38);
@@ -209,9 +223,11 @@ models:
     # Strata's log says 512K is more than the model was trained on: it isn't,
     # Meta's config.json has 1,048,576.
     args: [CONTEXT=524288, FAMILY=glimmer, MODEL=GSQ-RCO-IQ3_S, PARALLEL=1, KV=q8_0,
-           VISION=off, TUNE=skip, 'STRATA_SET=draft-k=7 prefill-chunk=2048']
+           VISION=cpu, TUNE=skip, 'STRATA_SET=draft-k=7 prefill-chunk=2048']
     context: 524288   # measured: bench/results/budget-glimmer-g6-2xlarge-512k-2026-12-25.json
     max_output: 32768
+    images: true
+    efforts: [low, medium, high, xhigh]
     speed: {tokens_per_s: 30.6, code_tokens_per_s: 59.2, source: bench/results/budget-glimmer-g6-2xlarge-512k-2026-12-25.json}
     max_concurrency: 1
 
@@ -236,13 +252,15 @@ models:
     image: ghcr.io/niko1221/strata:0.2.33-cuda13@sha256:1b6c3a92b298cbb8a5dc1fcbb60c0b949262795d7f2b6ef622c7d2d7e7c582a5
     files: [UD-IQ4_XS/Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf,
             UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00002-of-00002.gguf,
-            MTP/mtp-Qwen4-35B-A3B-Q8_0.gguf,
+            MTP/mtp-Qwen4-35B-A3B-Q8_0.gguf, mmproj-BF16.gguf,
             UD-Q6_K_XL/Qwen4-35B-A3B-UD-Q6_K_XL-00002-of-00002.gguf]
     args: [CONTEXT=1048576, FAMILY=qwen4-35b-a3b, MODEL=UD-IQ4_XS, PARALLEL=1, KV=int8,
-           VISION=off, TUNE=skip, DRAFT_VOCAB=en, DRAFTING=dflash2,
+           VISION=cpu, TUNE=skip, DRAFT_VOCAB=en, DRAFTING=dflash2,
            'STRATA_SET=spec=5 spec-min-p=0.35 kv-resident=32768 expert-cache=auto prefill=4096 vram-reserve-mib=768 ple-gguf=/models/UD-Q6_K_XL/Qwen4-35B-A3B-UD-Q6_K_XL-00002-of-00002.gguf']
     context: 1048576   # measured on the g7.4xlarge: bench/results/budget-strata-g7-4xlarge-cuda13-2026-12-20.json
     max_output: 32768
+    images: true
+    efforts: [low, high, xhigh]
     speed: {tokens_per_s: 242.9, source: bench/results/budget-strata-g7-4xlarge-cuda13-2026-12-20.json}
     max_concurrency: 1
 
@@ -265,13 +283,15 @@ models:
     image: ghcr.io/niko1221/strata:0.2.33-cuda13@sha256:1b6c3a92b298cbb8a5dc1fcbb60c0b949262795d7f2b6ef622c7d2d7e7c582a5
     files: [UD-IQ4_XS/Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf,
             UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00002-of-00002.gguf,
-            MTP/mtp-Qwen4-35B-A3B-Q8_0.gguf,
+            MTP/mtp-Qwen4-35B-A3B-Q8_0.gguf, mmproj-BF16.gguf,
             UD-Q6_K_XL/Qwen4-35B-A3B-UD-Q6_K_XL-00002-of-00002.gguf]
     args: [CONTEXT=524288, FAMILY=qwen4-35b-a3b, MODEL=UD-IQ4_XS, PARALLEL=1, KV=int8,
-           VISION=off, TUNE=skip, DRAFT_VOCAB=en, DRAFTING=dflash2,
+           VISION=cpu, TUNE=skip, DRAFT_VOCAB=en, DRAFTING=dflash2,
            'STRATA_SET=spec=5 spec-min-p=0.35 kv-resident=32768 expert-cache=auto prefill=4096 vram-reserve-mib=768 ple-gguf=/models/UD-Q6_K_XL/Qwen4-35B-A3B-UD-Q6_K_XL-00002-of-00002.gguf']
     context: 524288   # measured: bench/results/budget-strata-g7-2xlarge-512k-2026-12-20.json
     max_output: 32768
+    images: true
+    efforts: [low, high, xhigh]
     speed: {tokens_per_s: 245.7, source: bench/results/budget-strata-g7-2xlarge-512k-2026-12-20.json}
     max_concurrency: 1
 
@@ -291,8 +311,9 @@ models:
     served_name: vramless/muse-glimmer-1.5-premium
     quant: 4-bit NVFP4
     # vLLM's recipe for the NVFP4 weights on a Blackwell GPU
-    # (recipes.vllm.ai/meta-models/Muse-Glimmer-1.5-30B, 2026-12-23), text
-    # only, for one session, with an 8-bit KV cache so that 1M tokens fit in
+    # (recipes.vllm.ai/meta-models/Muse-Glimmer-1.5-30B, 2026-12-23), with
+    # pictures and without video, as its command for the RTX 5090 (also
+    # Blackwell, also 32 GB), for one session, with an 8-bit KV cache so that 1M tokens fit in
     # 32 GB, and reading the weights from S3. vLLM fetches the DFlash2 drafter
     # from Hugging Face at each start, at the revision named here. Measured
     # on 2026-12-24 (bench/results/premium-glimmer-g7-4xlarge-2026-12-24.json).
@@ -300,10 +321,12 @@ models:
                 --kv-cache-dtype, fp8,
                 --enable-auto-tool-choice, --tool-call-parser, muse_glimmer, --reasoning-parser, muse_glimmer,
                 --speculative-config, '{"method":"dflash","model":"meta-models/Muse-Glimmer-1.5-30B-NVFP4-assistant","revision":"29586efd3008f8df8f0c6fd573ec283e3cd85e43","num_speculative_tokens":15}',
-                --language-model-only,
+                --limit-mm-per-prompt, '{"video":0}',
                 --load-format, runai_streamer]
     context: 1048576
     max_output: 32768
+    images: true
+    efforts: [low, medium, high, xhigh]
     speed: {tokens_per_s: 94.4, code_tokens_per_s: 244.4, source: bench/results/premium-glimmer-g7-4xlarge-2026-12-24.json}
     max_concurrency: 1
 
@@ -328,10 +351,12 @@ models:
                 --kv-cache-dtype, fp8,
                 --enable-auto-tool-choice, --tool-call-parser, muse_glimmer, --reasoning-parser, muse_glimmer,
                 --speculative-config, '{"method":"dflash","model":"meta-models/Muse-Glimmer-1.5-30B-NVFP4-assistant","revision":"29586efd3008f8df8f0c6fd573ec283e3cd85e43","num_speculative_tokens":15}',
-                --language-model-only,
+                --limit-mm-per-prompt, '{"video":0}',
                 --load-format, runai_streamer]
     context: 524288
     max_output: 32768
+    images: true
+    efforts: [low, medium, high, xhigh]
     speed: {tokens_per_s: 88.8, code_tokens_per_s: 224.8, source: bench/results/premium-glimmer-g7-2xlarge-512k-2026-12-25.json}
     max_concurrency: 1
 
@@ -374,6 +399,10 @@ retired:
 # - call_in: the Region Bedrock is called in when it isn't the stack's: a
 #   profile only offered there (Ergo's us profile, from us-east-1), or, without
 #   a profile, the model itself on demand, which runs in that Region only.
+# - efforts: the reasoning efforts that change how much the model thinks, from
+#   its Bedrock card (read 2026-12-29). Left out when there are none: Ergo
+#   takes low to max and thinks as much with each; the cards of DeepSeek V3.2
+#   and MiniMax M2.5 name none.
 # - context, max_output: the model's Bedrock model card. Left out when the card
 #   doesn't state one.
 # - prices: USD per 1M tokens, Standard tier: the AWS Price List API in the
@@ -430,6 +459,7 @@ fallbacks:
     profiles: { us: us.moonshotai.kimi-k3.1, global: global.moonshotai.kimi-k3.1 }
     quotas: { geo: L-B37A8021, global: L-8D6762F0 }
     context: 1000000
+    efforts: [none, low, medium, high, xhigh, max]
     prices:
       us: { in: 4.4, out: 22, cache_read: 0.22, cache_write: 5.5 }
       global: { in: 4, out: 20, cache_read: 0.2, cache_write: 5 }
@@ -485,6 +515,7 @@ fallbacks:
     quotas: { geo: L-47520EB7, global: L-F26CA8D1 }
     context: 1000000
     max_output: 128000
+    efforts: [low, medium, high, xhigh, max]
     cache_points: true
     prices:
       ca: { in: 0.11, out: 0.55, cache_read: 0.011, cache_write: 0.1375 }
@@ -502,6 +533,7 @@ fallbacks:
     quotas: { geo: L-94A31E46, global: L-31AB82D0 }
     context: 1000000
     max_output: 128000
+    efforts: [low, medium, high, xhigh, max]
     cache_points: true
     prices:
       ca: { in: 2.2, out: 11, cache_read: 0.11, cache_write: 2.75 }

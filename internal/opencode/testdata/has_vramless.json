@@ -5,7 +5,7 @@
       "name": "Vramless (your AWS)",
       "npm": "@ai-sdk/openai-compatible",
       "options": { "baseURL": "http://127.0.0.1:4141/v1", "apiKey": "{env:VRAMLESS_API_KEY}" },
-      "models": { "vramless/qwen4-35b": { "name": "qwen4-35b (Vramless)" } }
+      "models": { "vramless/qwen4-35b": { "name": "qwen4-35b (Vramless)", "modalities": { "input": ["text"], "output": ["text"] } } }
     }
   }
 }

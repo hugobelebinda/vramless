@@ -459,10 +459,11 @@ func (b *Backend) inferenceConfig(req chatRequest) (*types.InferenceConfiguratio
 	return cfg, nil
 }
 
-// additionalFields passes reasoning_effort on to the families whose model
-// cards take it through Converse's additional fields: Kimi and GLM. The
-// others' cards give no Converse field for it, so it is dropped; they
-// reason at their default effort.
+// additionalFields passes reasoning_effort on to the families that take it
+// through Converse's additional fields: Kimi and GLM by that name (their model
+// cards), Claude as output_config.effort (Bedrock's guide to adaptive
+// thinking). The others' cards give no Converse field for it, so it is
+// dropped; they reason at their default effort.
 func (b *Backend) additionalFields(req chatRequest) document.Interface {
 	if req.ReasoningEffort == "" {
 		return nil
@@ -470,6 +471,8 @@ func (b *Backend) additionalFields(req chatRequest) document.Interface {
 	switch b.model.Family() {
 	case familyMoonshot, familyZAI:
 		return document.NewLazyDocument(map[string]any{"reasoning_effort": req.ReasoningEffort})
+	case familyAnthropic:
+		return document.NewLazyDocument(map[string]any{"output_config": map[string]any{"effort": req.ReasoningEffort}})
 	}
 	return nil
 }

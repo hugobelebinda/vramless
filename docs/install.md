@@ -2,17 +2,51 @@
 
 > Part of the [Vramless documentation](../README.md#documentation).
 
-You need an AWS account with credentials on your computer (`aws sso login` or `aws configure`) and [opencode](https://opencode.ai) 2.x.
+You need an [AWS account](https://aws.amazon.com/); the app can start making one. Everything else is in the download, or a button in the app installs it.
 
-## macOS and Linux, with Homebrew
+## The app
+
+| Your computer | Download | Or with a package manager |
+|---|---|---|
+| **macOS** 12 or later | [Vramless-macOS.dmg](https://github.com/momoElbn/vramless/releases/latest/download/Vramless-macOS.dmg) | `brew install momoelbn/tap/vramless` |
+| **Windows 11** | [Vramless-Windows-x64-Setup.exe](https://github.com/momoElbn/vramless/releases/latest/download/Vramless-Windows-x64-Setup.exe) | `scoop install vramless` ([below](#windows-11-with-scoop)) |
+| Windows 11 on Arm | [Vramless-Windows-arm64-Setup.exe](https://github.com/momoElbn/vramless/releases/latest/download/Vramless-Windows-arm64-Setup.exe) | the same |
+| **Debian, Ubuntu** | [amd64](https://github.com/momoElbn/vramless/releases/latest/download/Vramless-Linux-amd64.deb) or [arm64](https://github.com/momoElbn/vramless/releases/latest/download/Vramless-Linux-arm64.deb) `.deb` | `sudo apt install ./Vramless-Linux-amd64.deb` |
+| **Fedora** | [amd64](https://github.com/momoElbn/vramless/releases/latest/download/Vramless-Linux-amd64.rpm) or [arm64](https://github.com/momoElbn/vramless/releases/latest/download/Vramless-Linux-arm64.rpm) `.rpm` | `sudo dnf install ./Vramless-Linux-amd64.rpm` |
+
+Then open Vramless from your applications. [The desktop app](desktop.md) says what comes next.
+
+**macOS.** Open the disk image and drag Vramless to Applications. If macOS says it can't check the app, open System Settings, then Privacy & Security, and press **Open Anyway**. You do this once. With Homebrew it isn't needed.
+
+**Windows.** It installs for you alone, without administrator rights. If SmartScreen says "Windows protected your PC", press **More info**, then **Run anyway**: the setup program isn't signed yet. `winget install momoelbn.vramless` will work once Microsoft has approved the package.
+
+**Linux.** The window needs WebKitGTK, which the package brings, and the gateway needs a systemd user session.
+
+`checksums.txt` in each [release](https://github.com/momoElbn/vramless/releases) has the SHA-256 of every download.
+
+## The command
+
+`vramless`, for a terminal and your own editor, is part of every download above. Homebrew, Scoop, the Windows setup and the Linux packages put it on your PATH; open a new terminal afterwards. If you used the macOS disk image, install it from the app: Settings, then **Your own editor**.
 
 ```sh
-brew install momoelbn/tap/vramless
+vramless init     # once: checks your account and asks a few questions
+vramless up       # each session: wakes the GPU and opens opencode
 ```
 
-## macOS and Linux, from an archive
+In a terminal it uses your own [opencode](https://opencode.ai) 2.x, or the one the app installed. For AWS it uses the app's sign-in, or yours (`aws login`, `aws sso login` or `aws configure`).
 
-Each [release](https://github.com/momoElbn/vramless/releases) has archives for macOS and Linux, on arm64 and amd64. An archive holds `vramless` and a `linux-amd64` folder with the program it installs on the GPU machine: keep them together.
+### Windows 11, with Scoop
+
+```powershell
+scoop bucket add vramless https://github.com/momoElbn/scoop-bucket
+scoop install vramless
+```
+
+The gateway runs as a Scheduled Task of your own account (`Vramless\gateway-<stack>`). It starts when you sign in and needs no administrator rights, and `vramless down` removes it.
+
+### macOS and Linux, from an archive
+
+Each [release](https://github.com/momoElbn/vramless/releases) has archives for macOS and Linux, on arm64 and amd64. An archive holds `vramless`, `vramless-window` (the desktop app's window) and a `linux-amd64` folder with the program it installs on the GPU machine: keep them together.
 
 ```sh
 P=linux_amd64      # or linux_arm64, darwin_arm64, darwin_amd64
@@ -26,20 +60,9 @@ ln -sf ~/.local/share/vramless/vramless ~/.local/bin/vramless   # ~/.local/bin m
 vramless --version
 ```
 
-On Linux the gateway runs as a systemd user service, so you need a systemd user session.
+On Linux the app's window needs WebKitGTK 4.1 (`libwebkit2gtk-4.1-0` on Debian and Ubuntu, `webkit2gtk4.1` on Fedora). `vramless app` opens it, and adds Vramless to your applications.
 
-## Windows 11, with Scoop
-
-```powershell
-scoop bucket add vramless https://github.com/momoElbn/scoop-bucket
-scoop install vramless
-```
-
-Open a new terminal afterwards, so that `vramless` is on your PATH. `winget install momoelbn.vramless` will work once Microsoft has approved the package.
-
-The gateway runs as a Scheduled Task of your own account (`Vramless\gateway-<stack>`). It starts when you sign in and needs no administrator rights, and `vramless down` removes it.
-
-## Windows 11, from a zip
+### Windows 11, from a zip
 
 There is a `windows_amd64` and a `windows_arm64` zip. Keep the `linux-amd64` folder next to `vramless.exe`.
 
@@ -55,26 +78,30 @@ Expand-Archive vramless.zip -DestinationPath "$HOME\vramless"
 
 ## Upgrade
 
+The app says when there is a new version. Close it, then install the new one the way you installed the first:
+
 ```sh
-brew upgrade vramless      # on Windows: scoop update vramless
-vramless up                # restarts the gateway on the new version
+brew upgrade vramless      # on Windows: scoop update vramless, or the new setup program
 ```
 
-A gateway that is already running keeps its old version until the next `vramless up`. `vramless status` warns when that is the case.
+A gateway that is already running keeps its old version until the next start of the GPU, or the next `vramless up`. `vramless status` warns when that is the case.
 
 ## Remove
 
-Delete what is in AWS first, then the program:
+Delete what is in AWS first: AWS goes on billing its storage. In the app, open Settings and press **Delete** next to "Delete from AWS". In a terminal:
 
 ```sh
 vramless down --remove     # the stack and its keys; keeps the model weights
 vramless down --purge      # the same, and the weights too
-brew uninstall vramless    # on Windows: scoop uninstall vramless
 ```
+
+Then remove the program: `brew uninstall vramless`, drag Vramless to the Trash, Installed apps in Windows' settings, `scoop uninstall vramless`, `sudo apt remove vramless` or `sudo dnf remove vramless`.
 
 On a team's stack, `--remove` and `--purge` delete it for everyone. To leave a team, run `vramless team leave`.
 
-Your settings and usage history are in `~/.vramless`. Delete that folder last if you don't want them.
+Your settings, your usage history and the tasks' own copies of your code are in `~/.vramless`. Delete that folder last if you don't want them; look in `~/.vramless/worktrees` first for work you haven't pushed.
+
+If you ran the app from an archive, there is also `~/Applications/Vramless.app` on a Mac, and on Linux `~/.local/share/applications/vramless.desktop` and `~/.local/share/icons/hicolor/256x256/apps/vramless.png`.
 
 On Windows, Vramless also registers its name and icon for notifications. To remove that, in PowerShell:
 

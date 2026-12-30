@@ -52,20 +52,13 @@ func GPUSpotRoom(ctx context.Context, c *Clients) (SpotRoom, error) {
 
 // SmallestVCPUs is the vCPU count of the smallest of the types.
 func SmallestVCPUs(ctx context.Context, c EC2, types []string) (int32, error) {
-	in := &ec2.DescribeInstanceTypesInput{}
-	for _, t := range types {
-		in.InstanceTypes = append(in.InstanceTypes, ec2types.InstanceType(t))
-	}
-	out, err := c.DescribeInstanceTypes(ctx, in)
+	vcpus, err := VCPUs(ctx, c, types)
 	if err != nil {
 		return 0, err
 	}
 	need := int32(0)
-	for _, t := range out.InstanceTypes {
-		if t.VCpuInfo == nil {
-			continue
-		}
-		if v := aws.ToInt32(t.VCpuInfo.DefaultVCpus); need == 0 || v < need {
+	for _, v := range vcpus {
+		if need == 0 || v < need {
 			need = v
 		}
 	}
@@ -73,6 +66,25 @@ func SmallestVCPUs(ctx context.Context, c EC2, types []string) (int32, error) {
 		return 0, fmt.Errorf("EC2 gave no vCPU count for %s", strings.Join(types, ", "))
 	}
 	return need, nil
+}
+
+// VCPUs is the vCPU count of each type; one EC2 gave no count for is left out.
+func VCPUs(ctx context.Context, c EC2, types []string) (map[string]int32, error) {
+	in := &ec2.DescribeInstanceTypesInput{}
+	for _, t := range types {
+		in.InstanceTypes = append(in.InstanceTypes, ec2types.InstanceType(t))
+	}
+	out, err := c.DescribeInstanceTypes(ctx, in)
+	if err != nil {
+		return nil, err
+	}
+	vcpus := map[string]int32{}
+	for _, t := range out.InstanceTypes {
+		if t.VCpuInfo != nil && aws.ToInt32(t.VCpuInfo.DefaultVCpus) > 0 {
+			vcpus[string(t.InstanceType)] = *t.VCpuInfo.DefaultVCpus
+		}
+	}
+	return vcpus, nil
 }
 
 // GPUSpotQuota is the account's quota for G and VT Spot instances in the

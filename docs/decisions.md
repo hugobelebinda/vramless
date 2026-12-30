@@ -46,6 +46,13 @@ Why Vramless is built the way it is: each decision, the reason, and what was tur
 - [D38: Muse Glimmer 1.5 on the Budget tier, on Strata](#d38-muse-glimmer-15-on-the-budget-tier-on-strata)
 - [D39: Muse Glimmer 1.5 guesses less when a team is busy](#d39-muse-glimmer-15-guesses-less-when-a-team-is-busy)
 - [D40: Windows notifications through PowerShell](#d40-windows-notifications-through-powershell)
+- [D41: The desktop app is a window on a local server](#d41-the-desktop-app-is-a-window-on-a-local-server)
+- [D42: A task works in its own copy, and the app uses the person's own tools](#d42-a-task-works-in-its-own-copy-and-the-app-uses-the-persons-own-tools)
+- [D43: The window on macOS and Linux is a program next to the CLI](#d43-the-window-on-macos-and-linux-is-a-program-next-to-the-cli)
+- [D44: The desktop app is the main way to use Vramless](#d44-the-desktop-app-is-the-main-way-to-use-vramless)
+- [D45: The app installs opencode and gh itself](#d45-the-app-installs-opencode-and-gh-itself)
+- [D46: Signing in to AWS from the app](#d46-signing-in-to-aws-from-the-app)
+- [D47: What a task shows while the agent works](#d47-what-a-task-shows-while-the-agent-works)
 
 ---
 
@@ -209,7 +216,7 @@ Why Vramless is built the way it is: each decision, the reason, and what was tur
 
 ## D16: Four everyday commands and guided prompts
 
-**Decision.** Four everyday commands (`init`, `up`, `down`, `status`), guided step-by-step prompts that each have a flag, and `up` passing the API key to opencode.
+**Decision.** Four everyday commands (`init`, `up`, `down`, `status`; D44 adds `app`, listed first), guided step-by-step prompts that each have a flag, and `up` passing the API key to opencode.
 
 **Why.** New users shouldn't need to read docs or set variables, and `down` alone never deletes anything.
 
@@ -478,6 +485,277 @@ Why Vramless is built the way it is: each decision, the reason, and what was tur
 **Known limits.** Security software can be wary of PowerShell started with an encoded script. If it blocks one, the gateway logs a warning and keeps answering. Uninstalling Vramless leaves the two registry values; docs/install.md says how to delete them.
 
 **Turned down.** A small helper program, as on macOS: one more binary to build and sign for two processors. Calling the notification API from Go: much more code for the same toast. Showing it under PowerShell's own identity, which needs no registration: it would say "Windows PowerShell".
+
+## D41: The desktop app is a window on a local server
+
+**Decision.** `vramless app` serves the interface from the CLI's own binary on 127.0.0.1, runs a private opencode next to it, and shows it in a native window of its own, drawn by the system's web engine. It is part of the CLI's download and never opens a browser.
+
+**Why.** The CLI stays one static Go binary with no CGO, on three systems. opencode already has the sessions, the tools, the permissions and the diffs behind an HTTP API, so the app only shows them; an agent of our own would be a second product to maintain. `opencode serve --stdio` ends when its standard input closes, so closing the window leaves nothing running. On Windows the engine is WebView2, which Windows 11 has, and a pure Go library reaches it.
+
+**Turned down.** Electron, which adds a second toolchain and a browser to every download; Wails, which needs CGO on macOS and Linux; Edge or Chrome in app mode, which is still a browser, with its own icon and its own rules; opencode's own web interface, which knows nothing about the GPU.
+
+**Known limits.** A server that runs commands, on a port every program and web page of the computer can reach. So it needs a random key, checks `Host` and `Origin`, and lets through only the opencode calls the interface makes. On macOS and Linux the window is a program of its own (D43).
+
+## D42: A task works in its own copy, and the app uses the person's own tools
+
+**Decision.** In the desktop app a new task gets a git worktree of its own, under `~/.vramless/worktrees`, on a branch `task/<name>` (2026-12-29). GitHub is read and changed through the person's own `gh`, and the setup goes through the CLI's own `init` and `up`.
+
+**Why.** Two agents in one folder overwrite each other's work, and one that fails leaves the person's folder half changed. With a worktree each task has its own files, its own diff and its own pull request, and the folder the person has open doesn't move. `gh` is already signed in as the person, so the app holds no GitHub token. And a second way to set up AWS would drift from the first: `init` keeps every check it has.
+
+**Limits on purpose.** An issue's text can be written by anyone, so a task started from one always asks before it runs a command. A pull request isn't made when a new file looks like a secret. Merging asks once more, and is offered only when GitHub allows it.
+
+**Turned down.** opencode's own worktrees: 2.3.2 needs the branch to exist already. A GitHub app or a token in the settings: one more secret to keep. Containers for each task: they need Docker, and the person's own tools aren't in them.
+
+**Known limits.** What git ignores, such as `node_modules` or `.env`, isn't in a copy, so an agent may have to install packages first. Copies stay on the disk until the person deletes them with `git worktree remove`.
+
+## D43: The window on macOS and Linux is a program next to the CLI
+
+**Decision.** On macOS and Linux the desktop app's window is `vramless-window`, a second Go program in the same archive (2026-12-29). It reaches the system's own web engine without CGO, through `github.com/ebitengine/purego`: WKWebView on macOS, WebKitGTK on Linux. The CLI starts it and tells it over a pipe what to show. On macOS the CLI wraps it as `~/Applications/Vramless.app`.
+
+**Why.** The library loads the system's C libraries while the program runs, and on Linux that makes a program depend on glibc. In a program of its own the CLI stays static, and runs on a server or in Alpine as before. macOS takes an app's name, icon and Dock entry from its bundle, so the window needs to be one, and a bundle made on the person's own Mac needs only the ad hoc signature that `codesign` gives there: no Apple certificate, and nothing built or signed on a Mac beforehand, unlike the notification helper.
+
+**Turned down.** The window inside the CLI, as on Windows: it would cost Linux the static binary, and the Dock would show a program without a name. A helper in Objective-C and C: it must be built on each system, and checked in as a binary. GTK 4 with WebKitGTK 6.0: Ubuntu 22.04 doesn't have it, while 4.1 is on every current distribution.
+
+**Known limits.** On Linux the person installs WebKitGTK when the desktop doesn't have it. The macOS window needs macOS 12. `Vramless.app` remembers where the CLI is, so after a move of the CLI `vramless app` has to run once in a terminal.
+
+## D44: The desktop app is the main way to use Vramless
+
+**Decision.** What a person downloads is the app: a disk image or a Homebrew cask on macOS, a setup program on Windows, a `.deb` or `.rpm` on Linux (2026-12-29). Each holds the CLI, which stays for people who use opencode in their own editor or terminal. Everything a person needs is in the window: AWS, opencode, GitHub, the setup, the GPU, and deleting it.
+
+**Why.** Before this, a person needed a terminal, the AWS CLI, opencode and four commands before the first answer. Most people judge a product before that point. The app calls the same code as the CLI, so there is still one way to set up AWS and one set of checks.
+
+**How each is built.** `packaging/`, from the release workflow. On macOS `Vramless.app` is whole: the window, the CLI and the agent, for both processors. On Windows the setup program (NSIS) installs for one person without administrator rights, and `vramless-app.exe` starts the app without a console window. WinGet installs that setup program. Scoop and the archives stay as they were. Homebrew's cask and WinGet's manifest are written by scripts here, since GoReleaser's own can't describe an app or this installer.
+
+**Turned down.** Two downloads, an app and a CLI: they would drift apart, and the gateway is the CLI. An MSI or MSIX: the first needs more tooling for the same result, and the second must be signed. The App Store: its sandbox can't start opencode or Terraform. An app that updates itself: it says when there is a new version, and the person's package manager or the download replaces it.
+
+**Known limits.** Without an Apple Developer certificate macOS asks the person to allow a downloaded app once in System Settings; Homebrew's cask avoids that. Without a Windows certificate SmartScreen warns about the setup program. The workflow signs and notarizes the macOS app when the certificate's secrets exist, a path that nobody has run yet.
+
+## D45: The app installs opencode and gh itself
+
+**Decision.** When opencode isn't on the computer, a pop-up offers to install it, with one button (2026-12-29). The same goes for `gh` when the person connects GitHub. Each is one pinned version from its maker's GitHub release, checked against a SHA-256 in `internal/tools`, and goes to `~/.vramless/tools`. The person's own copy is used when it is recent enough. git isn't Vramless's to bring: macOS offers its own, and Windows installs it with WinGet.
+
+**Why.** Someone who has just opened an app shouldn't be sent to a terminal. A pinned version is the one the app was tested with, and a checksum in the source means that a changed download is refused before anything is unpacked. Nothing else on the computer changes, and removing `~/.vramless` removes it all.
+
+**Turned down.** opencode inside the download: every Vramless download would carry it, for people who have it too. Running opencode's own install script: it changes shell files, and what it installs changes from one day to the next. Installing it without asking: it is another project's program.
+
+**Known limits.** A new opencode reaches the app's own copy only with a new Vramless. The first install needs the internet.
+
+## D46: Signing in to AWS from the app
+
+**Decision.** The person signs in on AWS's own page, in their browser, in one of two ways (2026-12-29): with their AWS console sign-in, as `aws login` does, a new account included; or through their company's IAM Identity Center, as `aws sso login` does. What comes back is kept where the AWS CLI keeps it, under `~/.aws`, with a profile that names it. Someone who already uses the AWS CLI can choose a profile instead.
+
+**Why.** Both give temporary credentials, and Vramless never sees a password. AWS's SDKs, Terraform and the AWS CLI all read those files, so the window, a terminal and the gateway use one sign-in, and the AWS CLI itself isn't needed.
+
+**Limits on purpose.** There is no field for an access key: a key that never expires, typed into an app, is the thing to avoid. A sign-in never replaces a profile that gets its credentials another way; it then goes to a profile of Vramless's own.
+
+**The app's profile goes before keys in the environment** (2026-12-30). AWS's SDKs take `AWS_ACCESS_KEY_ID` before any profile, so an old key exported in a terminal kept the app signed out whatever the person did in it. Once they sign in or choose a profile in the app, the app and the commands it runs leave those variables out, and the next start uses that profile too. The window says which keys AWS refuses, and the log says it once.
+
+**Turned down.** Asking for the AWS CLI first: one more download, for its sign-in alone. A CloudFormation link that makes a role for Vramless: there is no Vramless account that could use it.
+
+**Known limits.** The console sign-in needs what AWS's policy `SignInLocalDevelopmentAccess` allows, which an administrator's access includes. Sign-ins end after some hours, and the window asks for a new one.
+
+## D47: What a task shows while the agent works
+
+**Decision** (2026-12-29).
+
+- **What the agent thinks is one line.** Under the conversation, next to a small brain, stands the last whole sentence of the model's reasoning. The next one takes its place; it never takes more than two lines, and it goes when the agent is done. Each sentence stays 1.8 seconds at least, so that a fast model can be read.
+- **A task at a glance.** A box at the top right shows the branch, its pull request with the checks (and Ready on a draft), the changes against the default branch, and the subagents (order and Ready: 2026-12-30). A task in the project's own folder shows the pull request and the changes of the branch that folder is on. Its lines open the panel, or the subagent's call. While the panel is open the box is away, and in a narrow window it is one row above the conversation.
+- **The app looks like Vramless.** A faint light in the website's colors lies behind a conversation and a new task, never behind the sidebar. The buttons that do something (Send, Stop, Allow, Start, Merge) have the logo's blue, its sheen and its round corners. Tool calls and thoughts are quiet gray, and the same blue passes over what runs. Short messages come from the top middle, on black (2026-12-30).
+
+**Why.** A person follows the agent step by step without a wall of text, and sees what a task is about without opening the panel. The mockup was gray on purpose, but nothing in it said which product it was.
+
+**Turned down.** The whole reasoning, folded: long, often in fragments, and it pushes the conversation away. Every word as it comes: it can't be read.
+
+**Known limits.** A model that doesn't send its reasoning shows "Working". opencode ends a subagent's call at once and lets it go on in the background, so its state comes from its own session.
+
+## D48: The models the app lists
+
+**Decision** (2026-12-29).
+
+- **Two headings.** The model menu lists Vramless's models first: the GPU's, the frontier models, and the catalog's models on Bedrock. Under "opencode" stands what opencode brings: the models it hosts, and the person's own providers.
+- **From Bedrock, only the catalog's.** opencode's own Bedrock provider starts by itself when there are AWS credentials, and lists all of Bedrock, each model once per region. The app shows a model of the catalog once, with the ID of the stack's routing, and leaves it out when Vramless serves it already. With `routing: country`, only a model that stays in the stack's country is shown.
+- **A new task never starts with a hidden model.** A task that already uses one keeps it.
+
+**Why.** Connecting AWS put 170 Bedrock models in the menu (opencode 2.6.7), many of them the same model for another region, with the person's own GPU lost among them.
+
+## D49: A guided first run
+
+**Decision** (2026-12-29).
+
+- **One thing at a time.** The first time, the app shows a welcome with one button, then four steps: the tools, AWS, GitHub, the GPU. The steps stand at the top, and the person can go back to an earlier one.
+- **The tools are checked, not assumed.** opencode and `gh` each show a tick or an Install button; git appears only when it is missing. `POST /api/app/programs` installs `gh` by itself too, with the download and the checks of D45. The GitHub sign-in waits for that install rather than start a second one.
+- **What is there already is shown.** An AWS account or a GitHub sign-in found on the computer is a tick and Continue, so that the person sees which account will pay.
+- **Nothing is forced.** Each step can be skipped, and so can the whole setup. Without AWS there is no GPU step: the first run ends in the app, where the GPU card opens the same screens.
+- **Only for someone new**: no GPU setting, nothing deployed, and no project. There is no "seen it" mark, so someone who skipped everything and added nothing sees the welcome again.
+
+**Why.** The app opened on the AWS sign-in with a pop-up for opencode over it, and nothing said what came next or why.
+
+**Turned down.** A tour with pointers over the real screens: it explains buttons before there is anything to use them on. Installing the tools without asking: it is the person's computer.
+
+## D50: A start is a bar with its step
+
+**Decision** (2026-12-29).
+
+- **The card says where the start is**: AWS is prepared, the model is copied to the person's account (the first start only), a GPU is waited for, the machine boots, the model is downloaded to it, the model is loaded. Each step has its part of one bar, with its name and number.
+- **From what is measured.** The steps come from the Auto Scaling group and the agent's `/healthz`; the copies fill the bar by their bytes. Booting and loading report nothing in between, so there the bar moves with time, ever slower, at paces taken from the boots in `bench/results`, and only the next step ends its part.
+- **No minutes left.** How long AWS takes to have a Spot GPU isn't known, so the card says that it is waiting, and why: no capacity, the quota, or the last GPU, which counts in the quota until it is gone.
+- **A crash is said.** When the model's engine fails, the card says that it is tried again, and after three times that it doesn't work and should be stopped.
+- **It goes back only when the start does**: when AWS takes the machine away and another one is asked for.
+
+**Why.** A light that moved the same way for the whole start didn't tell a working start from a stuck one.
+
+## D51: A message is on the screen at once, and goes to the person's own model
+
+**Decision** (2026-12-29).
+
+- **Enter opens the task.** The message is drawn at once, with what it waits for: opencode, the models, the task's copy. A message sent while opencode starts goes out by itself. If it can't, the text goes back into the box with the reason.
+- **Never a hosted model by default.** A new task starts on the remembered model, or on Vramless's or the person's own. A model that opencode hosts is used only when the person chose it, and a task is never created without a model, since opencode would then pick one of its own.
+- **The list of models is waited for.** In a new folder opencode first answers with no models, or with its hosted ones only. The app asks again until the person's own are there.
+- **A task counts its own changes**, from the commit where its copy was made. Counting from the default branch gave a task all the work of the branch that the project was on.
+- **What is slow is logged.** A call of a second or more is a line in `app.log`, without its content.
+
+**Why.** In a new project the first message could be refused, or go to a model outside the person's account without a word. And nothing moved between Enter and the task, so the app felt slower than it was.
+
+## D52: A task starts at the latest `origin/main`, and its agent makes the branch
+
+**Decision** (2026-12-29).
+
+- **The latest default branch.** A task's copy starts at the default branch of `origin` as it is now, whatever branch the project's folder is on. The app fetches it when a new task is opened and again while a long message is written, so that sending rarely waits. A fetch under a minute old counts as the latest. After 10 seconds, or offline, the task starts from what is known and the app says so. Without an `origin` it is the project's own default branch.
+- **The agent names the branch.** The copy has no branch at first. A note that the conversation doesn't show tells the agent to make one before its first change, named the way the project names its branches. The task then shows that branch. A question that changes nothing leaves no branch behind.
+- **One that forgets.** When an agent stops with changes and no branch, the app makes `task/<the task's title>`.
+- **No approval for that one command.** With "Ask before commands" the app itself agrees to `git switch -c <name>` or `git checkout -b <name>`: a plain name and nothing else, in the task's own copy, before anything in it was touched. "Ask for everything" still asks.
+
+**Why.** Tasks started from whatever the project's folder was on, so they carried unfinished work of other branches, and their branches were named after the first words of a message.
+
+**Turned down.** A permission rule in opencode such as `git switch -c *`: it also lets through `git switch -c x > file`, which empties a file, and any other option of the command. Agreeing after the agent has edited files: git could then run a hook that the agent wrote.
+
+## D53: Settled tasks
+
+**Decision** (2026-12-29).
+
+- **A check button** on each task in the sidebar and at the top of the open one settles it. Settled tasks are in a section at the bottom of the sidebar, closed at first. The arrow takes one up again, and so does writing to it. A task is one line in the sidebar; its branch and changes are in its tooltip. At the right are its pull request, with an icon and a color for open, draft, merged and closed, and the logo of the model that answered last (2026-12-30).
+- **A merged pull request settles its task**, unless the person took it up again. This replaces the "merged" line under each project.
+- **A task that works or asks something is never settled**: it stays in sight.
+- **opencode keeps them**, as archived sessions. Nothing is deleted: the conversation, the copy and the branch stay.
+
+**Why.** The sidebar only grew, and what still needed the person was lost among what was done.
+
+## D54: The app runs the gateway while it is open, and Start and Stop are for the GPU
+
+**Decision** (2026-12-29).
+
+- **The gateway starts with the app and stops when its window closes.** If the window closes during a start of the GPU, the start goes on, without a gateway. In a stack's first start, opencode is connected as soon as the gateway is up, not only when the GPU is ready.
+- **Start and Stop turn the GPU on and off, and nothing else.** The frontier models answer in both cases. A Start doesn't cut an answer off: a gateway that is current is left running.
+- **A stopped GPU stays off.** Stop leaves a mark (`gpu-off` in the stack's directory), and while it is there the gateway doesn't wake the GPU by itself. Start, `vramless up`, or a message that the person sends in the app to the GPU's model turns it on.
+- **A terminal's gateway is the terminal's.** One that `vramless up` started in a terminal goes on after the app closes, since an editor may be using it, and `vramless down` stops it. `gateway-app` in the stack's directory says whose it is. A team's is left alone too: starting it would connect the person to the team again.
+- **A setup without a GPU** runs `vramless up` when it is saved in the app: the frontier model needs the key and the gateway too.
+
+**Why.** Stop removed the gateway, and Start brought it back only after AWS was prepared. A message sent meanwhile got "ECONNREFUSED", while the GPU card said that the frontier model answers. And closing the app left a gateway running that nobody used.
+
+## D55: The model that answers is told its own name
+
+**Decision** (2026-12-29). When a frontier model answers in the GPU's place, the gateway puts that model's name and ID in the part of opencode's system prompt called "Your Model". The rest of the request stays as it is, also what the person quotes.
+
+**Why.** opencode writes the name of the model it asked for. Amazon Ergo 1.0 read that it was Muse Glimmer, and said so when asked. The app and `X-Vramless-Backend` had it right, but the person had reason to doubt them.
+
+## D56: Each model has its own efforts
+
+**Decision** (2026-12-29).
+
+- **The catalog lists the reasoning efforts each model takes** (`efforts`), from its Bedrock card, vLLM's recipe or Strata's source. Muse Glimmer takes low to xhigh, Qwen4 low, high and xhigh (and none with vLLM), Claude low to max, and Kimi none to max.
+- **opencode gets them as the model's variants**, so its own menu and the app's show the same ones. "Default" sends none: the model decides.
+- **Ergo's effort is fixed.** Its card says that it takes low to max and thinks as much with each. The app says "Fixed effort" there, rather than show a choice that does nothing or no word at all.
+- **The gateway leaves out an effort that the answering model doesn't have.** The request can carry the GPU model's, or come from an older config.
+- **Claude gets its effort** through Converse, as `output_config.effort`.
+
+**Why.** opencode makes up low, medium and high for a model whose config lists none. Qwen4's chat template fails on medium, which was also the app's default, and Muse Glimmer's highest effort couldn't be chosen.
+
+**Known limits.** Checked in the documents and with a pretend model, not yet on a GPU or with Claude on Bedrock. opencode's config changes at the next `up` or Start.
+
+## D57: Build and Plan have a model each, and the box shows the one that is chosen
+
+**Decision** (2026-12-29).
+
+- **Each mode has its own model.** What the person chooses in Plan is for Plan, and in Build for Build, in a task and for new tasks (`plan` next to `model` in the preferences). Without a choice, the frontier model of the hybrid mode plans in the GPU's place, and without hybrid mode the same model does both. A change of the hybrid mode goes before an older choice for Plan, wherever it was made, and reaches the tasks that are in Plan already: each choice keeps the hybrid setting it was made under (`plan_at` in the preferences, `planner` in a task's metadata, 2026-12-30).
+- **The message box names the chosen model**, and next to it who answers for now while the GPU isn't ready.
+- **Settings saved while the GPU is off reach opencode and the gateway at once**, not only at the next Start: opencode's config is written and both start again, opencode once no task is working. Settings saved during a start are applied when it ends.
+- **The effort is chosen under the message box only.** The settings no longer have it.
+- **A conversation reads like a chat:** the person's messages on the right, everything of the agent on the left.
+
+**Why.** While the GPU was off the box named the fallback in both modes, so Plan and Build looked the same and nothing said that a message would start the GPU. With hybrid mode on, a frontier model chosen for Build was silently replaced by the GPU's. And hybrid mode turned on while the GPU was off named a model that opencode didn't have yet.
+
+## D58: The app uses the computer's own fonts
+
+**Decision** (2026-12-29). The app's text is in San Francisco on macOS, Segoe UI on Windows and the desktop's font on Linux, as in VS Code, and its code in SF Mono, Consolas or the desktop's. Text is 13 px, as in VS Code, and a little less bright. The mockup's Geist fonts are no longer in the app. The person's messages are a pale, slightly gray blue with a faint glow.
+
+**Why.** The person asked for the font of VS Code, and for smaller and lighter text. The app now looks a little different on each system, as other programs do there.
+
+## D59: The GPU models read pictures
+
+**Decision.** Qwen4 and Muse Glimmer 1.5 are started with their picture reader on every tier, without video (2026-12-30). In the catalog such a model says `images: true`. Until now they were started for text only.
+
+**Why.** Both models were made to read pictures, and a screenshot is often the shortest way to say what is wrong with a page. Text only was chosen to leave the GPU's memory to the context. On vLLM the reader is small: 0.83 GiB for Qwen4 and 1.61 GiB for Glimmer, summed from the weight files at the pinned revisions. vLLM's recipe for Glimmer runs the reader next to the drafter on an RTX 5090, which is a Blackwell GPU with 32 GB like the Premium tier's (recipes.vllm.ai/meta-models/Muse-Glimmer-1.5-30B, read 2026-12-30). Strata reads pictures on the CPU (`VISION=cpu`): it takes seconds rather than less than one, and the model keeps the whole GPU, as it was measured.
+
+**Known limits.** Not run on a GPU yet: the speeds and contexts in `bench/results/` are from text-only starts, and Glimmer at 1M on the Premium tier has the least memory to spare. A team's GPU reads pictures after `vramless up --team-update`. While the GPU is off, Amazon Ergo answers and can't see them: the app says so before the message is sent.
+
+**Turned down.** Video (it takes more memory, and few tasks need it). Strata's reader on the GPU (it takes memory from the context on a 24 GB card). A switch in Settings (one more thing to understand, for a gigabyte).
+
+---
+
+## D60: The app updates itself
+
+**Decision.** When there is a new release, the app that came from the disk image on macOS or from the setup program on Windows installs it in one click and opens again (2026-12-30). Every other copy gets a link to the release's page, as before.
+
+**Why.** Downloading an installer by hand every time is a reason to stay on an old version. The app downloads the same installer that a person would, from the same GitHub release, and refuses it when its SHA-256 isn't the one in the release's `checksums.txt`. On macOS it also checks the bundle's signature, and once a release is signed with a Developer ID, only one signed by the same team replaces it. The new version must start and say its own number before the old one makes room. Nothing is installed without the click, and the restart waits for a click too while a task works or a message is half written.
+
+**Known limits.** The checksums come from the same place as the installer: they catch a broken download, not a stolen GitHub account. macOS may refuse to let an app that isn't notarized replace itself; the installed app then stays as it was, and the row links to the page.
+
+**Turned down.** Installing by itself (it would restart under the person's hands). A framework such as Sparkle (a second binary to sign, on one system out of three). Updating Linux packages (that needs the administrator's password, and the package manager's say).
+
+---
+
+## D61: A daily limit that warns, or stops
+
+**Decision.** Settings can hold a limit in dollars a day, off by default. At the limit the app says so, or, when the person chose that, also stops the GPU and the tasks whose model is on the AWS bill, and holds back new messages to them until the person presses **Go on today** (2026-12-30).
+
+**Why.** The fear of a forgotten bill is what keeps people from renting a GPU, and AWS's own budgets report hours later. Stopping by default would cut off work that someone is waiting for.
+
+**Known limits.** The app watches only while it is open; the idle timeout and `max_uptime` protect the rest of the time. A day is a UTC day, as in `vramless cost`. The amount is Vramless's own estimate, and when a price isn't known there is no amount to compare. It can go a little over, by what costs money between two looks. It isn't offered on a team's stack, whose GPU isn't one person's to stop.
+
+---
+
+## D62: Copies of settled tasks are removed on request
+
+**Decision.** Settings shows what the copies of settled tasks take on the disk, with a button that removes them (2026-12-30). A copy with changes that aren't committed, or with commits on no branch, stays, and the app says why. A task that is taken up again gets its copy back, on its branch.
+
+**Why.** Each copy holds the project's installed packages too, so they add up. `git worktree remove` keeps the branch, so nothing that git knows is lost, and a small file beside the copy says how to make it again. Files that git ignores go with it, and the row says so.
+
+**Turned down.** Removing them when a task is settled (settling must stay without a second thought, and a file that git ignores may matter).
+
+---
+
+## D63: Undo, pictures and links in a conversation
+
+**Decision.** (2026-12-30) **Undo** on one of the person's messages takes the conversation and the files back to before it, with opencode's own snapshots. A picture goes to a model that reads them, and the app says so before sending when the chosen one doesn't. A link in an answer opens in the browser, whatever page it is. A picture in an answer is shown as its link.
+
+**Why.** Undo makes it safe to let an agent try. An answer is the model's text, which a web page or a file it read may have shaped: loading a picture it names would tell that server about the person, so the page's policy blocks it. A link needs a click, and its address is shown.
+
+**`#` names a pull request** (2026-12-30), from a list of the project's latest 500. The agent is told its number, title, state, branches and address in a note, not its text, which someone else may have written: it reads that itself with `gh`, a command that asks first unless the person allowed it. Everywhere in the app green is open, gray a draft, and purple closed, merged or not.
+
+**Known limit.** Undo restores files. What a command did elsewhere (a push, a database, a package) stays done.
+
+## D64: Skills
+
+**Decision.** (2026-12-30) The app uses opencode's own skills: folders with a `SKILL.md`, in a project (`.claude`, `.opencode`, `.agents`) or in the person's home. The agent reads one by itself when its description fits the task, and `/` in the message box asks for one. The Skills page lists them, writes a new one and adds the ones in a folder. The app writes only to `~/.agents/skills`.
+
+**Why.** It is the format that Claude Code, Codex and opencode share, so what the person already has works at once, and what they make here works elsewhere. opencode finds a new file without a restart.
+
+- **A skill that isn't committed** isn't in the task's own copy (D42), and opencode refuses it. The app then sends the agent its text, with the folder it is in.
+- **The skills that come with opencode** are about opencode itself, so `/` doesn't offer them.
+- **Adding a folder** copies files and no links, up to 500 files and 20 MB, and never replaces a skill that is there.
+- **Showing a skill** opens the file manager at its file, never the file or its folder: macOS would run a folder named like an app.
+
+**Known limit.** A skill is instructions the agent follows, and one from the internet or from a repository can ask for anything. Commands still need the person's approval unless they chose full access.
 
 ---
 

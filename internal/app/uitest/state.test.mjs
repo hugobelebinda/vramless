@@ -1,0 +1,643 @@
+// The state test: replays the recorded events into state.js and compares the
+// conversation it built with the one opencode reports for the same session.
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
+import vm from "node:vm";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const data = f => readFileSync(path.join(here, "..", "testdata", f), "utf8");
+
+// state.js has no DOM; it runs in a bare context and leaves VR behind.
+const ctx = {};
+vm.runInNewContext(readFileSync(path.join(here, "..", "ui", "state.js"), "utf8"), ctx);
+const VR = ctx.VR;
+
+test("every script of the interface parses", () => {
+  const ui = path.join(here, "..", "ui"), files = readdirSync(ui).filter(f => f.endsWith(".js"));
+  assert.ok(files.length > 5);
+  for (const f of files) new vm.Script(readFileSync(path.join(ui, f), "utf8"), { filename: f });
+});
+
+const events = data("events.jsonl").trim().split("\n").map(l => JSON.parse(l));
+const fetched = JSON.parse(data("messages.json")).data;
+
+// Replay every event into a task that knows nothing yet.
+const replay = () => {
+  const state = VR.newState();
+  const sid = events.find(e => e.data && e.data.sessionID).data.sessionID;
+  state.tasks[sid] = { id: sid, msgs: [], asks: [], syncedAt: 0 };
+  for (const e of events) VR.applyEvent(state, e);
+  return { state, sid, task: state.tasks[sid] };
+};
+
+const textOf = parts => parts.filter(p => p.type === "text").map(p => p.text).join("");
+const toolOf = p => p.state;
+// Values built inside the VM context have another realm's prototypes, so compare
+// them through JSON, which lands everything back in this realm.
+const same = (a, b, msg) => assert.deepStrictEqual(JSON.parse(JSON.stringify(a)), JSON.parse(JSON.stringify(b)), msg);
+
+test("replayed events build the same conversation opencode reports", () => {
+  const { task } = replay();
+  // messages.json is newest first; the replay arrives oldest first.
+  const expected = fetched.filter(m => m.type !== "idle").reverse(); // user first
+  assert.equal(task.msgs.length, expected.length);
+  for (const [i, want] of expected.entries()) {
+    const got = task.msgs[i];
+    assert.equal(got.id, want.id, "message " + i + " id");
+    if (want.type === "user") {
+      assert.equal(got.kind, "user");
+      assert.equal(got.text, want.text);
+      continue;
+    }
+    assert.equal(got.kind, "assistant");
+    const gotParts = got.content.filter(p => p.type === "reasoning" || p.type === "text");
+    const wantParts = want.content.filter(p => p.type === "reasoning" || p.type === "text");
+    same(gotParts.map(p => p.type), wantParts.map(p => p.type), "message " + i + " part order");
+    for (const [j, p] of gotParts.entries()) assert.equal(p.text, wantParts[j].text, "message " + i + " part " + j);
+    const gotTools = got.content.filter(p => p.type === "tool");
+    const wantTools = want.content.filter(p => p.type === "tool");
+    assert.equal(gotTools.length, wantTools.length, "message " + i + " tool count");
+    for (const [j, t] of gotTools.entries()) {
+      const w = toolOf(wantTools[j]);
+      assert.equal(t.name, wantTools[j].name, "message " + i + " tool " + j + " name");
+      assert.equal(t.state.status, w.status, "message " + i + " tool " + j + " status");
+      same(t.state.input, w.input, "message " + i + " tool " + j + " input");
+      assert.equal(textOf(t.state.content), textOf(w.content), "message " + i + " tool " + j + " output");
+    }
+  }
+});
+
+test("the edit tool's patch carries the diff and is parsed into numbered lines", () => {
+  const { task } = replay();
+  const edit = task.msgs.flatMap(m => m.content || []).find(p => p.type === "tool" && p.name === "edit");
+  const file = edit.state.metadata.files[0];
+  assert.ok(file.patch.length, "the patch is there");
+  const lines = VR.parsePatch(file.patch); // the "Index:" header style
+  assert.ok(lines.length, "it parses into lines");
+  assert.ok(lines.every(l => ["+", "-", " "].includes(l.k)), "every line is +, - or context");
+  // Old and new numbers climb through the hunks.
+  let oldSeen = [], newSeen = [];
+  for (const l of lines) {
+    if (l.old != null) oldSeen.push(l.old);
+    if (l.now != null) newSeen.push(l.now);
+  }
+  assert.deepEqual(oldSeen, oldSeen.slice().sort((a, b) => a - b), "old numbers ascend");
+  assert.deepEqual(newSeen, newSeen.slice().sort((a, b) => a - b), "new numbers ascend");
+  const plus = lines.filter(l => l.k === "+"), minus = lines.filter(l => l.k === "-");
+  assert.equal(plus.length, file.additions, "added lines count matches metadata");
+  assert.equal(minus.length, file.deletions, "removed lines count matches metadata");
+});
+
+test("a git-style patch (diff --git) parses the same way", () => {
+  const diff = JSON.parse(data("vcsdiff.json"));
+  const entries = diff.data || diff;
+  const file = (Array.isArray(entries) ? entries : Object.values(entries))[0];
+  if (!file || !file.patch) return; // nothing to check; the test stays green
+  const lines = VR.parsePatch(file.patch);
+  assert.ok(lines.every(l => l.k === "+" || l.k === "-" || l.k === " "));
+  assert.ok(!lines.some(l => /^(diff --git|index |[A-Za-z]+:|@@)/.test(l.text)), "headers are not lines");
+});
+
+test("an unknown event changes nothing", () => {
+  const { state, sid, task } = replay();
+  const before = JSON.stringify(state);
+  VR.applyEvent(state, { type: "session.whatever.new", created: Date.now(), data: { sessionID: sid, anything: [1, 2] } });
+  assert.equal(JSON.stringify(state), before, "state untouched");
+  // An event for a session we don't know is dropped too.
+  VR.applyEvent(state, { type: "session.text.delta", created: Date.now(), data: { sessionID: "ses_unknown", delta: "hi" } });
+  assert.equal(JSON.stringify(state), before);
+  assert.equal(task.msgs.length, 5); // 1 user + 4 assistant
+});
+
+test("tool titles name the file relative to the project folder", () => {
+  const dir = "C:\\code\\shop";
+  const read = { name: "read", state: { status: "completed", input: { path: "C:\\code\\shop\\src\\sum.js" } } };
+  same(VR.toolTitle(dir, read), { verb: "Read", what: "src/sum.js" });
+  const shell = { name: "bash", state: { status: "running", input: { command: "node -e \"console.log(1)\"" } } };
+  same(VR.toolTitle(dir, shell), { verb: "Running", what: "node -e \"console.log(1)\"" });
+});
+
+test("a question of a subagent waits on the task on top, next to the task's own", () => {
+  const { state, sid, task } = replay();
+  const send = (type, d) => VR.applyEvent(state, { type, data: d });
+  send("session.created", { sessionID: "child", parentID: sid });
+  send("permission.asked", { id: "p1", sessionID: sid, action: "shell", resources: ["ls"] });
+  send("permission.asked", { id: "p2", sessionID: "child", action: "shell", resources: ["pwd"] });
+  assert.equal(task.asks.map(a => a.id).join(), "p1,p2");
+  send("permission.replied", { sessionID: "child", requestID: "p2", decision: "once" });
+  assert.equal(task.asks.map(a => a.id).join(), "p1");
+});
+
+test("a deleted line that looks like a header is still a line", () => {
+  const lines = VR.parsePatch("--- a/x.sql\n+++ b/x.sql\n@@ -1,2 +1,2 @@\n--- old\n+++ new\n same\r\n");
+  assert.equal(lines.map(l => l.k + l.text).join("|"), "--- old|+++ new| same");
+});
+
+test("the permissions shown are the session's own", () => {
+  for (const a of VR.ACCESS) assert.equal(VR.accessOf(a.rules), a.id);
+  assert.equal(VR.accessOf([]), null);
+});
+
+test("a model that fails leaves its message", () => {
+  const { state, sid, task } = replay();
+  VR.applyEvent(state, { type: "session.execution.failed", data: { sessionID: sid, error: { type: "x", message: "no such model" } } });
+  assert.equal(task.error.message, "no such model");
+  assert.equal(task.running, false);
+});
+
+// ---- what the screens read from the state
+
+const setup = { gpu: true, region: "us-west-2", model: "qwen-1m", fallback: "ergo", hybrid: "off",
+  regions: [{ id: "us-west-2", city: "Oregon" }], tiers: [{ id: "budget", name: "Budget" }],
+  models: [{ id: "qwen-1m", served: "qwen4-35b", tier: "budget", family: "Qwen4", brand: "qwen", types: ["g6", "gr6"] }],
+  frontier: [{ id: "ergo", served: "vramless/ergo", name: "Ergo" }] };
+const gpuModel = { providerID: "vramless", id: "qwen4-35b" };
+const stateWith = extra => Object.assign(VR.newState(), { setup, gpu: { state: "off" }, models: [{ providerID: "local", id: "m", name: "Mine" }] }, extra);
+
+test("who answers follows the GPU and the frontier model", () => {
+  const who = (extra, m) => { const a = VR.answers(stateWith(extra), m); return [a.text, a.logo, !!a.own, ...(a.now ? [a.now] : [])]; };
+  same(who({}, gpuModel), ["Qwen4", "qwen", true, "Ergo"], "the chosen model, and who answers for now");
+  same(who({ gpu: { state: "ready" } }, gpuModel), ["Qwen4", "qwen", true]);
+  same(who({ setup: { ...setup, fallback: "off" } }, gpuModel), ["Qwen4", "qwen", true]);
+  same(who({ setup: { ...setup, gpu: false } }, gpuModel), ["Ergo", "amazon", false], "without a GPU nothing is started");
+  same(who({}, { providerID: "vramless", id: "vramless/ergo" }), ["Ergo", "amazon", false]);
+  same(who({}, { providerID: "local", id: "m" }), ["Mine", null, false]);
+});
+
+test("every frontier model of the catalog has its maker's logo", () => {
+  const brands = { "ergo Amazon Ergo 1.0": "amazon", "kimi-k3.1 Kimi K3.1": "kimi", "deepseek-v3.2 DeepSeek V3.2": "deepseek", "minimax-m2.5 MiniMax M2.5": "minimax", "haiku Claude Haiku 5.5": "claude", "sonnet Claude Sonnet 5.5": "claude" };
+  for (const [name, brand] of Object.entries(brands)) assert.equal(VR.brand(name), brand);
+  assert.equal(VR.brand("amazon-bedrock/anthropic.claude-haiku"), "claude", "Bedrock's name comes last");
+  assert.equal(VR.brand("grok-code"), null);
+  for (const brand of Object.keys(VR.BRANDS)) assert.ok(readFileSync(path.join(here, "..", "ui", "logos", brand + ".svg"), "utf8").startsWith("<svg"));
+});
+
+test("Build and Plan have a model each, and the one shown is the one that answers", () => {
+  const ergo = { providerID: "vramless", id: "vramless/ergo" }, other = { providerID: "local", id: "m" }, models = [gpuModel, ergo, { ...other, name: "Mine" }];
+  const at = (hybrid, prefs, more) => { const s = stateWith({ setup: { ...setup, hybrid }, models, ...more }); Object.assign(s.prefs, prefs); return s; };
+  const both = s => ["build", "plan"].map(a => VR.newModelFor(s, a).id);
+  same(both(at("off", { model: gpuModel })), ["qwen4-35b", "qwen4-35b"]);
+  same(both(at("ergo", { model: gpuModel })), ["qwen4-35b", "vramless/ergo"], "the hybrid mode's model plans");
+  same(both(at("ergo", { model: ergo })), ["vramless/ergo", "vramless/ergo"], "a frontier model chosen for Build builds");
+  same(both(at("ergo", { model: other })), ["m", "m"], "only the GPU's model has another one plan");
+  same(both(at("ergo", { model: gpuModel, plan: other, plan_at: "ergo" })), ["qwen4-35b", "m"], "one chosen for Plan plans");
+  same(both(at("off", { model: gpuModel, plan: other })), ["qwen4-35b", "m"]);
+  same(both(at("ergo", { model: gpuModel, plan: gpuModel })), ["qwen4-35b", "vramless/ergo"], "one chosen before the hybrid mode was turned on doesn't");
+  same(both(at("off", { model: gpuModel, plan: ergo, plan_at: "ergo" })), ["qwen4-35b", "qwen4-35b"], "nor one chosen before it was turned off");
+  same(both(at("ergo", { model: gpuModel, plan: { providerID: "gone", id: "x" }, plan_at: "ergo" })), ["qwen4-35b", "vramless/ergo"]);
+  same(both(at("ergo", { model: gpuModel }, { models: [gpuModel] })), ["qwen4-35b", "qwen4-35b"], "opencode doesn't have the hybrid mode's model");
+  // In a task: what it had in the mode it goes back to, and a model that nothing replaced stays.
+  const s = at("ergo", { model: gpuModel }), to = (t, agent) => VR.switchModel(s, t, agent).id;
+  assert.equal(to({ model: gpuModel }, "plan"), "vramless/ergo");
+  assert.equal(to({ model: ergo }, "build"), "qwen4-35b", "after a restart, when what it had isn't known");
+  assert.equal(to({ model: ergo, models: { build: other } }, "build"), "m");
+  assert.equal(to({ model: other }, "plan"), "m");
+  assert.equal(to({ model: other }, "build"), "m");
+});
+
+test("a change of who plans reaches the tasks that are in Plan already", () => {
+  const ergo = { providerID: "vramless", id: "vramless/ergo" }, other = { providerID: "local", id: "m" }, models = [gpuModel, ergo, { ...other, name: "Mine" }];
+  const at = (hybrid, more) => { const s = stateWith({ setup: { ...setup, hybrid }, models, ...more }); s.prefs.model = gpuModel; return s; };
+  const to = (s, t) => { const m = VR.replan(s, { agent: "plan", model: gpuModel, ...t }); return m && m.id; }, under = planner => ({ metadata: { vramless: { planner } } });
+  assert.equal(to(at("ergo")), "vramless/ergo", "hybrid mode was turned on after the task began");
+  assert.equal(to(at("ergo"), under("ergo")), null, "the GPU's model was chosen for Plan with hybrid mode on");
+  assert.equal(to(at("off"), { ...under("ergo"), model: ergo }), "qwen4-35b", "hybrid mode was turned off");
+  assert.equal(to(at("off")), null);
+  assert.equal(to(at("ergo"), { agent: "build" }), null);
+  assert.equal(to(at("ergo"), { running: true }), null, "not in the middle of an answer");
+  assert.equal(to(at("ergo", { models: [gpuModel] })), null, "opencode doesn't have it yet");
+  assert.equal(to(at("ergo"), { model: other }), null, "only the GPU's model has another one plan");
+  // The model it had in Plan before the change doesn't come back.
+  const back = t => VR.switchModel(at("ergo"), { model: gpuModel, models: { plan: gpuModel }, ...t }, "plan").id;
+  assert.equal(back({}), "vramless/ergo");
+  assert.equal(back(under("ergo")), "qwen4-35b");
+});
+
+test("a task's row has the logo of the model that answered last", () => {
+  const ergo = { providerID: "vramless", id: "vramless/ergo" }, s = stateWith({ setup: { ...setup, hybrid: "ergo" }, models: [gpuModel, ergo] });
+  const said = model => ({ kind: "assistant", model, time: {} }), logo = t => (VR.lastModel(s, { msgs: [], ...t }) || {}).logo;
+  assert.equal(logo({ model: gpuModel }), "qwen", "its messages aren't read yet");
+  assert.equal(logo({ model: gpuModel, msgs: [said(gpuModel), said(ergo), { kind: "user" }] }), "amazon");
+  assert.equal(logo({ model: ergo, msgs: [said(gpuModel)] }), "amazon", "who answered isn't known");
+  assert.equal(logo({ model: { providerID: "local", id: "mine" } }), undefined);
+  assert.equal(logo({}), undefined);
+  same([{ state: "open" }, { state: "open", draft: true }, { state: "merged" }, { state: "closed" }].map(VR.prIcon), ["git-pull", "git-draft", "git-merge", "git-closed"]);
+});
+
+test("a task belongs to its project's folder or to a copy of it", () => {
+  const s = stateWith({ projects: ["C:\\code\\shop", "C:\\code\\shop-2"], gits: { "C:\\code\\shop": { copies: "C:\\v\\worktrees\\shop-aa" }, "C:\\v\\worktrees\\shop-aa\\fix": { branch: "task/fix", copy: true, add: 3, del: 1 } } });
+  const at = directory => ({ location: { directory }, metadata: {}, msgs: [], asks: [] });
+  assert.equal(VR.projectOf(s, at("c:/code/shop")), "C:\\code\\shop");
+  assert.equal(VR.projectOf(s, at("C:\\v\\worktrees\\shop-aa\\fix")), "C:\\code\\shop");
+  assert.equal(VR.projectOf(s, at("C:\\v\\worktrees\\shop-aab\\fix")), null);
+  assert.equal(VR.projectOf(s, at("C:\\code\\shop\\sub")), null);
+  s.github = { prs: [{ n: 7, folder: "C:\\code\\shop", branch: "task/fix" }, { n: 8, folder: "C:\\code\\shop", branch: "main" }], issues: [] };
+  assert.equal(VR.pullOf(s, at("C:\\v\\worktrees\\shop-aa\\fix")).n, 7);
+  assert.equal(VR.pullOf(s, at("C:\\code\\shop")), null, "tasks that share a folder don't all get its branch's pull request");
+  assert.equal(VR.pullOf(s, { ...at("C:\\code\\shop"), metadata: { vramless: { pr: 8 } } }).n, 8);
+  // The folder's branch has one, which its tasks share: the box of the open task shows it, their rows don't.
+  s.gits["C:\\code\\shop"] = { ...s.gits["C:\\code\\shop"], branch: "fix/tax", default: "main" };
+  s.github.prs.push({ n: 9, folder: "C:\\code\\shop", branch: "fix/tax", state: "closed" }, { n: 10, folder: "C:\\code\\shop", branch: "fix/tax", state: "open" });
+  assert.equal(VR.pullOf(s, at("C:\\code\\shop")), null);
+  assert.equal(VR.branchPull(s, at("C:\\code\\shop")).n, 10);
+  assert.equal(VR.against(s, at("C:\\code\\shop")), "vs main");
+  s.gits["C:\\code\\shop"].branch = "main";
+  assert.equal(VR.branchPull(s, at("C:\\code\\shop")), null, "the default branch has no pull request of its own");
+  assert.equal(VR.against(s, at("C:\\code\\shop")), "not committed");
+  assert.equal(VR.branchPull(s, at("C:\\v\\worktrees\\shop-aa\\fix")).n, 7);
+  const ran = command => ({ content: [{ type: "tool", name: "shell", state: { status: "completed", input: { command } } }] }), used = (...msgs) => VR.usedGitHub({ msgs });
+  assert.ok(used({ kind: "user" }, ran('git add -A && git commit -m "x" && git push -u origin fix/tax')));
+  assert.ok(used({ kind: "user" }, ran("gh pr create --fill")));
+  assert.ok(!used(ran("gh pr create --fill"), { kind: "user" }, ran("npm test")), "an earlier turn");
+  same(VR.deltaOf(s, at("C:\\v\\worktrees\\shop-aa\\fix")), { a: 3, d: 1 });
+  assert.equal(VR.shortPath("C:\\Users\\me\\code", "C:\\Users\\me"), "~/code");
+});
+
+test("tools say what they did, in opencode's own shapes", () => {
+  const t = (name, input, text, metadata, status = "completed") => ({ name, state: { status, input, content: [{ text }], metadata } }), dir = "C:\\code\\shop";
+  const line = x => { const { verb, what } = VR.toolTitle(dir, x); return `${verb} ${what} ${VR.toolResult(dir, x).detail || ""}`.trim(); };
+  assert.equal(line(t("read", { path: "C:\\code\\shop\\a.js" }, "Read file C:\\code\\shop\\a.js, lines 1-2\n1: one\n2:   two")), "Read a.js 2 lines");
+  const grep = t("grep", { pattern: "foo" }, "Found 3 matches\nC:\\code\\shop\\src\\a.ts:\n  Line 2: foo(1)\n\n  Line 3:   foo(2)\n\n\nC:\\code\\shop\\b.ts:\n  Line 1: foo(3)\n", { matches: 3 });
+  assert.equal(line(grep), "Searched for foo 3 results in 2 files");
+  same(VR.toolResult(dir, grep).out, ["src/a.ts:2  foo(1)", "src/a.ts:3  foo(2)", "b.ts:1  foo(3)"]);
+  assert.equal(line(t("write", { path: "C:\\code\\shop\\n.js", content: "a\nb\n" }, "Created file successfully: n.js", {})), "Added n.js");
+  same(VR.toolDelta(t("write", { content: "a\nb\n" }, "Created file successfully: n.js", {})), { a: 2, d: 0 });
+  assert.equal(VR.toolDelta(t("write", { content: "a\n" }, "Wrote file successfully: n.js", {})), null, "what a rewrite changed isn't known");
+  assert.equal(line(t("shell", { command: "npm test" }, "\u001b[32m14 passed\u001b[0m\n", { exit: 0 })), "Ran npm test 14 passed");
+  assert.equal(line(t("shell", { command: "npm test" }, "3 passed\n2 failed\n", { exit: 1 })), "Ran npm test 2 failed");
+  assert.equal(line(t("shell", { command: "x" }, "", { exit: 3 })), "Ran x exit code 3");
+});
+
+test("a quota is short for the model's own GPU, not for its tier's smallest", () => {
+  const big = { types: ["g7.4xlarge"] }, small = { types: ["g7.2xlarge", "g7.4xlarge"] };
+  const scores = { quotas: { r: { vcpus: 8, asked: 16, url: "u" }, unread: { vcpus: null } }, vcpus: { "g7.2xlarge": 8, "g7.4xlarge": 16 } };
+  assert.deepEqual({ ...VR.quotaShort(scores, big, "r") }, { have: 8, need: 16, asked: 16, url: "u" });
+  assert.equal(VR.quotaShort(scores, small, "r"), null);
+  assert.equal(VR.quotaShort(scores, big, "unread"), null);
+  assert.equal(VR.quotaShort({ ...scores, vcpus: {} }, big, "r"), null);
+});
+
+test("a tier's model is one that the region's quota allows", () => {
+  const model = (id, family, tier, type) => ({ id, family, tier, types: [type] });
+  const models = [model("q1", "Qwen", "premium", "big"), model("q5", "Qwen", "premium", "small"), model("m1", "Muse", "premium", "big"), model("m5", "Muse", "premium", "small"), model("t", "Qwen", "team", "big")];
+  const scores = { quotas: { low: { vcpus: 8 }, high: { vcpus: 16 }, none: { vcpus: 0 } }, vcpus: { big: 16, small: 8 } };
+  const fit = (now, tier, region) => VR.fitModel(models, scores, models.find(m => m.id === now), tier, region).id;
+  assert.equal(fit("m1", "premium", "high"), "m1");
+  assert.equal(fit("m1", "premium", "low"), "m5", "the same family first");
+  assert.equal(fit("t", "premium", "low"), "q5");
+  assert.equal(fit("t", "premium", "high"), "q1");
+  assert.equal(fit("m1", "premium", "none"), "m1", "none is allowed");
+  assert.equal(fit("m1", "team", "low"), "t");
+});
+
+test("the setup starts from what the quota allows", () => {
+  const model = (id, tier, type) => ({ id, family: "Muse", tier, types: [type] });
+  const setup = { deployed: false, region: "a", tiers: [{ id: "budget" }, { id: "premium" }], regions: [{ id: "a" }, { id: "b" }, { id: "ca-central-1" }], models: [model("b1", "budget", "g6"), model("p1", "premium", "big"), model("p5", "premium", "small")] };
+  const at = score => ({ a: { score }, b: { score: 9 }, "ca-central-1": { score: 1 } });
+  const scores = (a, b, ca) => ({ types: { g6: at(3), big: at(3), small: at(3) }, vcpus: { g6: 16, big: 16, small: 8 }, quotas: { a: { vcpus: a }, b: { vcpus: b }, "ca-central-1": { vcpus: ca } } });
+  const go = (s, best, more) => { const r = VR.suggest(setup, s, { model: "p1", region: "a", canada: false, ...more }, best); return r && r.region + " " + r.model; };
+  assert.equal(go(scores(8, 16, 0), false), "a p5", "less context before another region");
+  assert.equal(go(scores(8, 16, 0), true), "b p1", "the first time, where AWS has it");
+  assert.equal(go(scores(0, 8, 0), false), "b p5");
+  assert.equal(go(scores(0, 16, 32), false, { canada: true }), "ca-central-1 p1");
+  assert.equal(go(scores(0, 0, 0), true), null);
+  assert.equal(VR.quotaWanted(setup, scores(8, 8, 8)), 16);
+  assert.equal(VR.quotaWanted(setup, null), 0);
+});
+
+test("Vramless's models come first, and only the catalog's from Bedrock", () => {
+  const m = (providerID, id) => ({ providerID, id, name: id });
+  const models = [m("opencode", "free"), m("vramless", "gpu"), m("vramless", "vramless/ergo"), m("local", "mine"), m("amazon-bedrock", "us.amazon.ergo-1.0"),
+    m("amazon-bedrock", "global.kimi"), m("amazon-bedrock", "us.kimi"), m("amazon-bedrock", "eu.kimi"), m("amazon-bedrock", "us.other")];
+  const s = { gpu: true, models: [{ id: "gpu-1m", served: "gpu" }], frontier: [{ id: "ergo", served: "vramless/ergo", name: "Amazon Ergo 1.0" }],
+    bedrock: [{ id: "ergo", name: "Amazon Ergo 1.0", ids: ["us.amazon.ergo-1.0"] }, { id: "kimi", name: "Kimi", ids: ["us.kimi", "global.kimi"] }, { id: "gone", name: "Gone", ids: ["us.gone"] }] };
+  const ids = x => Object.values(x).map(l => l.map(m => m.id));
+  same(ids(VR.modelGroups(s, models)), [["gpu", "vramless/ergo", "us.kimi"], ["free", "mine"]]);
+  same(ids(VR.modelGroups(null, models.slice(0, 1).concat(models.slice(3)))), [[], ["free", "mine"]], "before the setup is read");
+  const start = (model, def) => (VR.startModel({ setup: s, models, prefs: { model }, defaultModel: def }) || {}).id;
+  assert.equal(start(m("local", "mine"), null), "mine");
+  assert.equal(start(m("amazon-bedrock", "us.other"), m("opencode", "free")), "gpu", "neither a hidden one nor one that opencode hosts");
+  assert.equal(start(null, m("amazon-bedrock", "us.other")), "gpu");
+});
+
+test("a place is the best scored type, then the cheapest", () => {
+  const scores = { types: { g6: { r: { score: 9, price: 2 } }, gr6: { r: { score: 9, price: 1 } } } };
+  assert.equal(VR.place(scores, setup.models[0], "r").type, "gr6");
+  assert.equal(VR.place(scores, setup.models[0], "nowhere"), null);
+  assert.equal(VR.bestPlace([null, { score: 0 }]), null);
+  assert.equal(VR.placeName(setup), "Budget in Oregon");
+});
+
+test("the agent's question form is always off, and the access is still read back", () => {
+  for (const a of VR.ACCESS) {
+    const rules = VR.rulesOf(a.id);
+    assert.ok(rules.some(r => r.action === "question" && r.effect === "deny"));
+    assert.equal(VR.accessOf(rules), a.id);
+  }
+});
+
+test("what the agent thinks is its last whole sentence, without its markup", () => {
+  const say = (text, open) => ({ kind: "assistant", content: [{ type: "reasoning", ord: 0, text, open }] });
+  const of = (...msgs) => VR.thoughtOf({ msgs });
+  assert.equal(of(), "");
+  assert.equal(of(say("I need to look at the", true)), "", "nothing until a sentence is whole");
+  assert.equal(of(say("I need to look at `state.js` first. Then the te", true)), "I need to look at state.js first.");
+  assert.equal(of(say("I need to look at the file. Then the tests", false)), "Then the tests", "the end of a finished thought counts");
+  assert.equal(of(say("**Checking the tests**\n\nThey cover e.g. rounding. Okay. ", true)), "They cover e.g. rounding.");
+  assert.equal(of(say("1. Read the whole file\n2. Fix the total", false)), "Fix the total");
+  assert.equal(of(say("The total is wrong here:\n```js\nReturn the sum. Now.\nconst a = 1;", true)), "The total is wrong here:", "code isn't a thought");
+  assert.equal(of(say("我需要先检查测试文件。然后修", true)), "我需要先检查测试文件。");
+  assert.equal(of(say("The first step is done.", false), say("Now", true)), "The first step is done.", "the last one stays until there is a new one");
+  assert.equal(of(say("An old thought of before.", false), { kind: "user", text: "Go on" }), "", "a new message starts afresh");
+});
+
+test("the subagents of a task: at work first, and on in the background after their call", () => {
+  const { state, sid, task } = replay();
+  const send = (type, d) => VR.applyEvent(state, { type, data: d });
+  const call = (id, description, status, child) => ({ type: "tool", id, name: "subagent", state: { status, input: { description, agent: "explore" }, content: [], metadata: child ? { sessionID: child } : null } });
+  task.running = true;
+  task.msgs = [{ kind: "assistant", id: "m", content: [call("a", "First", "running"), call("b", "Second", "completed", "kid"), call("c", "Third", "error")] }];
+  const now = () => VR.agentsOf(state, task).map(a => a.name + " " + a.state).join(", ");
+  assert.equal(now(), "First running, Third failed, Second done");
+  send("session.created", { sessionID: "kid", parentID: sid });
+  send("session.execution.started", { sessionID: "kid" });
+  assert.equal(now(), "Second running, First running, Third failed");
+  send("session.execution.succeeded", { sessionID: "kid" });
+  task.running = false;
+  assert.equal(now(), "Third failed, Second done, First failed", "a call that never ended was stopped with its task");
+  const asked = { type: "tool", id: "d", name: "subagent", state: { status: "completed", input: { prompt: "Find them" }, content: [{ type: "text", text: "DO NOT poll" }], metadata: { sessionID: "kid", status: "running" } } };
+  same(VR.toolResult("", asked), { out: ["Find them"] }, "the notes for the model aren't shown");
+});
+
+test("the first run: who gets it, its steps, and what each still needs", () => {
+  const S = { setup: { configured: false, deployed: false }, projects: [], programs: [], account: null, github: null, guide: "hello" };
+  assert.ok(VR.isNew(S));
+  assert.ok(!VR.isNew({ ...S, setup: null }), "the settings couldn't be read");
+  assert.ok(!VR.isNew({ ...S, setup: { configured: true, deployed: false } }));
+  assert.ok(!VR.isNew({ ...S, setup: { configured: false, deployed: true } }));
+  assert.ok(!VR.isNew({ ...S, projects: ["/shop"] }));
+  const steps = s => { const out = []; for (let at = s.guide; at; at = VR.nextStep({ ...s, guide: at })) out.push(at); return out.join(" "); };
+  assert.equal(steps({ ...S, account: { account: "9012" } }), "hello tools aws github gpu");
+  assert.equal(steps(S), "hello tools aws github", "a GPU needs an AWS account");
+  const p = (name, state) => ({ name, state }), done = (id, x) => VR.stepDone({ ...S, ...x }, id);
+  assert.ok(!done("tools"), "nothing is known yet");
+  assert.ok(!done("tools", { programs: [p("opencode", "ready"), p("gh", "missing"), p("git", "ready")] }));
+  assert.ok(done("tools", { programs: [p("opencode", "ready"), p("gh", "ready"), p("git", "ready")] }));
+  same(VR.toolsOf([p("gh", "ready"), p("git", "ready"), p("opencode", "missing")]).map(x => x.name), ["opencode", "gh"]);
+  same(VR.toolsOf([p("git", "missing"), p("opencode", "ready")]).map(x => x.name), ["opencode", "git"]);
+  assert.ok(!done("aws") && !done("aws", { account: { account: "", problem: "x" } }) && done("aws", { account: { account: "9012" } }));
+  assert.ok(!done("github") && !done("github", { github: { sign_in: true } }) && !done("github", { github: { problem: "offline" } }) && done("github", { github: { repos: [] } }));
+});
+
+test("a start of the GPU is a bar: its steps, its bytes, and never backwards", () => {
+  const walk = steps => { let was = null; return steps.map(b => (was = VR.bootFill(was, b))); };
+  const plain = walk([{ step: "aws" }, { step: "gpu" }, { step: "boot", seconds: 0 }, { step: "boot", seconds: 90 }, { step: "files", seconds: 60 }, { step: "files", copied: 1e9, total: 20e9 }, { step: "files", copied: 20e9, total: 20e9 }, { step: "load", seconds: 3600 }]);
+  plain.forEach((b, i) => assert.ok(!i || b.fill >= plain[i - 1].fill, `${i} went back`));
+  assert.ok(plain.at(-1).fill <= 1 && plain[5].fill === plain[4].fill, "few bytes don't take back what the time gave");
+  assert.equal(plain[5].text, "Downloading the model, 1.0 of 20.0 GB");
+  assert.equal(`${plain[1].step}/${plain[1].of} ${plain[1].text}`, "2/5 Waiting for a GPU");
+  const first = walk([{ step: "aws" }, { step: "copy", first: true, copied: 10e9, total: 20e9 }, { step: "gpu", first: true, refused: "capacity" }, { step: "load", first: true }]);
+  assert.equal(first.map(b => b.step + "/" + b.of).join(" "), "1/5 2/6 3/6 6/6");
+  assert.equal(first[1].fill, .25);
+  assert.equal(first[2].text, "No GPU free at AWS, still asking");
+  assert.equal(VR.bootBar({ step: "gpu", refused: "last" }).text, "Waiting for your last GPU to turn off");
+  assert.equal(VR.bootBar({ step: "load", crashes: 1 }).text, "The model crashed, trying again");
+  assert.ok(VR.bootFill(plain.at(-1), { step: "gpu" }).fill < .1, "AWS took the machine away");
+});
+
+test("a new task never starts on a model that opencode hosts, unless the person chose it", () => {
+  const m = (providerID, id) => ({ providerID, id, name: id, enabled: true }), hosted = m("opencode", "big-pickle"), gpu = m("vramless", "qwen4-35b"), mine = m("local", "mine");
+  const state = (models, defaultModel, model = null) => ({ setup: { configured: true, models: [], frontier: [], bedrock: [] }, models, defaultModel, prefs: { model } });
+  assert.equal(VR.startModel(state([hosted], hosted)), null, "a new folder's first answer");
+  same(VR.startModel(state([gpu, hosted], hosted)), { providerID: "vramless", id: "qwen4-35b" });
+  same(VR.startModel(state([mine, hosted], hosted)), { providerID: "local", id: "mine" });
+  same(VR.startModel(state([gpu, hosted], gpu, { providerID: "opencode", id: "big-pickle" })), { providerID: "opencode", id: "big-pickle" });
+  assert.ok(!VR.modelsWhole({ configured: true }, []) && !VR.modelsWhole({ configured: true }, [hosted, mine]) && VR.modelsWhole({ configured: true }, [hosted, gpu]));
+  assert.ok(!VR.modelsWhole({ configured: false }, [hosted]) && VR.modelsWhole({ configured: false }, [hosted, mine]));
+});
+
+test("a task is settled by hand or by its merge, until it is taken up again", () => {
+  const dir = "C:\\v\\worktrees\\shop-aa\\fix", t = { location: { directory: dir }, metadata: {}, msgs: [], asks: [], archived: 0 };
+  const s = stateWith({ projects: ["C:\\code\\shop"], gits: { "C:\\code\\shop": { copies: "C:\\v\\worktrees\\shop-aa" }, [dir]: { branch: "fix/total", copy: true } }, github: { prs: [{ n: 7, folder: "C:\\code\\shop", branch: "fix/total", state: "open" }] } });
+  assert.equal(VR.isSettled(s, t), false);
+  assert.equal(VR.isSettled(s, { ...t, archived: 5 }), true);
+  assert.equal(VR.isSettled(s, { ...t, archived: 5, running: true }), false, "one that works is never hidden");
+  s.github.prs[0].state = "merged";
+  assert.equal(VR.isSettled(s, t), true);
+  assert.equal(VR.isSettled(s, { ...t, metadata: { vramless: { active: true } } }), false);
+  s.tasks = { a: Object.assign(t, { id: "a" }) };
+  VR.applyEvent(s, { type: "session.archived", created: 9, data: { sessionID: "a" } });
+  assert.equal(t.archived, 9);
+  VR.applyEvent(s, { type: "session.unarchived", created: 10, data: { sessionID: "a" } });
+  assert.equal(t.archived, 0);
+});
+
+test("a task shows the default branch until its agent makes one", () => {
+  const t = { location: { directory: "/w/fix" }, metadata: {}, msgs: [], asks: [] }, s = stateWith({ projects: ["/shop"], gits: { "/shop": { copies: "/w" }, "/w/fix": { branch: "", detached: true, default: "main", copy: true } } });
+  s.github = { prs: [{ n: 1, folder: "/shop", branch: "main", state: "merged" }] };
+  assert.equal(VR.branchOf(s, t), "main");
+  assert.equal(VR.pullOf(s, t), null, "a pull request from someone's main isn't this task's");
+  s.gits["/w/fix"] = { branch: "fix/total", default: "main", copy: true };
+  assert.equal(VR.branchOf(s, t), "fix/total");
+});
+
+test("only a branch command in the task's own folder is the app's to answer", () => {
+  const command = "git switch -c fix/total", req = { action: "shell", resources: [command], source: { type: "tool", id: "c1" } };
+  const t = input => ({ location: { directory: "/w/fix" }, asks: [], msgs: [{ kind: "assistant", content: [{ type: "tool", id: "c1", state: { input } }] }] });
+  assert.equal(VR.branchAsk(t({ command }), req), command);
+  assert.equal(VR.branchAsk(t({ command, workdir: "/w/fix" }), req), command);
+  assert.equal(VR.branchAsk(t({ command, workdir: "/other" }), req), null);
+  assert.equal(VR.branchAsk(t({ command: command + " && x" }), req), null);
+  assert.equal(VR.branchAsk({ ...t({ command }), msgs: [] }, req), null, "a command that isn't seen is asked");
+  assert.equal(VR.branchAsk(t({ command }), { ...req, resources: [command, "x"] }), null);
+});
+
+test("a gateway that is starting isn't shown as an error", () => {
+  const retry = "ECONNREFUSED: Unable to connect. Is the computer able to access the url?";
+  assert.equal(VR.retryText({ model: { providerID: "vramless", id: "x" }, retry }), "Connecting to your models");
+  assert.equal(VR.retryText({ model: { providerID: "local", id: "x" }, retry }), "Trying again: " + retry);
+  assert.equal(VR.retryText({ model: { providerID: "vramless", id: "x" }, retry: "Too many requests" }), "Trying again: Too many requests");
+});
+
+test("the efforts are the model's own", () => {
+  const same = (a, b) => assert.equal(JSON.stringify(a), JSON.stringify(b)); // the page has its own Array
+  const models = [["vramless", "muse", ["high", "low", "medium", "xhigh"]], ["vramless", "qwen", ["high", "low", "none", "xhigh"]], ["amazon-bedrock", "ergo", []], ["local", "odd", ["turbo", "default", "low"]]]
+    .map(([providerID, id, v]) => ({ providerID, id, variants: v.map(id => ({ id })) }));
+  const m = i => ({ providerID: models[i].providerID, id: models[i].id }), names = i => VR.effortsOf(models, m(i)).map(e => e.name);
+  same(names(0), ["Default", "Low", "Medium", "High", "Extra high"]);
+  same(names(1), ["Default", "Off", "Low", "High", "Extra high"]);
+  same(names(2), []);
+  same(names(3), ["Default", "Low", "Turbo"]);
+  assert.equal(VR.effortsOf(models, { providerID: "vramless", id: "gone" }), null);
+  assert.equal(VR.effortsOf(models, null), null);
+  same(VR.withEffort(models, m(0), "medium"), { ...m(0), variant: "medium" });
+  // Qwen4 has no medium, and opencode would refuse the message.
+  same(VR.withEffort(models, { ...m(1), variant: "medium" }, "medium"), m(1));
+  same(VR.withEffort(models, m(3), "default"), m(3));
+  const text = (i, value) => VR.effortText(VR.effortsOf(models, m(i)), value);
+  same([text(0, "xhigh"), text(1, "none"), text(1, "medium"), text(0, "none")], ["Extra high effort", "No thinking", "Default effort", "Default effort"]);
+});
+
+test("a message keeps its pictures and the files it mentions", () => {
+  same(VR.userMsg("m1", { text: "See @a.js", files: [{ data: "AAAA", mime: "image/png", name: "x.png" }, { data: "", mime: "text/plain", name: "a.js", mention: { start: 4, end: 9, text: "@a.js" } }] }),
+    { kind: "user", id: "m1", text: "See @a.js", pics: [{ name: "x.png", uri: "data:image/png;base64,AAAA" }], files: ["a.js"], skills: [] });
+  same(VR.userMsg("m2", {}), { kind: "user", id: "m2", text: "", pics: [], files: [], skills: [] });
+});
+
+test("undo hides a message and what follows until it comes back or is replaced", () => {
+  const edit = { type: "tool", id: "c", name: "edit", state: { status: "completed", input: {}, content: [], metadata: { files: [{ additions: 2, deletions: 1 }] } } };
+  const fresh = () => { const s = VR.newState(); s.tasks.s = { id: "s", asks: [], syncedAt: 0, msgs: [{ kind: "user", id: "u1", text: "a" }, { kind: "assistant", id: "a1", content: [] }, { kind: "user", id: "u2", text: "b" }, { kind: "assistant", id: "a2", content: [edit] }] }; return s; };
+  const s = fresh(), t = s.tasks.s, ev = (type, data) => VR.applyEvent(s, { type, created: 9, data: { sessionID: "s", ...data } });
+  assert.equal(VR.undone(t), null);
+  ev("session.revert.staged", { revert: { messageID: "u2", files: [{ file: "x" }] } });
+  same(VR.shownMsgs(t).map(m => m.id), ["u1", "a1"]);
+  same(VR.undone(t), { n: 1, files: 1, kept: false });
+  t.revert = { messageID: "u2", files: [] };
+  assert.equal(VR.undone(t).kept, true, "files had changed and none came back");
+  ev("session.revert.cleared", {});
+  assert.equal(VR.shownMsgs(t).length, 4);
+  ev("session.revert.staged", { revert: { messageID: "u2" } });
+  ev("session.revert.committed", { to: "u2" });
+  same(t.msgs.map(m => m.id), ["u1", "a1"]);
+  t.revert = { messageID: "gone" };
+  assert.equal(VR.shownMsgs(t).length, 2, "a message that isn't there hides nothing");
+});
+
+test("how full the conversation is", () => {
+  const s = VR.newState(), big = { providerID: "v", id: "big", limit: { context: 1000000 } }, small = { providerID: "v", id: "small", limit: { context: 100000 } };
+  s.models = [big, small, { providerID: "v", id: "unknown" }];
+  const answer = (id, input) => ({ kind: "assistant", id, content: [], model: { providerID: "v", id: "small" }, tokens: { input, output: 500, reasoning: 100, cache: { read: 9000, write: 400 } } });
+  const t = { msgs: [answer("a1", 40000), { kind: "assistant", id: "a2", content: [], tokens: null }], model: { providerID: "v", id: "small" } };
+  same(VR.contextOf(s, t), { used: 50000, limit: 100000, share: .5 });
+  same(VR.contextOf(s, { ...t, model: { providerID: "v", id: "big" } }), { used: 50000, limit: 1000000, share: .05 });
+  assert.equal(VR.contextOf(s, { ...t, model: { providerID: "v", id: "unknown" } }), null);
+  assert.equal(VR.contextOf(s, { ...t, msgs: [...t.msgs, { kind: "compaction", status: "completed", content: [] }] }), null, "not known right after a summary");
+  assert.equal(VR.contextOf(s, { ...t, msgs: [...t.msgs, { kind: "compaction", status: "failed", content: [] }] }).used, 50000);
+  same([950, 42010, 1000000, 1550000].map(VR.tokens), ["950", "42k", "1M", "1.6M"]);
+});
+
+test("the files @ offers and the ones a text mentions", () => {
+  same(VR.atWord("see @src/to", 11), { start: 4, query: "src/to", kind: "file" });
+  same(VR.atWord("@", 1), { start: 0, query: "", kind: "file" });
+  assert.equal(VR.atWord("me@home", 7), null);
+  assert.equal(VR.atWord("@a b", 4), null);
+  same(VR.mentions("in @a.json and @a.js, or @b.js", ["a.js", "b.js", "c.js"]), [{ path: "a.js", start: 15, end: 20, text: "@a.js" }, { path: "b.js", start: 25, end: 30, text: "@b.js" }]);
+  assert.equal(VR.mentions("see @a.js.", ["a.js"]).length, 1, "the end of a sentence");
+  assert.equal(VR.fileURL("C:\\work\\my shop\\", "src/a#b.js"), "file:///C:/work/my%20shop/src/a%23b.js");
+  assert.equal(VR.fileURL("/w/shop", "a.js"), "file:///w/shop/a.js");
+});
+
+test("Start building is offered once the plan is there", () => {
+  const plan = { kind: "assistant", id: "a", agent: "plan", content: [{ type: "text", text: "Do it" }] }, t = { agent: "plan", running: false, asks: [], msgs: [{ kind: "user", id: "u", text: "x" }, plan] };
+  assert.equal(VR.planned(t), true);
+  for (const other of [{ agent: "build" }, { running: true }, { asks: [{}] }, { msgs: [t.msgs[0]] }, { msgs: [...t.msgs, t.msgs[0]] }, { revert: { messageID: "u" } }, { msgs: [{ ...plan, error: {} }] }, { msgs: [{ ...plan, agent: "build" }] }, { msgs: [] }])
+    assert.equal(VR.planned({ ...t, ...other }), false, JSON.stringify(other));
+});
+
+test("a comment on a line names the file, the line and the code", () => {
+  assert.equal(VR.remarkText({ file: "src/a.js", line: 3, side: "+", code: "  let a;" }, "Why?"), "src/a.js:3\n> let a;\n\nWhy?");
+  assert.equal(VR.remarkText({ file: "a.js", line: 3, side: "-", code: "" }, "Keep it"), "a.js:3 (a line you removed)\n> (an empty line)\n\nKeep it");
+});
+
+test("which models read pictures", () => {
+  const s = VR.newState();
+  s.models = [{ providerID: "v", id: "a", capabilities: { input: ["text", "image"] } }, { providerID: "v", id: "b", capabilities: { input: ["text"] } }, { providerID: "v", id: "c" }];
+  same(["a", "b", "c", "d"].map(id => VR.seesPictures(s, { providerID: "v", id })), [true, false, false, false]);
+});
+
+test("who really answered comes from the gateway, not from what was asked", () => {
+  const s = VR.newState(), V = id => ({ providerID: "vramless", id });
+  s.setup = { gpu: true, models: [{ id: "muse-1", served: "vramless/muse", family: "Muse Glimmer", brand: "muse" }], frontier: [{ id: "ergo", served: "vramless/ergo", name: "Amazon Ergo 1.0" }], bedrock: [{ id: "kimi", name: "Kimi K3.1", ids: ["us.moonshot.kimi"] }] };
+  s.models = [{ providerID: "opencode", id: "free", name: "Free one" }];
+  const m = (id, created, completed) => ({ model: V(id), time: { created, completed } });
+  const t = { answered: [{ at: 1000, until: 2000, backend: "bedrock", model: "ergo", reason: "cold" }, { at: 2300, until: 2400, backend: "gpu", model: "" }, { at: 5000, until: 7000, backend: "gpu", model: "" }] };
+  same(VR.whoAnswered(s, t, m("vramless/muse", 990, 2010)), { name: "Amazon Ergo 1.0", logo: "amazon", why: "Answered because your GPU was off" });
+  assert.equal(VR.whoAnswered(s, t, m("vramless/muse", 990, 2290)).name, "Amazon Ergo 1.0", "its command ran on after the answer, and the next request came at once");
+  same(VR.whoAnswered(s, t, m("vramless/muse", 4990, 7010)), { name: "Muse Glimmer", logo: "muse", why: "On your GPU" });
+  assert.equal(VR.whoAnswered(s, t, m("vramless/muse", 9000, 9900)), null, "the GPU's model was asked for, and nobody knows who answered");
+  assert.equal(VR.whoAnswered(s, {}, m("vramless/ergo", 9000, 9900)).name, "Amazon Ergo 1.0");
+  assert.equal(VR.whoAnswered(s, t, { model: { providerID: "amazon-bedrock", id: "us.moonshot.kimi" } }).name, "Kimi K3.1");
+  assert.equal(VR.whoAnswered(s, t, { model: { providerID: "opencode", id: "free" } }).name, "Free one");
+  same(VR.whoAll(s, t, [m("vramless/muse", 990, 2010), m("vramless/muse", 4990, 7010), m("vramless/muse", 4990, 7010)]).map(w => w.name), ["Amazon Ergo 1.0", "Muse Glimmer"]);
+});
+
+test("the GPU's last minutes", () => {
+  const g = (left, full, more) => ({ state: "ready", idle_left: left, left, full, ...more });
+  same([[181, 1800], [180, 1800], [76, 300], [75, 300], [0, 300]].map(([l, f]) => VR.soonOff(g(l, f))), [false, true, false, true, false]);
+  assert.equal(VR.soonOff(g(60, 1800, { state: "stopping" })), false);
+  assert.equal(VR.soonOff(g(60, 1800, { idle_left: undefined })), false, "busy");
+});
+
+test("the daily limit warns, or blocks until the person goes on", () => {
+  const s = VR.newState(), noon = Date.UTC(2026, 11, 29, 12);
+  s.gpu = { today_usd: 5.2 };
+  assert.equal(VR.limitOf(s, noon).over, false, "no limit");
+  s.prefs.limit = 5;
+  same(VR.limitOf(s, noon), { limit: 5, spent: 5.2, over: true, blocks: false });
+  s.prefs.limit_stop = true;
+  assert.equal(VR.limitOf(s, noon).blocks, true);
+  s.passed = "2026-12-29";
+  assert.equal(VR.limitOf(s, noon).blocks, false);
+  assert.equal(VR.limitOf(s, noon + 864e5).blocks, true, "the next day asks again");
+  s.gpu = { today_usd: null };
+  assert.equal(VR.limitOf(s, noon + 864e5).over, false, "a cost that isn't known");
+  same([{ providerID: "vramless" }, { providerID: "amazon-bedrock" }, { providerID: "opencode" }, null].map(VR.costs), [true, true, false, false]);
+});
+
+test("only the copies of settled tasks can be removed", () => {
+  const s = VR.newState ? VR.newState() : JSON.parse(JSON.stringify(VR.state));
+  const task = (id, directory, archived) => ({ id, msgs: [], asks: [], location: { directory }, archived, metadata: {}, running: false });
+  s.tasks = { a: task("a", "/c/shop/a", 1), b: task("b", "/c/shop/b", 0), c: task("c", "/c/shop/c", 1), d: task("d", "/c/shop/c", 0), e: task("e", "/home/shop", 1) };
+  s.copies = ["a", "b", "c", "x"].map(n => ({ dir: "/c/shop/" + n, bytes: 2e9 }));
+  assert.deepEqual(JSON.parse(JSON.stringify(VR.spareCopies(s))), { dirs: ["/c/shop/a"], bytes: 2e9 });
+  assert.equal(VR.size(2.34e9) + VR.size(5.2e6) + VR.size(10), "2.3 GB5 MB1 MB");
+});
+
+test("the row about a new version", () => {
+  const row = more => { const r = VR.updateRow({ version: "v0.7.0", url: "https://x", ...more }); return [r.text, r.does]; };
+  assert.deepEqual(row({}), ["Vramless 0.7.0 is out", "open"]);
+  assert.deepEqual(row({ install: true }), ["Update to Vramless 0.7.0", "install"]);
+  assert.deepEqual(row({ install: true, state: "downloading", done: 340, total: 1000 }), ["Downloading Vramless 0.7.0 · 34%", null]);
+  assert.deepEqual(row({ install: true, state: "downloading" }), ["Downloading Vramless 0.7.0", null]);
+  assert.deepEqual(row({ install: true, state: "installing" }), ["Installing Vramless 0.7.0", null]);
+  assert.deepEqual(row({ install: true, state: "installed" }), ["Restart to finish the update", "restart"]);
+  assert.deepEqual(row({ install: true, state: "failed", problem: "no" }), ["Get Vramless 0.7.0 from its page", "open"]);
+});
+
+test("the skills / offers and the ones a text asks for", () => {
+  same(VR.slashWord("/rel", 4), { start: 0, query: "rel", kind: "skill" });
+  same(VR.slashWord("use /", 5), { start: 4, query: "", kind: "skill" });
+  for (const text of ["src/a", "/usr/bin", "1/2", "a /b c"]) assert.equal(VR.slashWord(text, text.length), null, text);
+  const list = VR.ownSkills([{ id: "report", name: "Report", path: "skill://report/SKILL.md" }, { id: "release", name: "release", path: "/p/SKILL.md" }, { id: "a11y", name: "Pre-release checks", path: "/q/SKILL.md" }]);
+  same(list.map(s => s.id), ["a11y", "release"], "opencode's own aren't offered");
+  same(VR.findSkills(list, "Rel").map(s => s.id), ["release", "a11y"], "what starts with it comes first");
+  const asks = text => VR.skillsIn(text, list).map(s => [s.text, s.start, s.end]);
+  same(asks("/release now, then /a11y."), [["/release", 0, 8], ["/a11y", 19, 24]]);
+  same(asks("/release /release"), [["/release", 0, 8]], "once");
+  same(asks("ls /release/x, a/release and /releases, /report"), []);
+  assert.equal(VR.skillName("  Notes de Publi\u00e9e! v2 "), "notes-de-publiee-v2");
+  assert.equal(VR.skillName("!?"), "");
+  same(VR.userMsg("m", { text: "/release", skills: [{ id: "release" }] }).skills, ["release"]);
+});
+
+test("a skill the agent read is named", () => {
+  same(VR.toolTitle("/p", { name: "skill", state: { status: "completed", input: { id: "x" }, metadata: { name: "Release" } } }), { verb: "Used the skill", what: "Release" });
+  same(VR.toolTitle("/p", { name: "skill", state: { status: "running", input: { id: "x" } } }), { verb: "Reading the skill", what: "x" });
+});
+
+test("the pull requests # offers and the ones a text names", () => {
+  same(VR.wordAt("see (#12", 8), { start: 5, query: "12", kind: "pull" });
+  for (const text of ["a#1", "##", "# T", "#a b"]) assert.equal(VR.hashWord(text, text.length), null, text);
+  assert.equal(VR.wordAt("@a", 2).kind + VR.wordAt("/a", 2).kind, "fileskill");
+  const p = (n, title, state, draft) => ({ n, title, state, draft: !!draft, branch: "b" + n, into: "main", url: "https://x/" + n });
+  const list = [p(82, "The app", "open", true), p(81, "Fix total", "merged"), p(8, "Old total", "closed"), p(80, "Total again", "open")];
+  same(list.map(VR.prKind), ["draft", "closed", "closed", "open"]);
+  same(VR.findPulls(list, "").map(x => x.n), [80, 82, 81, 8], "what is open comes first");
+  same(VR.findPulls(list, "8").map(x => x.n), [8, 80, 81, 82]);
+  same(VR.findPulls(list, "TOTAL").map(x => x.n), [80, 81, 8]);
+  same(VR.pullsIn("Like #81, (#8) and #81 again, not #800, a#80 or #80px", list).map(x => [x.text, x.start, x.end]), [["#81", 5, 8], ["#8", 11, 13]]);
+  assert.match(VR.pullNote(VR.pullsIn("#82", list)), /- #82 "The app": a draft, branch b82 into main, https:\/\/x\/82\n/);
+});

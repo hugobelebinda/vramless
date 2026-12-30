@@ -428,6 +428,33 @@ func (s *Source) Endpoint() (baseURL, certSHA256 string, ok bool) {
 	return s.url(s.ip) + "/v1", s.pinned, true
 }
 
+// Keep restarts the idle clock of a polled instance's agent, so that it stays
+// on for another whole idle timeout. The agent counts every POST under /v1 as
+// use, whatever its answer; this one has no work for the model.
+func (s *Source) Keep(ctx context.Context, i Instance, key string) error {
+	s.pollMu.Lock()
+	defer s.pollMu.Unlock()
+	if s.health == nil || i.PublicIP == "" {
+		return errors.New("wake/asg: the agent hasn't answered yet")
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, s.url(i.PublicIP)+"/v1/models", strings.NewReader("{}"))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Authorization", "Bearer "+key)
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := s.health.Do(req)
+	if err != nil {
+		return fmt.Errorf("POST /v1/models: %w", err)
+	}
+	_ = resp.Body.Close()
+	switch resp.StatusCode {
+	case http.StatusUnauthorized, http.StatusForbidden, http.StatusServiceUnavailable: // not counted
+		return fmt.Errorf("POST /v1/models: HTTP %d", resp.StatusCode)
+	}
+	return nil
+}
+
 // Idle asks the agent of a polled instance how long ago its last completion
 // request ended, over the same pinned connection. It needs the stack's key.
 func (s *Source) Idle(ctx context.Context, i Instance, key string) (time.Duration, error) {

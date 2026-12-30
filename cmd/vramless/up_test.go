@@ -606,12 +606,12 @@ func TestUpBudgetVars(t *testing.T) {
 	if args := v.EngineArgs; len(args) < 3 || args[0] != "CONTEXT=1048576" || args[2] != "MODEL=UD-IQ4_XS" || slices.Contains(args, "--alias") {
 		t.Errorf("engine_args = %q", args)
 	}
-	if v.Engine != "strata" || len(v.ModelFiles) != 4 || v.SpotAllocation != "price-capacity-optimized" {
+	if v.Engine != "strata" || len(v.ModelFiles) != 5 || v.SpotAllocation != "price-capacity-optimized" {
 		t.Errorf("engine %q, model_files %q, spot allocation %q", v.Engine, v.ModelFiles, v.SpotAllocation)
 	}
 	// The engine reads the Q8_0 n-gram table, one of the files copied.
 	set, _ := budgetSetting(v.EngineArgs, "STRATA_SET")
-	if !strings.Contains(set, "ple-gguf=/models/"+v.ModelFiles[3]) {
+	if !strings.Contains(set, "ple-gguf=/models/"+v.ModelFiles[4]) {
 		t.Errorf("STRATA_SET = %q, files %q", set, v.ModelFiles)
 	}
 	if !slices.Equal(v.InstanceTypes, []string{"g6.4xlarge", "gr6.4xlarge"}) {
@@ -886,6 +886,41 @@ func TestInstanceStartingHasNoFormatErrors(t *testing.T) {
 		if !strings.Contains(got, "Amazon Ergo 1.0 answers until the model is ready") &&
 			!strings.Contains(got, "Amazon Ergo 1.0 through Bedrock answers until the model is ready") {
 			t.Errorf("pretty=%v: %q lacks the model", pretty, got)
+		}
+	}
+}
+
+// The last GPU counts in the quota until it is off, and a group whose start was
+// refused asks again later and later, so up waits when the quota fits one.
+func TestUpWaitsForTheLastGPUWhenTheQuotaFitsOne(t *testing.T) {
+	for quota, wait := range map[float64]bool{8: true, 32: false} {
+		h := newHarness(t)
+		h.load = gpuCatalog(t)
+		h.cloud.Quotas["L-3819A6DF"] = quota
+		marker := "models/Qwen/Test-35B-FP8/" + strings.Repeat("c", 40) + ".complete"
+		h.cloud.OnDesired = func(_ string, n int) {
+			if n == 1 {
+				h.cloud.Update(func() { h.cloud.Buckets[testBucket][marker] = awsfake.Object{} })
+			}
+		}
+		h.mustUp("--yes")
+		h.cloud.TerminatingFor = 6
+		name := awsx.GroupName("dev")
+		if err := awsx.SetDesired(t.Context(), h.cloud.Clients().ASG, name, 0); err != nil {
+			t.Fatal(err)
+		}
+		if g := h.group(); len(g.Instances) != 1 || g.Instances[0].State != "Terminating" {
+			t.Fatalf("group = %+v", g)
+		}
+		beside := false
+		h.cloud.OnDesired = func(_ string, n int) {
+			if n == 1 {
+				beside = slices.ContainsFunc(h.group().Instances, func(i awsfake.Instance) bool { return i.State == "Terminating" })
+			}
+		}
+		out := h.mustUp("--yes")
+		if beside == wait || strings.Contains(out, "Waiting for your last GPU to turn off") != wait {
+			t.Errorf("quota %v: the old one was still there: %v\n%s", quota, beside, out)
 		}
 	}
 }

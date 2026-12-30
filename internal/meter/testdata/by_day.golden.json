@@ -66,6 +66,32 @@
         "unpriced_hours": 0
       },
       "total_cost_usd": 30.45
+    },
+    {
+      "key": "2026-12-16",
+      "first": "2026-12-16T00:00:00Z",
+      "last": "2026-12-16T00:00:00Z",
+      "requests": 0,
+      "failed": 0,
+      "gpu_requests": 0,
+      "frontier_requests": 0,
+      "prompt_tokens": 0,
+      "completion_tokens": 0,
+      "frontier_prompt_tokens": 0,
+      "frontier_completion_tokens": 0,
+      "frontier_cache_read_tokens": 0,
+      "frontier_cache_write_tokens": 0,
+      "frontier_cost_usd": 0,
+      "hybrid_requests": 0,
+      "hybrid_prompt_tokens": 0,
+      "hybrid_completion_tokens": 0,
+      "hybrid_cost_usd": 0,
+      "gpu": {
+        "hours": 1,
+        "cost_usd": 1.25,
+        "unpriced_hours": 0
+      },
+      "total_cost_usd": 1.25
     }
   ],
   "total": {

@@ -5,10 +5,18 @@
 #   vramless-agent    the program on the GPU instance: linux/amd64 only. The CLI
 #                     uploads it to the models bucket, so every archive carries
 #                     it next to the CLI as linux-amd64/vramless-agent.
+#   vramless-window   the window on macOS and Linux (arm64 and amd64): the macOS
+#                     and Linux archives carry it next to the CLI, and the CLI
+#                     finds it there. Windows has its window in the CLI itself.
+#   vramless-app      Windows only: starts the app without a console window, for
+#                     the Start menu.
 #
-# Every archive is listed in checksums.txt, has an SBOM, and the Homebrew tap,
-# the Scoop bucket and a WinGet manifest are made from the same files. Nothing
-# here needs AWS.
+# The archives are for the command line. Most people install the desktop app:
+# Vramless-macOS.dmg and Vramless-Windows-*-Setup.exe, which release.yml builds
+# before this runs (packaging/) and leaves in installers/, and the .deb and .rpm
+# made here. All of them are in the release and in checksums.txt. release.yml then
+# writes the Homebrew cask and the WinGet manifest, which install the app; the
+# Scoop manifest is made here. Nothing here needs AWS.
 version: 2
 
 # Not dist/: that is the product site's build (site/build.mjs).
@@ -32,6 +40,28 @@ builds:
       - -s -w -X github.com/momoElbn/vramless/internal/version.Version={{ .Tag }}
     mod_timestamp: "{{ .CommitTimestamp }}"
 
+  - id: window
+    main: ./cmd/vramless-window
+    binary: vramless-window
+    env: [CGO_ENABLED=0]
+    goos: [darwin, linux]
+    goarch: [amd64, arm64]
+    flags: [-trimpath]
+    ldflags:
+      - -s -w -X github.com/momoElbn/vramless/internal/version.Version={{ .Tag }}
+    mod_timestamp: "{{ .CommitTimestamp }}"
+
+  - id: launcher
+    main: ./cmd/vramless-app
+    binary: vramless-app
+    env: [CGO_ENABLED=0]
+    goos: [windows]
+    goarch: [amd64, arm64]
+    flags: [-trimpath]
+    ldflags:
+      - -s -w -H=windowsgui
+    mod_timestamp: "{{ .CommitTimestamp }}"
+
   - id: agent
     main: ./cmd/vramless-agent
     binary: vramless-agent
@@ -45,7 +75,7 @@ builds:
 
 archives:
   - id: vramless
-    ids: [vramless] # the agent goes in as a file below, for every platform
+    ids: [vramless, window, launcher] # the agent goes in as a file below, for every platform
     formats: [tar.gz]
     format_overrides:
       - goos: windows
@@ -61,6 +91,8 @@ archives:
 checksum:
   name_template: checksums.txt
   algorithm: sha256
+  extra_files:
+    - glob: ./installers/*
 
 sboms:
   - id: archives
@@ -84,35 +116,52 @@ release:
   draft: false
   prerelease: auto
   name_template: "{{ .Tag }}"
+  extra_files:
+    - glob: ./installers/*
+  header: |
+    **Download the app:** [macOS](https://github.com/momoElbn/vramless/releases/download/{{ .Tag }}/Vramless-macOS.dmg) · [Windows](https://github.com/momoElbn/vramless/releases/download/{{ .Tag }}/Vramless-Windows-x64-Setup.exe) ([arm64](https://github.com/momoElbn/vramless/releases/download/{{ .Tag }}/Vramless-Windows-arm64-Setup.exe)) · Linux: `.deb` and `.rpm` below. [How to install it](https://github.com/momoElbn/vramless/blob/{{ .Tag }}/docs/install.md)
   footer: |
-    **Upgrading from Homebrew, Scoop or WinGet?** The gateway runs as a user service, so an upgrade of the CLI doesn't replace a gateway that is already running. Run `vramless up` after upgrading; `vramless status` warns when it hasn't.
+    **Upgrading?** The gateway runs in the background, so an upgrade doesn't replace one that is already running. Start your GPU from the app, or run `vramless up`, after upgrading.
 
-# brew install momoelbn/tap/vramless
+# apt install ./Vramless-Linux-amd64.deb, or dnf install ./Vramless-Linux-amd64.rpm
 #
-# A cask, as Homebrew and GoReleaser now do for programs that are not built from
-# source; it is macOS only, and Linux takes the tar.gz. The cask unpacks the
-# archive into the Caskroom and links vramless into bin; the CLI follows the link
-# and finds the agent in linux-amd64/ next to the binary it resolves to.
-homebrew_casks:
-  - name: vramless
-    ids: [vramless]
-    binaries: [vramless]
-    repository:
-      owner: momoElbn
-      name: homebrew-tap
-      token: "{{ .Env.HOMEBREW_TAP_TOKEN }}"
-    directory: Casks
+# The app, its window, the agent and the entry in the applications menu.
+nfpms:
+  - id: linux
+    package_name: vramless
+    ids: [vramless, window]
+    file_name_template: "Vramless-Linux-{{ .Arch }}"
+    vendor: momoElbn
+    maintainer: "momoElbn <noreply@github.com>"
     homepage: https://vramless.com
-    description: "Big models, your cloud, zero idle cost: a scale-to-zero GPU endpoint in your own AWS account for coding agents"
+    description: "Coding agents on a scale-to-zero GPU in your own AWS account"
     license: Apache-2.0
-    skip_upload: auto # a pre-release tag (v0.1.0-rc1) doesn't update the tap
-    # The binaries are not notarized yet: without this macOS refuses to open them
-    # after a download.
-    hooks:
-      post:
-        install_steps: |
-          run "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "{{ .StagedPath }}/vramless"]
-          run "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "{{ .StagedPath }}/linux-amd64"]
+    section: devel
+    formats: [deb, rpm]
+    bindir: /usr/lib/vramless # the CLI finds the window and the agent next to itself
+    contents:
+      - src: /usr/lib/vramless/vramless
+        dst: /usr/bin/vramless
+        type: symlink
+      - src: dist-release/agent_linux_amd64_v1/vramless-agent
+        dst: /usr/lib/vramless/linux-amd64/vramless-agent
+        file_info: { mode: 0755 }
+      - src: packaging/linux/vramless.desktop
+        dst: /usr/share/applications/vramless.desktop
+        file_info: { mode: 0644 }
+      - src: internal/notify/windows/vramless.png
+        dst: /usr/share/icons/hicolor/256x256/apps/vramless.png
+        file_info: { mode: 0644 }
+      - src: LICENSE
+        dst: /usr/share/doc/vramless/LICENSE
+        file_info: { mode: 0644 }
+    overrides:
+      deb:
+        dependencies: [libwebkit2gtk-4.1-0]
+        recommends: [git]
+      rpm:
+        dependencies: [webkit2gtk4.1]
+        recommends: [git]
 
 # scoop bucket add vramless https://github.com/momoElbn/scoop-bucket
 # scoop install vramless
@@ -132,35 +181,6 @@ scoops:
     description: "Big models, your cloud, zero idle cost: a scale-to-zero GPU endpoint in your own AWS account for coding agents"
     license: Apache-2.0
     skip_upload: auto # a pre-release tag (v0.1.0-rc1) doesn't update the bucket
-
-# winget install momoelbn.vramless
-#
-# GoReleaser writes the three manifest files and opens a pull request from the
-# person's fork of microsoft/winget-pkgs. Microsoft's validation and a moderator
-# decide when it merges, which is after the release. The zip holds the agent
-# beside vramless.exe, and WinGet unpacks all of it and links vramless.exe.
-winget:
-  - name: vramless
-    ids: [vramless]
-    publisher: momoElbn
-    package_identifier: momoelbn.vramless
-    publisher_url: https://github.com/momoElbn
-    homepage: https://vramless.com
-    short_description: "A scale-to-zero GPU endpoint in your own AWS account for coding agents"
-    description: "Vramless deploys a scale-to-zero vLLM GPU endpoint into your own AWS account and runs a local OpenAI-compatible gateway for coding agents like opencode."
-    license: Apache-2.0
-    license_url: https://github.com/momoElbn/vramless/blob/main/LICENSE
-    release_notes_url: "https://github.com/momoElbn/vramless/releases/tag/{{ .Tag }}"
-    tags: [llm, aws, gpu, opencode, vllm]
-    repository:
-      owner: momoElbn
-      name: winget-pkgs
-      branch: "vramless-{{ .Version }}"
-      token: "{{ .Env.WINGET_PKGS_TOKEN }}"
-      pull_request:
-        enabled: true
-        base:
-          owner: microsoft
-          name: winget-pkgs
-          branch: master
-    skip_upload: auto # a pre-release tag (v0.1.0-rc1) opens no pull request
+    # "Vramless" in the Start menu: the desktop app, without a console window.
+    shortcuts:
+      - ["vramless-app.exe", "Vramless"]

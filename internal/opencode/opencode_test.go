@@ -3,9 +3,11 @@ package opencode
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"strings"
 	"testing"
@@ -448,5 +450,38 @@ func TestBlockWithHybrid(t *testing.T) {
 	out, changed, err := Merge(withHybrid, p)
 	if err != nil || !changed || strings.Contains(string(out), "vramless/ergo") {
 		t.Errorf("turning hybrid off: changed %v, err %v:\n%s", changed, err, out)
+	}
+}
+
+// opencode shows a model's variants as its efforts, and makes up low, medium
+// and high for one without the key.
+func TestBlockEfforts(t *testing.T) {
+	p := testProvider
+	p.Efforts, p.Hybrid = []string{"low", "xhigh"}, &Model{ID: "fixed", Efforts: []string{}}
+	models := p.Block()["models"].(map[string]any)
+	want := map[string]any{"low": map[string]any{"reasoningEffort": "low"}, "xhigh": map[string]any{"reasoningEffort": "xhigh"}}
+	if got := models[p.Model].(map[string]any)["variants"]; !reflect.DeepEqual(got, want) {
+		t.Errorf("variants = %v, want %v", got, want)
+	}
+	if got := models["fixed"].(map[string]any)["variants"]; !reflect.DeepEqual(got, map[string]any{}) {
+		t.Errorf("a fixed effort: variants = %v, want an empty object", got)
+	}
+	if _, ok := testProvider.Block()["models"].(map[string]any)[testProvider.Model].(map[string]any)["variants"]; ok {
+		t.Error("a model nothing is known about has variants")
+	}
+}
+
+// opencode takes a model that says nothing for one that reads images, so the
+// block says it for each model.
+func TestBlockSaysWhichModelsReadImages(t *testing.T) {
+	p := testProvider
+	p.Hybrid = &Model{ID: "vramless/kimi", DisplayName: "kimi", Images: true}
+	models, _ := p.Block()["models"].(map[string]any)
+	for id, want := range map[string]string{p.Model: "[text]", "vramless/kimi": "[text image]"} {
+		m, _ := models[id].(map[string]any)
+		got, _ := m["modalities"].(map[string]any)
+		if in := fmt.Sprint(got["input"]); in != want {
+			t.Errorf("%s reads %s, want %s", id, in, want)
+		}
 	}
 }

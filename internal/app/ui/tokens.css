@@ -1,0 +1,18 @@
+/* Design tokens. Everything is black, white and gray. Color is kept for what
+   carries meaning: diffs, pull requests, the GPU, project and model logos.
+   One style: pure black, hairlines, tight corners. */
+:root {
+  color-scheme: dark;
+  /* the computer's own fonts, as VS Code: San Francisco, Segoe UI, or the Linux desktop's */
+  --sans: -apple-system, BlinkMacSystemFont, "Segoe WPC", "Segoe UI", system-ui, "Ubuntu", "Droid Sans", sans-serif;
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, "Ubuntu Mono", "Droid Sans Mono", monospace;
+  --xs: 11px; --sm: 12px; --md: 12.5px; --text: 13px; --lg: 16px;
+  --bg: #000; --raise: #0b0b0b; --hover: #121212; --active: #1c1c1d; --line: #1e1e1e; --line-2: #333;
+  --r: 5px; --r-lg: 7px; --r-xl: 9px;
+  --ink: #dedede; --muted: #a3a3a3; --faint: #8c8c8c;
+  --quiet: #8a8a8a; --quieter: #6b6b6b; --light: #4a8cff; /* what the agent does, and the light on it */
+  --primary: #ededed; --primary-2: #ffffff; --on-primary: #0a0a0a;
+  --good: #3fb950; --bad: #f85149; --warn: #d9a032; --busy: #58a6ff; --merged: #a78bfa;
+  --add: rgba(63,185,80,.13); --del: rgba(248,81,73,.13);
+  --chart-1: #d6d6d6; --chart-2: #757575;
+}

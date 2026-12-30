@@ -29,9 +29,11 @@ func frontierOpencodeModel(d deployment) opencode.Provider {
 		DisplayName: d.frontier.Name + " via " + d.via + " (Vramless)",
 		Context:     d.frontier.Context,
 		Output:      d.frontier.MaxOutput,
+		Efforts:     effortsOf(d.frontier.Efforts),
+		Images:      !d.frontier.NoImages,
 	}
 	if a, ok := d.cfg.APIs[d.stack.Fallback]; ok {
-		p.Context, p.Output = a.Context, a.MaxOutput
+		p.Context, p.Output, p.Efforts = a.Context, a.MaxOutput, nil
 	}
 	return p
 }
@@ -132,7 +134,7 @@ func runUpFrontierOnly(ctx context.Context, cmd *cobra.Command, env cloudEnv, o 
 	} else {
 		connect.Done(say("opencode connected", ""))
 	}
-	if err := startGateway(ctx, u, env, services, d); err != nil {
+	if err := gatewayForUp(ctx, u, env, d, o.gatewayKept); err != nil {
 		return err
 	}
 
