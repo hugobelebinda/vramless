@@ -77,27 +77,37 @@
       { passive: true },
     );
 
-    // The hero's terminal leans toward the pointer and the cards around it drift.
-    const stage = document.querySelector(".stage");
-    const tilt = stage && stage.querySelector(".tilt");
-    if (stage && tilt) {
-      stage.addEventListener(
+    // The hero's terminal leans toward the pointer and the cards around it drift. Every
+    // .lean wrapper leans its shot the same way: the wrapper stays still and listens, the
+    // shot tilts, so the hover never leaves the element under the pointer.
+    const lean = (host, tilt, drift) => {
+      host.addEventListener(
         "pointermove",
         (e) => {
-          const r = stage.getBoundingClientRect();
+          const r = host.getBoundingClientRect();
           const x = (e.clientX - r.left) / r.width - 0.5;
           const y = (e.clientY - r.top) / r.height - 0.5;
           tilt.style.setProperty("--ry", `${x * 6}deg`);
           tilt.style.setProperty("--rx", `${-y * 5}deg`);
-          stage.style.setProperty("--fx", String(x.toFixed(3)));
-          stage.style.setProperty("--fy", String(y.toFixed(3)));
+          if (drift) {
+            host.style.setProperty("--fx", String(x.toFixed(3)));
+            host.style.setProperty("--fy", String(y.toFixed(3)));
+          }
         },
         { passive: true },
       );
-      stage.addEventListener("pointerleave", () => {
-        for (const [el, props] of [[tilt, ["--rx", "--ry"]], [stage, ["--fx", "--fy"]]]) props.forEach((p) => el.style.removeProperty(p));
+      host.addEventListener("pointerleave", () => {
+        tilt.style.removeProperty("--rx");
+        tilt.style.removeProperty("--ry");
+        if (drift) {
+          host.style.removeProperty("--fx");
+          host.style.removeProperty("--fy");
+        }
       });
-    }
+    };
+    const stage = document.querySelector(".stage");
+    if (stage) lean(stage, stage.querySelector(".tilt"), true);
+    for (const wrap of $$(".lean")) lean(wrap, wrap.firstElementChild, false);
   }
 
   // A copy button on every command block: the lines that start with "$ ".

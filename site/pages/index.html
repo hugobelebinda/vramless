@@ -11,11 +11,13 @@ path: /
     <a class="btn" href="/install/">Download the app</a>
     <a class="btn ghost" href="/how-it-works/">See how it works</a>
   </div>
-  <figure class="desktop-shot">
-    <div class="mac-bar"><i></i><i></i><i></i><span>Vramless</span></div>
-    <img src="/assets/app-task.webp" width="2000" height="1250" decoding="async" alt="The Vramless app: projects and tasks on the left, a task that asks to run the cart tests, its branch, pull request and changes in a box, and a card that says the GPU is ready.">
-    <figcaption>The app with sample projects. <a href="/app/">See what it does</a>, or <a href="/cli/">use the command line</a>.</figcaption>
-  </figure>
+  <div class="lean">
+    <figure class="desktop-shot">
+      <div class="mac-bar"><i></i><i></i><i></i><span>Vramless</span></div>
+      <img src="/assets/app-task.webp" width="2000" height="1250" decoding="async" alt="The Vramless app: projects and tasks on the left, a task that asks to run the cart tests, its branch, pull request and changes in a box, and a card that says the GPU is ready.">
+      <figcaption>The app with sample projects. <a href="/app/">See what it does</a>, or <a href="/cli/">use the command line</a>.</figcaption>
+    </figure>
+  </div>
 </section>
 
 <section class="wrap reveal" id="problem">
@@ -56,7 +58,9 @@ path: /
     <div class="card"><div class="kicker">United States</div><h3>When you want a GPU sooner.</h3><p>For everyone else: compare three regions, and take the one with the most Spot capacity.</p><ul><li>Virginia, Ohio or Oregon: <code>us-east-1</code>, <code>us-east-2</code>, <code>us-west-2</code></li><li>Budget and Team GPUs scored <span data-source="bench/results/spot-scores-2026-12-24.json">9</span> out of 10 in Virginia and Oregon, and <span data-source="bench/results/spot-scores-2026-12-24.json">1</span> in Canada</li><li>Your prompts to the GPU stay in the region you pick</li></ul></div>
   </div>
   <div class="scores gap-top">
-    {{terminal scores_site.golden.txt|vramless scores|The terminal output of vramless scores: for each tier, its GPU types with their Spot placement score and Spot price in Canada, Virginia, Ohio and Oregon}}
+    <div class="lean">
+      {{terminal scores_site.golden.txt|vramless scores|The terminal output of vramless scores: for each tier, its GPU types with their Spot placement score and Spot price in Canada, Virginia, Ohio and Oregon}}
+    </div>
   </div>
   <p class="source">Each cell is AWS's Spot placement score, from 1 (unlikely to have a GPU for you) to 10 (very likely), and the Spot price an hour in US dollars. Read on December 24, 2026; both change during the day. The command also shows your account's GPU quota in each region and where to ask AWS for more.</p>
 </section>

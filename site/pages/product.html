@@ -53,7 +53,9 @@ path: /product/
     <h2>See what you're <span class="blue">running.</span></h2>
     <p>Every command shows the same simple view: what's running, which model answers, and what today has cost.</p>
   </div>
-  {{terminal status_frontier_only_terminal.golden.txt|vramless status · frontier only|The terminal output of vramless status for a stack with no GPU: the gateway, the model and today's requests}}
+  <div class="lean">
+    {{terminal status_frontier_only_terminal.golden.txt|vramless status · frontier only|The terminal output of vramless status for a stack with no GPU: the gateway, the model and today's requests}}
+  </div>
   <p class="source">This is <code>vramless status</code> on a frontier-only stack. A GPU stack adds the GPU's state, the idle timer and today's GPU hours.</p>
 </section>
 
