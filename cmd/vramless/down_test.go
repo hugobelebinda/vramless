@@ -1,11 +1,16 @@
 package main
 
 import (
+	"context"
+	"io"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/momoElbn/vramless/internal/awsx"
+	"github.com/momoElbn/vramless/internal/awsx/awsfake"
 )
 
 func (h *harness) down(args ...string) (string, error) {
@@ -133,5 +138,43 @@ func TestDownWithoutTheState(t *testing.T) {
 	h.mustDown()
 	if out, err := h.down("--remove", "--yes"); err == nil || !strings.Contains(err.Error(), "no Terraform state for it in S3") {
 		t.Errorf("%v\n%s", err, out)
+	}
+}
+
+// A stack that this computer's config doesn't have, as after starting the
+// config over, is found in AWS and deleted.
+func TestDownRemovesAForgottenStack(t *testing.T) {
+	alice, bob := aliceAndBob(t)
+	on(bob)
+	bob.env.aws = func(_ context.Context, region string) (*awsx.Clients, error) {
+		if region != testRegion {
+			return awsfake.New(region).Clients(), nil
+		}
+		return bob.cloud.Clients(), nil
+	}
+	path := filepath.Join(bob.home, ".vramless", "config.yaml")
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("stacks:\n  mine:\n    region: us-east-1\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// A plain down says what the config has.
+	if out, err := bob.down("--stack", "dev"); err == nil || !strings.Contains(err.Error(), "the config has: mine") {
+		t.Errorf("%v\n%s", err, out)
+	}
+	if out, err := bob.down("--remove", "--yes", "--stack", "nothere"); err == nil || !strings.Contains(err.Error(), "AWS has none by that name") {
+		t.Errorf("%v\n%s", err, out)
+	}
+	bob.env.terminal = func(io.Reader) bool { return true }
+	out, err := bob.run(newDownCmd(bob.env), "n\n", "--remove", "--stack", "dev")
+	if err == nil || bob.destroys != 0 {
+		t.Fatalf("removed after a no\n%s", out)
+	}
+	contains(t, out, "this deletes the team")
+	out = bob.mustDown("--remove", "--yes", "--stack", "dev")
+	contains(t, out, "The AWS setup of stack dev is deleted.")
+	if group, key, bucket := alice.deployed(); group || key || !bucket || bob.destroys != 1 {
+		t.Errorf("group %v, key %v, bucket %v, destroys %d", group, key, bucket, bob.destroys)
 	}
 }

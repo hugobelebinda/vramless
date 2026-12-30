@@ -60,15 +60,20 @@ func panelHelper(mode string) {
 	loop()
 }
 
-// openHelper opens a window, prints the longest the main thread was busy in the
-// next five seconds, then goes to another app and prints what that made ready.
+// openHelper opens the window as Vramless.app does: the loading page first and
+// the app's page a second later. It prints how long the main thread was busy at
+// most once the app counts as open, then goes to another app and prints what that
+// made ready.
 func openHelper() {
 	if err := start(); err != nil {
 		fmt.Println(err)
 		os.Exit(1)
 	}
-	post(func() { show("about:blank") })
+	open := make(chan struct{})
+	post(func() { close(open) }) // runs when loop does
 	go func() {
+		<-open
+		time.AfterFunc(time.Second, func() { post(func() { show("about:blank") }) })
 		var longest time.Duration
 		for began := time.Now(); time.Since(began) < 5*time.Second; time.Sleep(20 * time.Millisecond) {
 			asked, ran := time.Now(), make(chan struct{})
@@ -77,7 +82,7 @@ func openHelper() {
 			longest = max(longest, time.Since(asked))
 		}
 		post(func() {
-			fmt.Printf("busy %v, dialog ready %t\n", longest.Round(time.Millisecond), warmed)
+			fmt.Printf("busy %d ms, dialog ready %t\n", longest.Milliseconds(), warmed)
 			app.Send(objc.RegisterName("hide:"), objc.ID(0)) // the app behind it is the active one now
 		})
 		time.Sleep(4 * time.Second)
@@ -86,12 +91,15 @@ func openHelper() {
 			os.Exit(0)
 		})
 	}()
+	began := time.Now()
+	prepare(true)
+	fmt.Printf("prepared in %v\n", time.Since(began).Round(time.Millisecond))
 	loop()
 }
 
-// TestOpeningStaysFree: opening the window makes no folder dialog, which would
-// stop the main thread and show macOS's spinning cursor. The dialog is made
-// ready once the person is in another app.
+// TestOpeningStaysFree: once the app counts as open, its main thread is free, or
+// macOS shows its spinning cursor. The window and WebKit are made before that,
+// and the folder dialog once the person is in another app.
 func TestOpeningStaysFree(t *testing.T) {
 	if os.Getenv("VRAMLESS_WINDOW_TEST") == "" {
 		t.Skip("set VRAMLESS_WINDOW_TEST=1 to open a window")
@@ -107,6 +115,12 @@ func TestOpeningStaysFree(t *testing.T) {
 	out, err := cmd.CombinedOutput()
 	stop.Stop()
 	t.Logf("%v\n%s", err, out)
+	var busy int
+	if i := strings.Index(string(out), "busy "); i < 0 {
+		t.Error("it didn't say how long the main thread was busy")
+	} else if _, err := fmt.Sscanf(string(out[i:]), "busy %d ms", &busy); err != nil || busy > 1000 {
+		t.Errorf("the main thread was busy for %d ms after opening, %v", busy, err)
+	}
 	if !strings.Contains(string(out), ", dialog ready false") {
 		t.Error("opening the window made a folder dialog")
 	}

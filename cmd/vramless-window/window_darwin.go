@@ -3,6 +3,7 @@
 package main
 
 import (
+	_ "embed"
 	"fmt"
 	"os"
 	"runtime"
@@ -50,7 +51,8 @@ var (
 	win      objc.ID
 	view     objc.ID // the WKWebView
 
-	warmed bool // a folder dialog was made; the main thread's
+	shown  bool // the window is on the screen
+	warmed bool // a folder dialog was made
 
 	sels map[string]objc.SEL // every selector, registered once in start()
 
@@ -158,7 +160,7 @@ func registerSelectors() {
 		// WebKit
 		"setWebsiteDataStore:", "nonPersistentDataStore",
 		"initWithFrame:configuration:", "setUnderPageBackgroundColor:",
-		"setValue:forKey:", "numberWithBool:", "loadRequest:",
+		"setValue:forKey:", "numberWithBool:", "loadRequest:", "loadHTMLString:baseURL:",
 		// NSURL, NSURLRequest
 		"URLWithString:", "requestWithURL:",
 		// NSAlert, NSOpenPanel
@@ -279,6 +281,28 @@ func quit() {
 	os.Exit(0)                              // a dialog that is still open can refuse to terminate
 }
 
+// loading is the page until the app sends its own: the logo on black.
+//
+//go:embed loading.html
+var loading string
+
+// prepare makes the window. That and WebKit's start hold the main thread for a
+// second or two. Before loop, macOS counts the app as opening, with its icon
+// bouncing in the Dock; later it would show its spinning cursor.
+func prepare(visible bool) {
+	makeWindow()
+	view.Send(sel("loadHTMLString:baseURL:"), nsString(loading), objc.ID(0))
+	if visible {
+		front()
+	}
+}
+
+func front() {
+	shown = true
+	win.Send(sel("makeKeyAndOrderFront:"), objc.ID(0))
+	win.Send(sel("makeFirstResponder:"), view)
+}
+
 func show(url string) {
 	if win == 0 {
 		makeWindow()
@@ -287,9 +311,10 @@ func show(url string) {
 	request := objc.ID(objc.GetClass("NSURLRequest")).Send(sel("requestWithURL:"),
 		objc.ID(objc.GetClass("NSURL")).Send(sel("URLWithString:"), nsString(url)))
 	view.Send(sel("loadRequest:"), request)
-	win.Send(sel("makeKeyAndOrderFront:"), objc.ID(0))
-	win.Send(sel("makeFirstResponder:"), view)
-	app.Send(sel("activateIgnoringOtherApps:"), true)
+	if !shown { // or the person may be in another app by now
+		front()
+		app.Send(sel("activateIgnoringOtherApps:"), true)
+	}
 }
 
 func makeWindow() {

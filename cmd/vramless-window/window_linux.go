@@ -224,6 +224,8 @@ func runPosted(uintptr) uintptr {
 	return 0 // G_SOURCE_REMOVE: run once
 }
 
+func prepare(bool) {}
+
 func loop() {
 	gtkMain()
 }
