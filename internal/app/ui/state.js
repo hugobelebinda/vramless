@@ -16,13 +16,16 @@ VR.newState = () => ({
   folded: {},             // folder -> folded away
   showSettled: false,     // the settled tasks are shown
   projects: [],           // absolute folder paths, from the preferences
-  prefs: { projects: [], model: null, plan: null, access: "commands", effort: "medium", inplace: false, profile: "", quiet: false, limit: 0, limit_stop: false },
+  prefs: { projects: [], model: null, plan: null, access: "commands", effort: "medium", inplace: false, profile: "", quiet: false, limit: 0, limit_stop: false, helper: null, local: null },
   info: null,             // {version, opencode, home, copies}
   programs: [],           // opencode, gh and git: {name, state, version, done, total, error}
   dialog: null,           // the open pop-up: {kind, ...}
   aws: { state: "idle" }, // the sign-in to AWS: idle, browser, choose, checking, done or failed
   connect: null,          // its screen: where it goes back to, and what follows
   ghLogin: { state: "idle" }, // the sign-in to GitHub
+  accounts: null,         // the AI accounts: {id, name, ways, using, needs, has}; null: not known yet
+  accountLogin: { state: "idle" }, // the one being connected: {id, state, code, error}
+  allOf: {},              // account -> all its models are listed, not only the newest
   update: null,           // a newer release: {version, url}
   gpu: null,              // the GPU status, plus left, full and at for the meter
   setup: null,            // the stack's settings and the choices there are (app.Setup)
@@ -72,7 +75,7 @@ VR.newState = () => ({
 });
 
 // The first run, step by step. It is for someone with no GPU chosen and no project yet.
-VR.STEPS = [{ id: "tools", name: "Tools" }, { id: "aws", name: "AWS" }, { id: "github", name: "GitHub" }, { id: "gpu", name: "GPU" }];
+VR.STEPS = [{ id: "tools", name: "Tools" }, { id: "models", name: "Models" }, { id: "aws", name: "AWS" }, { id: "github", name: "GitHub" }, { id: "gpu", name: "GPU" }];
 VR.isNew = S => !!S.setup && !S.setup.configured && !S.setup.deployed && !S.projects.length;
 // The step after this one. The GPU's needs an AWS account: without one the first run ends.
 VR.nextStep = S => {
@@ -80,6 +83,7 @@ VR.nextStep = S => {
   return !next || (next.id === "gpu" && !(S.account && S.account.account)) ? null : next.id;
 };
 VR.stepDone = (S, id) => id === "tools" ? S.programs.length > 0 && VR.toolsOf(S.programs).every(p => p.state === "ready")
+  : id === "models" ? !!S.prefs.local || (S.accounts || []).some(a => a.using.length)
   : id === "aws" ? !!(S.account && S.account.account)
   : id === "github" ? !!S.github && !S.github.sign_in && !S.github.problem
   : !!S.setup && S.setup.configured;
@@ -522,24 +526,63 @@ VR.ownModel = (setup, m) => setup && setup.gpu ? served(setup.models, m) : null;
 // This is the catalog's model that m is, or null.
 const BEDROCK = "amazon-bedrock";
 VR.bedrockOf = (setup, m) => (m && m.providerID === BEDROCK && setup && (setup.bedrock || []).find(b => b.ids.includes(m.id))) || null;
+// The services whose accounts the app connects (D67), as the model menu shows them: the maker who gets the
+// code, and opencode's names for them, the person's plan first.
+VR.ACCOUNTS = [
+  { id: "claude", name: "Claude", maker: "Anthropic", plan: "Claude plan", has: ["claude-agent", "anthropic"], keys: "https://platform.claude.com/settings/keys" },
+  { id: "openai", name: "OpenAI", maker: "OpenAI", plan: "ChatGPT plan", has: ["openai"], keys: "https://platform.openai.com/api-keys" },
+  { id: "google", name: "Google", maker: "Google", plan: "Google AI Ultra plan", has: ["google-ai-plan", "google"], logo: "gemini", keys: "https://aistudio.google.com/apikey" },
+  { id: "copilot", name: "GitHub Copilot", maker: "GitHub", plan: "GitHub Copilot plan", has: ["github-copilot"] },
+  { id: "xai", name: "xAI", maker: "xAI", has: ["xai"], keys: "https://console.x.ai" },
+  { id: "mistral", name: "Mistral", maker: "Mistral", has: ["mistral"], keys: "https://console.mistral.ai/api-keys" },
+  { id: "deepseek", name: "DeepSeek", maker: "DeepSeek", has: ["deepseek"], keys: "https://platform.deepseek.com/api_keys" }
+];
+VR.accountOf = m => (m && VR.ACCOUNTS.find(a => a.has.includes(m.providerID))) || null;
+const LOCAL = "vramless-local"; // the person's own model server (D68)
+// How a model of an account is paid for.
+VR.paidBy = (state, m) => {
+  const a = VR.accountOf(m), now = a && (state.accounts || []).find(x => x.id === a.id), using = (now && now.using) || [];
+  if (!a) return null;
+  const plan = m.providerID === "claude-agent" || m.providerID === "google-ai-plan" || m.providerID === "github-copilot" || (a.id === "openai" && using.includes("plan"));
+  return plan ? `Your ${a.plan}` : "Your API key";
+};
+// The models of an account to show first: the newest of each line, without the variants of one. OpenAI
+// alone lists 81. {main, more}: more is how many there are besides.
+const VARIANT = /\b(fast|flex|ultrafast|healthcare|cyber|latest|pro|preview|customtools|robotics|research|realtime|audio|gemma|\d{4})\b/i;
+VR.mainModels = (models, chosen) => {
+  const at = m => (m.time && m.time.released) || Infinity, lines = new Set(), name = m => m.name || m.id; // Claude Code names its newest first, without a date
+  const usable = models.filter(m => !(m.capabilities && m.capabilities.tools === false) && !(m.status && m.status !== "active") && !VARIANT.test(name(m).replace(/[-_]/g, " ")));
+  const main = usable.slice().sort((a, b) => at(b) === at(a) ? 0 : at(b) - at(a)).filter(m => {
+    const line = m.providerID + " " + name(m).toLowerCase().replace(/[\d.]+/g, "").replace(/[\s-]+/g, " ").trim();
+    return !lines.has(line) && lines.add(line);
+  }).slice(0, 6);
+  const list = main.length ? main : models.slice(0, 6), mine = chosen && models.find(m => m.providerID === chosen.providerID && m.id === chosen.id);
+  if (mine && !list.includes(mine)) list.push(mine);
+  return { main: list, more: models.length - list.length };
+};
 // The models to choose from: Vramless's own (the GPU's, the frontier models, and the
-// catalog's on Bedrock, each once), then what opencode brings. Another Bedrock model isn't shown.
+// catalog's on Bedrock, each once), those on the person's computer, those of each account, then what
+// opencode brings. Another Bedrock model isn't shown.
 VR.modelGroups = (setup, models) => {
-  const own = models.filter(m => m.providerID === "vramless"), rest = models.filter(m => m.providerID !== "vramless" && m.providerID !== BEDROCK);
+  const own = models.filter(m => m.providerID === "vramless"), rest = models.filter(m => m.providerID !== "vramless" && m.providerID !== BEDROCK && m.providerID !== LOCAL && !VR.accountOf(m));
   const there = f => own.some(m => (served(setup.frontier, m) || {}).id === f.id);
   const bedrock = ((setup && setup.bedrock) || []).filter(b => !there(b)).map(b => b.ids.map(id => models.find(m => m.providerID === BEDROCK && m.id === id)).find(Boolean)).filter(Boolean);
-  return { vramless: [...own, ...bedrock], opencode: rest };
+  const accounts = VR.ACCOUNTS.map(a => ({ ...a, models: models.filter(m => VR.accountOf(m) === a) })).filter(a => a.models.length);
+  return { vramless: [...own, ...bedrock], computer: models.filter(m => m.providerID === LOCAL), accounts, opencode: rest };
 };
 // The model a new task starts with: the remembered one while it can be chosen, opencode's default, or the first.
-// opencode's hosted models only when the person chose one: with them the code leaves the computer.
+// opencode's hosted models only when the person chose one: with them the code leaves the computer. An
+// account's, which the person connected for this, only when there is nothing else.
 VR.startModel = state => {
-  const g = VR.modelGroups(state.setup, state.models), all = [...g.vramless, ...g.opencode], find = m => m && all.find(x => x.providerID === m.providerID && x.id === m.id);
-  const m = find(state.prefs.model) || [find(state.defaultModel), ...all].find(x => x && x.providerID !== "opencode");
+  const g = VR.modelGroups(state.setup, state.models), own = [...g.vramless, ...g.computer, ...g.opencode], theirs = g.accounts.flatMap(a => VR.mainModels(a.models).main), all = [...own, ...g.accounts.flatMap(a => a.models)];
+  const find = (m, list) => m && list.find(x => x.providerID === m.providerID && x.id === m.id);
+  const m = find(state.prefs.model, all) || [find(state.defaultModel, own), ...own, ...theirs].find(x => x && x.providerID !== "opencode");
   return m ? { providerID: m.providerID, id: m.id } : null;
 };
 // A model's brand has a logo in logos/. Amazon is last: its Bedrock ids name other brands' models too.
 VR.BRANDS = { qwen: ["Qwen", /qwen/i], muse: ["Muse", /muse/i], claude: ["Claude", /claude|haiku|sonnet|opus|anthropic/i], deepseek: ["DeepSeek", /deepseek/i],
-  minimax: ["MiniMax", /minimax/i], kimi: ["Kimi", /kimi|moonshot/i], amazon: ["Amazon", /amazon|ergo|\bnova\b/i] };
+  minimax: ["MiniMax", /minimax/i], kimi: ["Kimi", /kimi|moonshot/i], gemini: ["Gemini", /gemini|gemma/i], openai: ["OpenAI", /\bgpt|openai|codex/i], xai: ["Grok", /grok/i], mistral: ["Mistral", /mistral|devstral/i],
+  copilot: ["GitHub Copilot", /copilot/i], amazon: ["Amazon", /amazon|ergo|\bnova\b/i] };
 VR.brand = id => Object.keys(VR.BRANDS).find(b => VR.BRANDS[b][1].test(id || "")) || null;
 VR.frontierBrand = f => f ? VR.brand(f.id + " " + f.name) : null;
 // {text, logo, why, own, now}: own says that the person's GPU has to answer, now who answers in its place.
@@ -606,7 +649,7 @@ VR.whoAnswered = (state, t, m) => {
   if (!x) return null;
   if (x.providerID !== "vramless") {
     const b = VR.bedrockOf(s, x), known = state.models.find(k => same(k, x));
-    return { name: b ? b.name : (known && known.name) || x.id, logo: VR.brand(x.id), why: x.providerID === BEDROCK ? "On Amazon Bedrock" : x.providerID === "opencode" ? "Hosted by opencode" : "Through " + x.providerID };
+    return { name: b ? b.name : (known && known.name) || x.id, logo: VR.brand(x.id), why: x.providerID === BEDROCK ? "On Amazon Bedrock" : x.providerID === "opencode" ? "Hosted by opencode" : x.providerID === LOCAL ? "On your computer" : VR.accountOf(x) ? VR.paidBy(state, x) : "Through " + x.providerID };
   }
   const own = VR.ownModel(s, x), { created = 0, completed = 0 } = m.time || {};
   // A message starts with its request, and ends after its commands: the request nearest to its start is its own.

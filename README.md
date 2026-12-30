@@ -200,7 +200,8 @@ It is early software, tested on a real AWS account: the <a href="docs/live-check
 | [Install, upgrade and remove](docs/install.md) | [What Vramless is, and why](VRAMLESS.md) |
 | [The desktop app](docs/desktop.md) | [Architecture](docs/architecture/README.md) |
 | [Frontier models](docs/frontier-models.md) | [Decisions](docs/decisions.md) |
-| [Regions](docs/regions.md) | [Build plan](PLAN.md) |
+| [The models you already have](docs/own-models.md) | [Build plan](PLAN.md) |
+| [Regions](docs/regions.md) | [Live checks](docs/live-checks.md) |
 | [More than one computer](docs/multiple-computers.md) | [Benchmark results](bench/results/) |
 
 ## Roadmap

@@ -165,7 +165,15 @@ func Run(ctx context.Context, o Options) error {
 	defer end()
 	openCtx, closeWindow := context.WithCancel(ctx)
 	defer closeWindow()
-	opencode := &keeper{find: o.FindOpencode, install: o.Install, environ: o.Environ, log: o.Logger}
+	prefs := newPrefsStore(filepath.Join(o.Dir, "app.json"))
+	environ := func(ctx context.Context) []string {
+		p, err := prefs.load()
+		if err != nil {
+			return o.Environ(ctx) // the interface says what is wrong with the file
+		}
+		return withModels(o.Environ(ctx), p)
+	}
+	opencode := &keeper{find: o.FindOpencode, install: o.Install, environ: environ, log: o.Logger}
 	handler := newServer(serverConfig{
 		HostPort:   hostPort,
 		Key:        key,

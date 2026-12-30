@@ -11,9 +11,10 @@ The app is where most people use Vramless: your projects, your coding tasks and 
 The app opens on a welcome. Press **Get Started** and follow the steps at the top. You can go back to an earlier step, skip one, or leave with **Skip setup** and do the rest later in the settings.
 
 1. **Tools.** opencode is the open source agent that reads your code, edits it and runs commands. `gh` is GitHub's command line tool. Press **Install** next to what your computer doesn't have. Vramless uses your own opencode when it is recent enough.
-2. **AWS.** Press **Sign in with AWS**. Your browser opens AWS's page, and the window goes on when you're done. If your company gives you AWS access, choose **Through your company** and enter its address, such as `company.awsapps.com/start`. New to AWS? **Create an account** starts there.
-3. **GitHub.** Press **Connect GitHub**, and enter the code that the app shows you on GitHub's page.
-4. **GPU.** If your AWS account has a team, the app offers to join it: see [Share a GPU with your team](#share-a-gpu-with-your-team). For a GPU of your own, pick a GPU and a region. Each has a score from 1 to 10, how likely AWS is to have one for you now, and its price an hour. If your data must stay in Canada, turn on **Keep my data in Canada**.
+2. **Models.** Connect an AI account you pay for, such as Claude, OpenAI, Google or GitHub Copilot, or a model server on your own computer. With one of them you can press **Start working** and skip the rest. See [The models you already have](own-models.md).
+3. **AWS.** Press **Sign in with AWS**. Your browser opens AWS's page, and the window goes on when you're done. If your company gives you AWS access, choose **Through your company** and enter its address, such as `company.awsapps.com/start`. New to AWS? **Create an account** starts there.
+4. **GitHub.** Press **Connect GitHub**, and enter the code that the app shows you on GitHub's page.
+5. **GPU.** If your AWS account has a team, the app offers to join it: see [Share a GPU with your team](#share-a-gpu-with-your-team). For a GPU of your own, pick a GPU and a region. Each has a score from 1 to 10, how likely AWS is to have one for you now, and its price an hour. If your data must stay in Canada, turn on **Keep my data in Canada**.
    A frontier model helps your GPU. **What it does** is yours to choose: answer while the GPU starts or is busy (fallback), plan (hybrid), both or neither.
    Then press **Start**. This is where AWS starts billing. To start later, press **Save**: **Start** is then on the card at the bottom left. The GPU takes a while to be ready, longer the first time because the model is copied to your account. A frontier model answers in the meantime.
 
@@ -30,7 +31,7 @@ A new AWS account has no GPU quota. The setup says so and links to AWS's request
 - Files that git ignores, such as `.env`, aren't in the copy. Settings can turn this off.
 - **Build** writes code, **Plan** only reads it and proposes. Each has its own model, and the message box shows the one that is on. With hybrid mode, the frontier model plans until you choose another one there. If you turn hybrid mode on or off later, the tasks that are in Plan follow.
 - While your GPU is off or starting, the box also says who answers for now.
-- The model menu has Vramless's models first, then the ones opencode brings. From Amazon Bedrock it shows only the models in Vramless's catalog.
+- The model menu has Vramless's models first, then your own computer's, then each [AI account you connected](own-models.md) under its own name, then the ones opencode brings. From Amazon Bedrock it shows only the models in Vramless's catalog.
 - Under the text box are the effort, with the levels that the chosen model has ("Fixed effort" when it has none), and the permissions. New tasks start with the effort you last chose on the New task page. The permissions are: ask for everything, ask before commands (the default), or full access.
 - While the agent works, a line next to a small brain says what it is thinking, one sentence at a time.
 - The box at the top right shows the task's branch, the branch's pull request, the changes and the subagents. Press one to open it. **Ready** marks a draft as ready for review.
@@ -82,8 +83,10 @@ If your account already has a GPU that one person set up, the app asks if it is 
 | **GPU** | Your team, another GPU or model, when it turns itself off, and deleting everything from AWS |
 | **Frontier model** | Which one, what it does and where it runs |
 | **Spending** | A limit for each day: the app tells you, or also stops the GPU. It watches while it is open |
+| **AI accounts** | [Claude, OpenAI, Google, GitHub Copilot and others](own-models.md) |
+| **Your own hardware** | The model server on your own computer |
 | **AWS** | The account or the profile |
-| **Agents** | The permissions that new tasks start with, separate copies, and the disk space of settled tasks |
+| **Agents** | The model that [helpers](own-models.md#let-one-model-lead-and-another-work) run on, the permissions that new tasks start with, separate copies, and the disk space of settled tasks |
 | **This app** | Notifications, when a task finishes or needs you and when your GPU is ready or about to turn off |
 | **Connected** | opencode, GitHub and git |
 | **Your own editor** | The `vramless` command |
@@ -108,7 +111,7 @@ When there is a new version, a row above the GPU card says so. If you installed 
 
 - `~/.vramless`: the settings (`config.yaml`, and `app-stack` for the GPU the app is on), your usage, the tasks' copies (`worktrees`), and the opencode and `gh` that the app installed (`tools`).
 - `~/.aws`: your AWS sign-in, where AWS's own tools keep it. It is temporary, and Vramless never sees your password.
-- Your tasks' conversations are in opencode, on this computer.
+- Your tasks' conversations are in opencode, on this computer. So are the sign-ins and keys of the AI accounts you connected.
 
 The app runs a server that only this computer can reach, with a key that only its window has. It sends nothing about you anywhere. Twice a day at most, it asks GitHub whether there is a new version.
 

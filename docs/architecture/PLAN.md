@@ -28,7 +28,7 @@ As of 2026-12-30, the latest release is **v0.6.0**, the desktop app. Live checks
 | 11D | One stack on several computers | Yes | Parts were run (docs/live-checks.md); no box is ticked yet |
 | 11E | Windows notifications | Yes | A real handover, and Do Not Disturb |
 | 11F | Desktop app, the main way in | Yes | All of them |
-| 11G | The models you already have: accounts, your own hardware, helpers | No | |
+| 11G | The models you already have: accounts, your own hardware, helpers | Yes | All of them, and Anthropic's answer before a release |
 | 11H | The app on another computer | No | |
 | 12 | Team mode | Yes | None |
 | 12A | Tier picker | Yes | None |
@@ -571,12 +571,14 @@ type Upgrade interface {                   // internal/upgrade; nil when this co
 - `GET /api/app/info` → `{"version","opencode","home","copies","command"}`; `command` is false when `vramless` isn't on the PATH and the app can put it there; `copies` is `~/.vramless/worktrees`, where the tasks' own copies are.
 - `GET /api/app/gpu` → `GPUStatus`, answered from a copy at most 10 s old; `POST /api/app/gpu/start` and `/stop` → 202, or 409 `{"error"}`. A stack that was saved and isn't in AWS yet starts too; one that was never set up doesn't. `POST /api/app/gpu/keep` → 204 restarts the agent's idle clock, with a request that has no work for the model. On a team's GPU `team` is `connected`, or `away` when this computer's gateway doesn't run: `state` is then `off` whatever the GPU does for the others, start connects and stop disconnects.
 - `GET /api/app/answered?task=<session>` → `[{"at","until","backend","model","reason"}]`, the task's requests as the gateway counted them: opencode only knows which model was asked for. `POST /api/app/notify {"title","body"}` → 204 shows a desktop notification (at most 200 characters each; 501 where there are none). While the app's window is open, the gateway leaves "the GPU is ready" to it.
-- `GET` and `PUT /api/app/prefs` → `{"projects": ["<absolute folder>"], "model": {"providerID","id"} | null, "plan": the same, for Plan (D57), "plan_at": "<the hybrid setting it was chosen under>", "access": "ask" | "commands" | "full", "effort": "medium" (or "default", or the model's own word), "inplace": false, "profile": "<AWS profile, or empty>", "quiet": false (no notifications), "limit": 0 (dollars a day; 0 for none), "limit_stop": false (stop at it, D61)}`, kept in `~/.vramless/app.json` (owner only). A `PUT` whose folder doesn't exist gets 400 `{"error"}`.
+- `GET` and `PUT /api/app/prefs` → `{"projects": ["<absolute folder>"], "model": {"providerID","id"} | null, "plan": the same, for Plan (D57), "plan_at": "<the hybrid setting it was chosen under>", "access": "ask" | "commands" | "full", "effort": "medium" (or "default", or the model's own word), "inplace": false, "profile": "<AWS profile, or empty>", "quiet": false (no notifications), "limit": 0 (dollars a day; 0 for none), "limit_stop": false (stop at it, D61), "local": {"url","models"} | null (D68), "helper": {"providerID","id"} | null (D69)}`, kept in `~/.vramless/app.json` (owner only). A `PUT` whose folder doesn't exist gets 400 `{"error"}`. Another `local` or `helper` starts opencode again once no task works.
 - `GET` and `PUT /api/app/setup` → `Setup`; the `PUT` takes a `SetupChange` and saves as the CLI does. A frontier model's `efforts` is empty when its effort is fixed, null for the person's own API. Another GPU, region or model, and the first setup, run `vramless init` (without `--yes`, so nothing is billed by it), and its first problem is the error. `start: true`, or a GPU that runs, then runs `vramless up`, and needs enough Spot quota before anything else runs. With the GPU off, a deployed stack's opencode config is written and opencode and the gateway start again with the new settings (D57). A stack that is deployed keeps its region. A model of the Team tier makes a team, with the person as its first member. On a team, `own` is the person's own GPU that waits (a `SetupChange` and `deployed`), or null, and the `PUT` moves the app to it, or to a new `solo-<login>`, after `vramless down` has left the team.
 - `GET /api/app/teams` → `[Team]`, the account's teams in every region of `config.Regions`; it only reads. `Team` is `{"stack","region","city","model","name","brand","gpu","vram","on","connected": ["<username>"],"fits": ["1M","512K"],"member","current","context","username","problem"}`: `fits` is what the person can reserve now, `problem` that this version doesn't have its model. `POST /api/app/team {"stack","region","context","username","fallback","hybrid","canada","start"}` → `Setup` joins it, or changes a member's own place; it runs `vramless up` with `start` or while they are connected. A new member's frontier models are on Bedrock.
 - `~/.vramless/app-stack` names the stack the app is on, when it was opened without `--stack` and `VRAMLESS_STACK` (D66).
 - `GET /api/app/programs` → `[{"name": "opencode"|"gh"|"git", "state": "missing"|"installing"|"starting"|"ready"|"failed", "version", "done", "total", "error"}]`; `POST {"name","do": "install"|"start"}` → 202.
 - `/api/app/aws`: `POST {"how": "console"|"create"|"company"|"again", "address"}` starts a sign-in, `GET` says where it is (`{"state": "idle"|"browser"|"choose"|"done"|"failed", "roles", "profile", "error"}`), `DELETE` drops it. `POST /api/app/aws/role {"account","role"}` answers `choose`, and `POST /api/app/aws/page` opens the page once more. The page's address is never sent to the window.
+- `GET /api/app/accounts` → `[{"id","name","ways": ["login","key"],"using": ["plan"|"key"|"env"],"needs","has"}]` (D67), the services a person can connect: `claude`, `openai`, `google`, `copilot`, `xai`, `mistral`, `deepseek`. `using` is empty when it isn't connected, `needs` is `claude` when Claude Code is missing, and `has` names the opencode providers of its models. `/api/app/accounts/connect`: `POST {"id","how": "login"|"key","key"}`, `GET` and `DELETE` → `{"id","state": "idle"|"working"|"browser"|"done"|"failed","code","error"}`; `POST /api/app/accounts/page` opens the sign-in's page again; `POST /api/app/accounts/disconnect {"id"}` → 204. They call opencode's `/api/integration` and `/api/credential` from Go, and the window can reach neither: `GET /api/credential` returns the secrets themselves.
+- `GET /api/app/local[?url=]` → `[{"url","models": [{"id","name","context","images"}]}]` (D68): the OpenAI-compatible servers on the usual ports of this computer, or the one at `url`; 502 says what is wrong with it. The choice is `local` in the prefs, and opencode gets it as the provider `vramless-local`.
 - `/api/app/github/connect`: `POST`, `GET` and `DELETE` in the same way, with the one-time `code` to type at GitHub; it installs `gh` first when there is none. `POST /api/app/openrouter` connects OpenRouter, whose key goes to SSM.
 - `POST /api/app/setup/remove {"weights": bool}` → 202: `vramless down --remove`, or `--purge` with the weights. `POST /api/app/command` installs the `vramless` command. `GET /api/app/update` → `{"version","url","install","state","done","total","problem"}` when GitHub has a newer release, asked at most every 12 hours; `install` says that the app can put it in its own place, and `state` is `downloading`, `installing`, `installed` or `failed`. `POST` → 202 does that, and `POST {"restart": true}` → 204 then closes this version and opens the new one (D60).
 - `GET /api/app/scores[?fresh]` → `Scores`; `GET /api/app/usage?days=1..90` → `Usage`; `GET /api/app/account` → `Account`.
@@ -1484,7 +1486,7 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
 
 ### Phase 11G — The models you already have
 
-**Status:** planned (D67, D68, D69).
+**Status:** built (D67, D68, D69). A release waits for Anthropic's answer (the last box but one).
 
 **Goal:** the app is useful without a GPU in AWS. A person connects the Claude, ChatGPT, Gemini or GitHub Copilot account they pay for, or the model server on their own computer, and one model can lead while others do the work: Claude plans and hands jobs to a local Qwen.
 
@@ -1493,33 +1495,32 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
 **Needs:** Phase 11F. For Claude, opencode 2.2.3 or later and Claude Code 2.1.248 or later on the computer.
 
 **Changes**
-- **Accounts** (D67). Settings, and a step of the first run, list Claude, ChatGPT, Gemini and GitHub Copilot, each with Connect and Disconnect:
+- **Accounts** (D67). Settings, and a step of the first run, list Claude, OpenAI, Google and GitHub Copilot, each with Connect and Disconnect:
 
   | Account | How it connects | What it uses |
   |---|---|---|
   | Claude | Anthropic's own program: `claude auth login`, then opencode's `claude-agent` | The person's Claude plan |
-  | ChatGPT | opencode's "Sign in with ChatGPT", in the browser | The person's ChatGPT plan |
+  | OpenAI | opencode's "Sign in with ChatGPT", in the browser | The person's ChatGPT plan |
   | GitHub Copilot | opencode's device code, typed at GitHub | The person's Copilot plan |
-  | Gemini | An API key from Google AI Studio, or a Google AI Ultra plan | Billed per token, or the plan |
+  | Google | An API key from Google AI Studio, or a Google AI Ultra plan | Billed per token, or the plan |
 
-  An API key for Claude and OpenAI works the same way as Gemini's. An account that opencode has already is there from the start.
-- **Contract.** `GET /api/app/accounts` → `[{"id": "claude"|"openai"|"google"|"copilot", "state": "none"|"connected"|"missing", "label", "problem"}]`; `missing` is Claude without Claude Code. `POST /api/app/accounts/connect {"id","how": "login"|"key","key"}`, `GET` and `DELETE` work as `/api/app/github/connect` does. `POST /api/app/accounts/disconnect {"id"}` → 204. They call opencode's `/api/integration` and `/api/credential` from Go. Neither is ever on the window's list of allowed paths: `GET /api/credential` returns the secrets themselves.
-- **Your own hardware** (D68). The setup's GPU step has a third choice, "My own computer". It looks for an OpenAI-compatible server on the usual ports of this computer (llama.cpp, Strata, LM Studio, Ollama, vLLM), or takes an address, and lists its models from `/v1/models`. It asks what the server doesn't say: the context, and whether the model reads pictures. It needs no AWS account.
-- **Contract.** `~/.vramless/config.yaml` gets `local: {url, models: [{id, name, context, images}]}`. The app gives it to opencode as the provider `vramless-local` in `OPENCODE_CONFIG_CONTENT`, so the person's own opencode config isn't touched. `GET /api/app/local` → what was found, `PUT` saves. A key for the server, if it wants one, goes where an account's does.
-- **Helpers** (D69). "Helpers" in the settings and in the model menu names the model that subagents run on: the same as the task (the default), or any model in the menu. The app adds one subagent, `helper`, with that model and a description that tells the lead to give it well-defined work, with the files, the limits and how to check it. At most two run at once on a local model, or the number the person sets. The box at the top right shows each helper with its model.
-- **The model menu** has three headings: Vramless, "Your computer" and "Your accounts", then opencode's hosted models. Each says where the code goes: "Your code goes to Anthropic, on your Claude plan".
-- **The GPU card** without AWS shows the local server instead: its model, and whether it answers. A daily limit (D61) counts only what AWS bills, and says so.
+  An API key for Claude and OpenAI works the same way as Google's, and xAI, Mistral and DeepSeek take a key under "Another service". An account that opencode has already is there from the start.
+- **Your own hardware** (D68). The first run's Models step and the settings have "Find it". It looks for an OpenAI-compatible server on the usual ports of this computer (llama.cpp, Strata, LM Studio, Ollama, vLLM), or takes an address, and lists its models from `/v1/models`. It asks what the server doesn't say: the context, and whether the model reads pictures. It needs no AWS account. A server that wants a key isn't supported yet.
+- **Contract.** Both are in [the app's contract](#contracts), with `local` and `helper` in the prefs: they belong to this computer and work without a stack, so they aren't in `config.yaml`.
+- **Helpers** (D69). "Helpers" in the settings names the model that they run on: none (the default), or any model in the menu. The app adds one subagent, `helper`, with that model and a description that tells the lead to give it well-defined work, with the files, the limits and how to check it. The description asks for two at most at once. The box at the top right shows each helper with its model.
+- **The model menu** has a heading for Vramless, for "Your computer" and for each account (Claude, OpenAI, Google, GitHub Copilot), then opencode's hosted models. An account's heading says where the code goes, and its models say what pays: "Your Claude plan". It shows the newest of each line first, and the rest on request.
+- **The GPU card** without AWS shows the model on the person's own hardware instead. A daily limit (D61) counts only what AWS bills.
 - `docs/own-models.md`, and a line on the site's Privacy page.
 
 **Not in this version:** starting or stopping the local model server, downloading models, and Claude Code, Codex, Gemini CLI or Copilot CLI as agents of their own.
 
 **Done when**
-- [ ] Tests, with a pretend opencode: connect, cancel, a refused sign-in and disconnect for each account; a key is in no log, no file of Vramless and no answer to the window; `/api/oc/credential` and `/api/oc/integration` answer 404.
-- [ ] A local server is found, saved, gone and back again; one that isn't OpenAI-compatible says what is wrong.
-- [ ] On the real opencode, a task led by one model gives a job to `helper` on another, and the answer comes back (scripted models).
-- [ ] The first run ends in a working task with no AWS account.
+- [x] Tests, with a pretend opencode: connect, cancel, a refused sign-in and disconnect for each account; a key is in no log, no file of Vramless and no answer to the window; `/api/oc/credential` and `/api/oc/integration` answer 404.
+- [x] A local server is found, saved, gone and back again; one that isn't OpenAI-compatible says what is wrong.
+- [x] On the real opencode, a task led by one model gives a job to `helper` on another, and the answer comes back (scripted models).
+- [x] The first run ends in a working task with no AWS account.
 - [ ] Before a release that has a Connect button for Claude: Anthropic's answer on whether Vramless may offer it is in D67. Without a yes, the app only shows a Claude that the person connected in opencode themselves.
-- [ ] `make lint test` passes.
+- [x] `make lint test` passes.
 
 **🟠 Live checks**
 - [ ] Each account, on a real one: connect, a task, disconnect.

@@ -171,7 +171,9 @@ test("every frontier model of the catalog has its maker's logo", () => {
   const brands = { "ergo Amazon Ergo 1.0": "amazon", "kimi-k3.1 Kimi K3.1": "kimi", "deepseek-v3.2 DeepSeek V3.2": "deepseek", "minimax-m2.5 MiniMax M2.5": "minimax", "haiku Claude Haiku 5.5": "claude", "sonnet Claude Sonnet 5.5": "claude" };
   for (const [name, brand] of Object.entries(brands)) assert.equal(VR.brand(name), brand);
   assert.equal(VR.brand("amazon-bedrock/anthropic.claude-haiku"), "claude", "Bedrock's name comes last");
-  assert.equal(VR.brand("grok-code"), null);
+  assert.equal(VR.brand("grok-code"), "xai");
+  same(["gpt-6.2-sol", "GPT-6.1 Terra", "gemini-4-neon", "mistral-large-4", "claude-agent/opus"].map(VR.brand), ["openai", "openai", "gemini", "mistral", "claude"]);
+  assert.equal(VR.brand("big-pickle"), null);
   for (const brand of Object.keys(VR.BRANDS)) assert.ok(readFileSync(path.join(here, "..", "ui", "logos", brand + ".svg"), "utf8").startsWith("<svg"));
 });
 
@@ -314,13 +316,44 @@ test("Vramless's models come first, and only the catalog's from Bedrock", () => 
     m("amazon-bedrock", "global.kimi"), m("amazon-bedrock", "us.kimi"), m("amazon-bedrock", "eu.kimi"), m("amazon-bedrock", "us.other")];
   const s = { gpu: true, models: [{ id: "gpu-1m", served: "gpu" }], frontier: [{ id: "ergo", served: "vramless/ergo", name: "Amazon Ergo 1.0" }],
     bedrock: [{ id: "ergo", name: "Amazon Ergo 1.0", ids: ["us.amazon.ergo-1.0"] }, { id: "kimi", name: "Kimi", ids: ["us.kimi", "global.kimi"] }, { id: "gone", name: "Gone", ids: ["us.gone"] }] };
-  const ids = x => Object.values(x).map(l => l.map(m => m.id));
+  const ids = x => [x.vramless, x.opencode].map(l => l.map(m => m.id));
   same(ids(VR.modelGroups(s, models)), [["gpu", "vramless/ergo", "us.kimi"], ["free", "mine"]]);
   same(ids(VR.modelGroups(null, models.slice(0, 1).concat(models.slice(3)))), [[], ["free", "mine"]], "before the setup is read");
   const start = (model, def) => (VR.startModel({ setup: s, models, prefs: { model }, defaultModel: def }) || {}).id;
   assert.equal(start(m("local", "mine"), null), "mine");
   assert.equal(start(m("amazon-bedrock", "us.other"), m("opencode", "free")), "gpu", "neither a hidden one nor one that opencode hosts");
   assert.equal(start(null, m("amazon-bedrock", "us.other")), "gpu");
+});
+
+test("each account has a heading of its own, and never answers unasked while there is something else", () => {
+  const m = (providerID, id, more) => ({ providerID, id, name: id, ...more });
+  const claude = m("claude-agent", "opus", { name: "Claude Opus 5.6" }), key = m("anthropic", "claude-opus-5-6", { name: "Claude Opus 5.6" }), gpt = m("openai", "gpt-6.2-sol"), mine = m("vramless-local", "qwen4"), free = m("opencode", "free"), other = m("strata", "q");
+  const g = VR.modelGroups(null, [free, gpt, other, claude, mine, key]);
+  same(g.accounts.map(a => [a.name, a.models.map(x => x.providerID)]), [["Claude", ["claude-agent", "anthropic"]], ["OpenAI", ["openai"]]]);
+  same([g.vramless, g.computer, g.opencode].map(l => l.map(x => x.id)), [[], ["qwen4"], ["free", "q"]]);
+  const start = (models, model, def) => (VR.startModel({ setup: null, models, prefs: { model }, defaultModel: def }) || {}).id;
+  assert.equal(start([free, gpt, mine], null, gpt), "qwen4", "an account isn't used because opencode names it first");
+  assert.equal(start([free, gpt, mine], gpt), "gpt-6.2-sol", "the person's own choice");
+  assert.equal(start([free, claude], null), "opus", "with nothing else, the account they connected");
+  assert.equal(start([free], null), undefined);
+  const s = { accounts: [{ id: "openai", using: ["plan"] }, { id: "claude", using: ["plan", "key"] }] };
+  same([claude, key, gpt, mine].map(x => VR.paidBy(s, x)), ["Your Claude plan", "Your API key", "Your ChatGPT plan", null]);
+  assert.equal(VR.paidBy({ accounts: [{ id: "openai", using: ["key"] }] }, gpt), "Your API key");
+  const st = stateWith({ models: [claude, mine] });
+  same([claude, mine].map(x => VR.whoAnswered(st, { answered: [] }, { model: x }).why), ["Your Claude plan", "On your computer"]);
+  assert.ok(![claude, gpt, mine].some(VR.costs), "the daily limit is about AWS");
+});
+
+test("an account shows the newest of each line first, and the rest on request", () => {
+  const at = (id, month, more) => ({ providerID: "openai", id, name: id, time: { released: Date.UTC(2026, month) }, status: "active", capabilities: { tools: true }, ...more });
+  const all = [at("gpt-6-sol", 8), at("gpt-6.2-sol", 10), at("gpt-6.2-sol-fast", 10), at("gpt-6.3-astra", 11), at("gpt-6-luna-healthcare", 11), at("gpt-6-luna", 8), at("gpt-7", 11, { status: "beta" }), at("whisper", 11, { capabilities: { tools: false } })];
+  const { main, more } = VR.mainModels(all);
+  same(main.map(m => m.id), ["gpt-6.3-astra", "gpt-6.2-sol", "gpt-6-luna"]);
+  assert.equal(more, 5);
+  same(VR.mainModels(all, { providerID: "openai", id: "gpt-6-sol" }).main.at(-1).id, "gpt-6-sol", "the chosen one is always there");
+  const claude = ["Claude Opus 5.6", "Claude Haiku 5.5", "Claude Opus 5.5"].map(name => ({ providerID: "claude-agent", id: name, name }));
+  same(VR.mainModels(claude).main.map(m => m.name), ["Claude Opus 5.6", "Claude Haiku 5.5"], "Claude Code gives no dates, the newest first");
+  assert.equal(VR.mainModels([at("x-preview", 1)]).main.length, 1, "never an empty list");
 });
 
 test("a place is the best scored type, then the cheapest", () => {
@@ -373,15 +406,15 @@ test("the subagents of a task: at work first, and on in the background after the
 });
 
 test("the first run: who gets it, its steps, and what each still needs", () => {
-  const S = { setup: { configured: false, deployed: false }, projects: [], programs: [], account: null, github: null, guide: "hello" };
+  const S = { setup: { configured: false, deployed: false }, projects: [], programs: [], account: null, github: null, accounts: null, prefs: { local: null }, guide: "hello" };
   assert.ok(VR.isNew(S));
   assert.ok(!VR.isNew({ ...S, setup: null }), "the settings couldn't be read");
   assert.ok(!VR.isNew({ ...S, setup: { configured: true, deployed: false } }));
   assert.ok(!VR.isNew({ ...S, setup: { configured: false, deployed: true } }));
   assert.ok(!VR.isNew({ ...S, projects: ["/shop"] }));
   const steps = s => { const out = []; for (let at = s.guide; at; at = VR.nextStep({ ...s, guide: at })) out.push(at); return out.join(" "); };
-  assert.equal(steps({ ...S, account: { account: "9012" } }), "hello tools aws github gpu");
-  assert.equal(steps(S), "hello tools aws github", "a GPU needs an AWS account");
+  assert.equal(steps({ ...S, account: { account: "9012" } }), "hello tools models aws github gpu");
+  assert.equal(steps(S), "hello tools models aws github", "a GPU needs an AWS account");
   const p = (name, state) => ({ name, state }), done = (id, x) => VR.stepDone({ ...S, ...x }, id);
   assert.ok(!done("tools"), "nothing is known yet");
   assert.ok(!done("tools", { programs: [p("opencode", "ready"), p("gh", "missing"), p("git", "ready")] }));
@@ -389,6 +422,7 @@ test("the first run: who gets it, its steps, and what each still needs", () => {
   same(VR.toolsOf([p("gh", "ready"), p("git", "ready"), p("opencode", "missing")]).map(x => x.name), ["opencode", "gh"]);
   same(VR.toolsOf([p("git", "missing"), p("opencode", "ready")]).map(x => x.name), ["opencode", "git"]);
   assert.ok(!done("aws") && !done("aws", { account: { account: "", problem: "x" } }) && done("aws", { account: { account: "9012" } }));
+  assert.ok(!done("models") && !done("models", { accounts: [{ using: [] }] }) && done("models", { accounts: [{ using: ["plan"] }] }) && done("models", { prefs: { local: { url: "x", models: [] } } }));
   assert.ok(!done("github") && !done("github", { github: { sign_in: true } }) && !done("github", { github: { problem: "offline" } }) && done("github", { github: { repos: [] } }));
 });
 

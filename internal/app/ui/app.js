@@ -84,7 +84,7 @@
     const el = h("div", { class: "layer", role: "menu", "aria-label": m.label, onkeydown: e => {
       const all = [...layer.firstChild.querySelectorAll("button:not(:disabled)")], d = { ArrowDown: 1, ArrowUp: -1 }[e.key];
       if (d && all.length) { e.preventDefault(); all[(all.indexOf(document.activeElement) + d + all.length) % all.length].focus(); }
-    } }, m.options.map((o, i) => [o.group && o.group !== (m.options[i - 1] || {}).group && h("div", { class: "group", role: "presentation" }, o.group === "Vramless" && h("img", { src: "logo.svg", width: 14, height: 14, alt: "" }), o.group), h("button", { role: "menuitemradio", "aria-checked": String(o.id === m.value), disabled: o.disabled, onclick: () => { closeMenu(); m.pick(o.id); } },
+    } }, m.options.map((o, i) => [o.group && o.group !== (m.options[i - 1] || {}).group && h("div", { class: "group", role: "presentation" }, o.group === "Vramless" ? h("img", { src: "logo.svg", width: 14, height: 14, alt: "" }) : VR.modelLogo(o.groupLogo || "", 14), o.group, o.groupNote && h("span", { class: "goes" }, o.groupNote)), h("button", { role: "menuitemradio", "aria-checked": String(o.id === m.value), disabled: o.disabled, onclick: () => { if (!o.stay) closeMenu(); m.pick(o.id); } },
       I("check", 14), h("span", { class: "grow" }, o.name, o.sub && h("small", {}, o.sub)), VR.modelLogo(o.logo || "", 16))]),
       !m.options.length && h("p", { class: "note" }, "Nothing to choose from."), m.note && h("p", { class: "note" }, m.note));
     const rows = el.querySelectorAll("button");
@@ -151,11 +151,12 @@
   VR.gpuBox = () => {
     const g = S.gpu || { state: "wait" }, s = S.setup, frontier = VR.frontierOf(s, s && s.fallback);
     const saved = g.state === "not_deployed" && s && s.configured && s.gpu; // set up, and never started
+    const local = g.state === "not_deployed" && !saved && S.prefs.local; // the person's own hardware does it
     const state = g.state === "not_deployed" ? "off" : ["unknown", "wait"].includes(g.state) ? "none" : g.state;
-    const word = { none: "No GPU", off: "GPU off", starting: g.team ? "Connecting" : "Starting", ready: "GPU ready", stopping: s && s.team ? "Disconnecting" : "Turning off", not_deployed: saved ? "GPU off" : "No GPU yet", unknown: g.sign_in ? "Not connected" : "Can't see your GPU", wait: "GPU", away: "Not connected" }[g.team === "away" && g.state === "off" ? "away" : g.state] || g.state;
-    const place = g.state === "none" ? (frontier ? frontier.name + " answers" : "") : g.state === "not_deployed" && !saved ? "Choose one to start" : g.sign_in ? g.problem : g.place || VR.placeName(s);
+    const word = { none: "No GPU", off: "GPU off", starting: g.team ? "Connecting" : "Starting", ready: "GPU ready", stopping: s && s.team ? "Disconnecting" : "Turning off", not_deployed: saved ? "GPU off" : local ? local.models[0].name : "No GPU yet", unknown: g.sign_in ? "Not connected" : "Can't see your GPU", wait: "GPU", away: "Not connected" }[g.team === "away" && g.state === "off" ? "away" : g.state] || g.state;
+    const place = g.state === "none" ? (frontier ? frontier.name + " answers" : "") : local ? "On your own hardware" : g.state === "not_deployed" && !saved ? "Choose one to start" : g.sign_in ? g.problem : g.place || VR.placeName(s);
     const button = (text, label, fn, main) => h("button", { class: "btn small" + (main ? " primary" : ""), "aria-label": label, onclick: fn }, text);
-    const action = g.sign_in ? button("Sign in", "Sign in to AWS", () => VR.openConnect({ again: true }), true) : g.state === "none" ? button("Add", "Add a GPU", VR.openSetup) : g.state === "not_deployed" && !saved ? button("Set up", "Set up a GPU", VR.openSetup, true)
+    const action = g.sign_in ? button("Sign in", "Sign in to AWS", () => VR.openConnect({ again: true }), true) : g.state === "none" || local ? button(local ? "Add GPU" : "Add", "Add a GPU", VR.openSetup) : g.state === "not_deployed" && !saved ? button("Set up", "Set up a GPU", VR.openSetup, true)
       : g.state === "off" || saved ? button(g.team === "away" ? "Connect" : "Start", g.team === "away" ? "Connect to your team's GPU" : "Start the GPU", () => VR.gpuAction("start"), true) : ["ready", "starting"].includes(g.state) && button(g.team ? "Disconnect" : "Stop", g.team ? "Disconnect from your team's GPU" : "Stop the GPU", () => VR.gpuAction("stop"));
     const counts = g.state === "ready" && g.idle_left != null;
     const note = g.state === "starting" ? (frontier ? frontier.name + " answers until then" : "Requests wait for it")
