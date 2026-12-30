@@ -80,7 +80,8 @@ func TestRenderRefusesLineBreaks(t *testing.T) {
 
 func TestPaths(t *testing.T) {
 	m := Manager{GOOS: "linux", Home: "/h", ConfigHome: "/xdg"}
-	if got, want := m.Path("dev"), filepath.Join("/xdg", "systemd", "user", "vramless-gateway-dev.service"); got != want {
+	// Not in $XDG_CONFIG_HOME: systemd reads its own, which may be another.
+	if got, want := m.Path("dev"), filepath.Join("/h", ".config", "systemd", "user", "vramless-gateway-dev.service"); got != want {
 		t.Errorf("Path = %s, want %s", got, want)
 	}
 	m = Manager{GOOS: "darwin", Home: "/h"}
@@ -111,7 +112,7 @@ func TestInstallAndRemove(t *testing.T) {
 		"linux": {
 			install: []string{
 				"systemctl --user daemon-reload",
-				"systemctl --user enable vramless-gateway-dev.service",
+				"systemctl --user enable PATH", // systemd links it if it looks elsewhere
 				"systemctl --user restart vramless-gateway-dev.service",
 			},
 			remove: []string{
@@ -260,6 +261,77 @@ func TestLinuxInstallKeepsAnEarlierUnit(t *testing.T) {
 	if !m.Installed("dev") {
 		t.Error("the earlier unit file is gone")
 	}
+}
+
+// Up to v0.5.8 the unit went to $XDG_CONFIG_HOME/systemd/user.
+func TestLinuxReplacesAUnitInConfigHome(t *testing.T) {
+	setup := func(t *testing.T) (Manager, Spec, *recorder, string) {
+		rec := &recorder{}
+		m, s := linuxManager(t, true, rec.run)
+		m.ConfigHome = filepath.Join(m.Home, "xdg")
+		old := filepath.Join(m.ConfigHome, "systemd", "user", m.Name("dev"))
+		if err := os.MkdirAll(filepath.Dir(old), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(old, []byte("[Unit]\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if !m.Installed("dev") {
+			t.Fatal("the earlier unit doesn't count as installed")
+		}
+		return m, s, rec, old
+	}
+	gone := func(t *testing.T, path string) {
+		t.Helper()
+		if _, err := os.Lstat(path); !errors.Is(err, fs.ErrNotExist) {
+			t.Errorf("%s is still there: %v", path, err)
+		}
+	}
+
+	t.Run("install", func(t *testing.T) {
+		m, s, rec, old := setup(t)
+		if err := m.Install(t.Context(), s); err != nil {
+			t.Fatal(err)
+		}
+		gone(t, old)
+		if _, err := os.Stat(m.Path("dev")); err != nil {
+			t.Error(err)
+		}
+		// Its links are in the way of the new unit's.
+		want := []string{
+			"systemctl --user daemon-reload",
+			"systemctl --user disable vramless-gateway-dev.service",
+			"systemctl --user enable " + m.Path("dev"),
+			"systemctl --user restart vramless-gateway-dev.service",
+		}
+		if !slices.Equal(rec.calls, want) {
+			t.Errorf("ran %q, want %q", rec.calls, want)
+		}
+	})
+	t.Run("remove", func(t *testing.T) {
+		m, _, _, old := setup(t)
+		if err := m.Remove(t.Context(), "dev"); err != nil {
+			t.Fatal(err)
+		}
+		gone(t, old)
+		if m.Installed("dev") {
+			t.Error("still installed")
+		}
+	})
+	// ~/.config is often a link into a folder of dotfiles, which
+	// $XDG_CONFIG_HOME then names: one file, two paths.
+	t.Run("the same folder", func(t *testing.T) {
+		m, s, _, _ := setup(t)
+		if err := os.Symlink(m.ConfigHome, filepath.Join(m.Home, ".config")); err != nil {
+			t.Skip(err) // Windows without the right to create links
+		}
+		if err := m.Install(t.Context(), s); err != nil {
+			t.Fatal(err)
+		}
+		if data, err := os.ReadFile(m.Path("dev")); err != nil || !strings.Contains(string(data), "ExecStart=") {
+			t.Errorf("the new unit: %q, %v", data, err)
+		}
+	})
 }
 
 func TestLinuxRemoveWithoutAUnitToStop(t *testing.T) {

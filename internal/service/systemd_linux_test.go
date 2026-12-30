@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -115,6 +116,72 @@ func TestSystemdRunsRestartsAndRemoves(t *testing.T) {
 	}
 	if got := systemctl(t, "show", "--value", "--property=LoadState", unit); got != "not-found" {
 		t.Errorf("LoadState = %q after the removal, want not-found", got)
+	}
+}
+
+// The shell's $XDG_CONFIG_HOME is often not systemd's: a shell profile sets it
+// after systemd has started.
+func TestSystemdFindsTheUnitWhateverConfigHomeSays(t *testing.T) {
+	configDir, err := os.UserConfigDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, change := range map[string]func(t *testing.T, m *Manager){
+		"set in the shell only": func(t *testing.T, m *Manager) { m.ConfigHome = t.TempDir() },
+		// As if systemd had another ~/.config: the unit isn't where it looks.
+		"set for systemd only": func(t *testing.T, m *Manager) { m.Home = t.TempDir() },
+		// A unit that an earlier version enabled where systemd looks, and Vramless no longer writes.
+		"after an earlier version": func(t *testing.T, m *Manager) {
+			m.Home, m.ConfigHome = t.TempDir(), configDir
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			m, s := systemdManager(t, "config")
+			unit := m.Name(s.Stack)
+			links := []string{
+				filepath.Join(configDir, "systemd", "user", unit),
+				filepath.Join(configDir, "systemd", "user", "default.target.wants", unit),
+			}
+			if name == "after an earlier version" {
+				old := m // its unit goes to ~/.config/systemd/user
+				if err := old.Install(t.Context(), s); err != nil {
+					t.Fatal(err)
+				}
+				s.Env["VRAMLESS_REGION"] = "new"
+			}
+			change(t, &m)
+			t.Cleanup(func() {
+				if err := m.Remove(context.Background(), s.Stack); err != nil {
+					t.Errorf("clean up: %v", err)
+				}
+			})
+			for range 2 { // `vramless up`, twice
+				if err := m.Install(t.Context(), s); err != nil {
+					t.Fatal(err)
+				}
+				eventually(t, unit, "running", func() bool { return m.Running(t.Context(), s.Stack) })
+				if got, want := systemctl(t, "show", "--value", "--property=Environment", unit), s.Env["VRAMLESS_REGION"]; !strings.Contains(got, "VRAMLESS_REGION="+want) && want != "" {
+					t.Errorf("the earlier unit runs: %s", got)
+				}
+				if got := systemctl(t, "is-enabled", unit); got != "enabled" && got != "linked" {
+					t.Errorf("is-enabled = %q", got)
+				}
+				if _, err := os.Stat(links[1]); err != nil {
+					t.Errorf("it won't start at the next login: %v", err)
+				}
+			}
+			if err := m.Remove(t.Context(), s.Stack); err != nil {
+				t.Fatal(err)
+			}
+			if m.Running(t.Context(), s.Stack) || m.Installed(s.Stack) {
+				t.Error("still running or installed")
+			}
+			for _, link := range links {
+				if _, err := os.Lstat(link); !errors.Is(err, fs.ErrNotExist) {
+					t.Errorf("%s is still there: %v", link, err)
+				}
+			}
+		})
 	}
 }
 

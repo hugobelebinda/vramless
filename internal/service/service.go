@@ -47,7 +47,8 @@ func Exec(ctx context.Context, name string, args ...string) ([]byte, error) {
 type Manager struct {
 	GOOS string // runtime.GOOS
 	Home string
-	// ConfigHome is $XDG_CONFIG_HOME; empty means ~/.config.
+	// ConfigHome is $XDG_CONFIG_HOME, where Vramless put the systemd unit up to
+	// v0.5.8; empty means ~/.config.
 	ConfigHome string
 	UID        int
 	// User is the Windows account, DOMAIN\name, that the task runs as.
@@ -87,11 +88,27 @@ func (m Manager) Path(stack string) string {
 	if m.GOOS == "darwin" {
 		return filepath.Join(m.Home, "Library", "LaunchAgents", m.Name(stack)+".plist")
 	}
-	base := m.ConfigHome
-	if base == "" {
-		base = filepath.Join(m.Home, ".config")
+	// Not in $XDG_CONFIG_HOME: systemd looks in its own, and a shell profile
+	// that sets the variable doesn't change that one. Install enables the unit
+	// by its path, which works wherever systemd looks.
+	return filepath.Join(m.Home, ".config", "systemd", "user", m.Name(stack))
+}
+
+// earlierPath is the unit that Vramless up to v0.5.8 left in $XDG_CONFIG_HOME;
+// empty when there is none.
+func (m Manager) earlierPath(stack string) string {
+	if m.GOOS != "linux" || m.ConfigHome == "" {
+		return ""
 	}
-	return filepath.Join(base, "systemd", "user", m.Name(stack))
+	path := filepath.Join(m.ConfigHome, "systemd", "user", m.Name(stack))
+	info, err := os.Lstat(path)
+	if err != nil || !info.Mode().IsRegular() { // a link is systemd's, to the unit at Path
+		return ""
+	}
+	if now, err := os.Stat(m.Path(stack)); err == nil && os.SameFile(info, now) {
+		return ""
+	}
+	return path
 }
 
 // Installed reports whether the stack's service file exists.
@@ -100,7 +117,7 @@ func (m Manager) Installed(stack string) bool {
 		return false
 	}
 	_, err := os.Stat(m.Path(stack))
-	return err == nil
+	return err == nil || m.earlierPath(stack) != ""
 }
 
 // Running reports whether the service runs now.
@@ -237,19 +254,35 @@ func (m Manager) Install(ctx context.Context, s Spec) error {
 		}
 		return err
 	}
-	name := m.Name(s.Stack)
-	for _, args := range [][]string{{"daemon-reload"}, {"enable", name}, {"restart", name}} {
-		err := m.systemctl(ctx, args...)
-		if !earlier && (errors.Is(err, errNoSystemd) || errors.Is(err, errNoSession)) {
-			// Nothing was installed. A unit file left here would make `vramless
-			// down` try to stop a service that never ran.
-			return errors.Join(err, os.Remove(path))
-		}
-		if err != nil {
+	return m.installLinux(ctx, s.Stack, earlier)
+}
+
+// installLinux enables and (re)starts the unit at Path. earlier says that the
+// stack had a unit before this one was written.
+func (m Manager) installLinux(ctx context.Context, stack string, earlier bool) error {
+	path, name := m.Path(stack), m.Name(stack)
+	err := m.systemctl(ctx, "daemon-reload")
+	if !earlier && (errors.Is(err, errNoSystemd) || errors.Is(err, errNoSession)) {
+		// Nothing was installed. A unit file left here would make `vramless
+		// down` try to stop a service that never ran.
+		return errors.Join(err, os.Remove(path))
+	}
+	if err != nil {
+		return err
+	}
+	if old := m.earlierPath(stack); old != "" {
+		// Its links would be in the way of the new unit's.
+		if err := m.systemctl(ctx, "disable", name); err != nil && !errors.Is(err, errUnknownUnit) {
 			return err
 		}
+		if err := os.Remove(old); err != nil {
+			return fmt.Errorf("service: %w", err)
+		}
 	}
-	return nil
+	if err := m.systemctl(ctx, "enable", path); err != nil {
+		return err
+	}
+	return m.systemctl(ctx, "restart", name)
 }
 
 // Remove stops the service and deletes its file, so that it doesn't start
@@ -283,8 +316,14 @@ func (m Manager) removeLinux(ctx context.Context, stack string) error {
 }
 
 func (m Manager) removeFile(stack string) error {
-	if err := os.Remove(m.Path(stack)); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return fmt.Errorf("service: %w", err)
+	paths := []string{m.Path(stack)}
+	if old := m.earlierPath(stack); old != "" {
+		paths = append(paths, old)
+	}
+	for _, path := range paths {
+		if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return fmt.Errorf("service: %w", err)
+		}
 	}
 	return nil
 }
