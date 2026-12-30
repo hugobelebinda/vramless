@@ -142,9 +142,11 @@ func using(a account, integration, kind, method string) string {
 // accountLogin is where a connection is.
 type accountLogin struct {
 	ID    string `json:"id,omitempty"`
-	State string `json:"state"`          // idle, working, browser, done, failed
+	State string `json:"state"`          // idle, installing, working, browser, done, failed
 	Code  string `json:"code,omitempty"` // browser: what the person types there
 	Error string `json:"error,omitempty"`
+	Done  int64  `json:"done,omitempty"` // installing: the bytes so far, and in all
+	Total int64  `json:"total,omitempty"`
 	page  string // the sign-in's address: it stays here
 }
 
@@ -362,10 +364,23 @@ func (s *server) showPage(page string) error {
 
 // connectClaude lets opencode use Claude Code. The person signs in with Claude
 // Code itself, on Anthropic's page: Vramless neither shows a sign-in of its own nor
-// sees it.
+// sees it. Without Claude Code it is installed first, as Anthropic's installer
+// does it: pressing Connect is all the person does (D72).
 func (s *server) connectClaude(ctx context.Context, turn int, a account) error {
 	if !s.has(ctx, "claude") {
-		return errors.New("install Claude Code first: Claude's sign-in is its own")
+		if s.install == nil {
+			return errors.New("install Claude Code first: Claude's sign-in is its own")
+		}
+		s.accounts.set(turn, accountLogin{State: "installing"})
+		if err := s.install(ctx, "claude", func(done, total int64) {
+			s.accounts.set(turn, accountLogin{State: "installing", Done: done, Total: total})
+		}); err != nil {
+			return err
+		}
+		if !s.has(ctx, "claude") {
+			return errors.New("Claude Code is installed, but the app doesn't find it: open the app again") //nolint:staticcheck,revive // ST1005: a name
+		}
+		s.accounts.set(turn, accountLogin{State: "working"})
 	}
 	in, err := s.integration(ctx, claudeAgent)
 	if err != nil {

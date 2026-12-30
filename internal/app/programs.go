@@ -345,18 +345,31 @@ func (s *server) installGit() error {
 	}
 }
 
+// AddPATH names a folder on this process's PATH that a program will be installed
+// into: opencode, which starts before that, then finds it there.
+func AddPATH(dir string) {
+	if !slices.Contains(filepath.SplitList(os.Getenv("PATH")), dir) {
+		_ = os.Setenv("PATH", os.Getenv("PATH")+string(os.PathListSeparator)+dir)
+	}
+}
+
 // addPATH adds a folder at the end of this process's PATH, and so of the
 // programs it starts, when it is there.
 func addPATH(dir string) {
-	if _, err := os.Stat(dir); err != nil || slices.Contains(filepath.SplitList(os.Getenv("PATH")), dir) { //nolint:gosec // G703: a folder of this app's or of git's installer
-		return
+	if _, err := os.Stat(dir); err == nil { //nolint:gosec // G703: a folder of this app's or of git's installer
+		AddPATH(dir)
 	}
-	_ = os.Setenv("PATH", os.Getenv("PATH")+string(os.PathListSeparator)+dir)
 }
 
 // InstallTool is Options.Install in the binary: it installs into dir.
 func InstallTool(dir string) func(context.Context, string, func(done, total int64)) error {
 	return func(ctx context.Context, name string, progress func(done, total int64)) error {
+		if name == "claude" {
+			return tools.InstallClaude(ctx, dir, progress, func(ctx context.Context, program string, args ...string) error {
+				_, err := runProgram(ctx, homeDir(), program, args...)
+				return err
+			})
+		}
 		for _, t := range []tools.Tool{tools.Opencode, tools.GitHub} {
 			if t.Name == name {
 				_, err := tools.Install(ctx, t, dir, progress)

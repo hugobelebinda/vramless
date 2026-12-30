@@ -316,6 +316,62 @@ func TestAccountClaude(t *testing.T) {
 	}
 }
 
+func TestAccountClaudeInstalls(t *testing.T) {
+	var mu sync.Mutex
+	there, installs, fail := false, 0, errors.New("no space left")
+	atInstall, goOn := make(chan struct{}), make(chan struct{})
+	s, f, _ := accountServer(t, serverConfig{
+		Has: func(context.Context, string) bool { mu.Lock(); defer mu.Unlock(); return there },
+		Install: func(ctx context.Context, name string, progress func(done, total int64)) error {
+			if name != "claude" {
+				t.Errorf("installed %q", name)
+			}
+			progress(5, 10)
+			atInstall <- struct{}{}
+			select {
+			case <-goOn:
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			installs++
+			there = fail == nil
+			return fail
+		},
+		Run: func(context.Context, string, string, ...string) (string, error) {
+			return `{"loggedIn": true}`, nil
+		},
+	})
+	start := func() {
+		ask(t, s, http.MethodPost, "/api/app/accounts/connect", `{"id":"claude","how":"login"}`)
+		<-atInstall
+		if now := s.accounts.get(); now.State != "installing" || now.Done != 5 || now.Total != 10 {
+			t.Errorf("during the install it is %+v", now)
+		}
+	}
+
+	start()
+	goOn <- struct{}{}
+	if now := login(t, s, "failed"); now.Error != "no space left" {
+		t.Errorf("a failed install says %q", now.Error)
+	}
+	start()
+	ask(t, s, http.MethodDelete, "/api/app/accounts/connect", "") // the install ends with it
+	if now := s.accounts.get(); now.State != "idle" {
+		t.Errorf("after a cancel it is %+v", now)
+	}
+	mu.Lock()
+	fail = nil
+	mu.Unlock()
+	start()
+	goOn <- struct{}{}
+	login(t, s, "done")
+	if len(f.connected[claudeAgent]) != 1 || installs != 2 {
+		t.Errorf("%v after %d installs", f.connected, installs)
+	}
+}
+
 func TestAccountsWithoutOpencode(t *testing.T) {
 	s := testServer(t, serverConfig{Session: "s"})
 	if rec := ask(t, s, http.MethodGet, "/api/app/accounts", ""); rec.Code != http.StatusBadGateway {
