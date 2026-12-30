@@ -685,10 +685,11 @@ VR.teamWhy = (t, canada) => t.problem ? "Update Vramless" : canada && t.region !
 VR.teamNow = S => (S.teams || []).find(t => t.current) || null;
 VR.teamToJoin = (S, canada) => (S.teams || []).find(t => !t.current && !VR.teamWhy(t, canada)) || null;
 VR.teamKey = t => t.region + "/" + t.stack;
-// Who shares its GPU now.
+// Who shares its GPU now. Someone with the name of the person's own computer is
+// often the person: another folder or an earlier setup of theirs.
 VR.whoIsOn = t => {
-  const n = t.connected.length, more = n - 2;
-  return n === 0 ? "Nobody else is connected now" : n === 1 ? t.connected[0] + " is connected" : n === 2 ? t.connected.join(" and ") + " are connected" : `${t.connected.slice(0, 2).join(", ")} and ${more} ${more === 1 ? "other" : "others"} are connected`;
+  const names = t.connected.map(x => !t.member && x === t.username ? x + " (your user name)" : x), n = names.length, more = n - 2;
+  return n === 0 ? "Nobody else is connected now" : n === 1 ? names[0] + " is connected" : n === 2 ? names.join(" and ") + " are connected" : `${names.slice(0, 2).join(", ")} and ${more} ${more === 1 ? "other" : "others"} are connected`;
 };
 // What the frontier model does beside the GPU: helpOf reads it, helpChoice writes it.
 VR.HELP = [

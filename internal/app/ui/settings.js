@@ -25,7 +25,7 @@
         t && line("Your context", "What you reserve on the team's GPU", VR.menu({ key: "team-context", label: "Your context", value: t.context, options: VR.contexts(t), pick: v => VR.saveTeam({ context: v }) })),
         line("Your own GPU", at ? `${at}. Moving to it leaves your place to your teammates` : "A GPU that only you use", h("button", { class: "btn", onclick: () => VR.openSetup("own") }, at ? "Use it" : "Set up"))];
     }
-    const join = VR.teamToJoin(S, s.canada), team = join && line("Your AWS account has a team", `${join.name} in ${join.city}. ${VR.whoIsOn(join)}`, h("button", { class: "btn primary", onclick: () => VR.openSetup("team") }, "Join"));
+    const join = VR.teamToJoin(S, s.canada), team = join && line(join.member ? "Your team" : "Your AWS account has a team", `${join.name} in ${join.city}. Its GPU is ${join.on ? "on" : "off"}. ${VR.whoIsOn(join)}`, h("button", { class: "btn primary", onclick: () => VR.openSetup("team") }, join.member ? "Use it" : "Join"));
     if (!s.gpu || !s.configured) return [team, line("No GPU", s.gpu ? "Choose one to start" : "A frontier model answers everything", h("button", { class: "btn", onclick: VR.openSetup }, "Add a GPU"))];
     const times = [5, 15, 30, 60];
     if (!times.includes(s.idle)) times.push(s.idle);

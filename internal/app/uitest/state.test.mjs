@@ -654,6 +654,8 @@ test("the team a person can join, and who is on it", () => {
   assert.equal(VR.teamKey(open), "us-west-2/open");
   same([[], ["a"], ["a", "b"], ["a", "b", "c"], ["a", "b", "c", "d"]].map(connected => VR.whoIsOn({ connected })),
     ["Nobody else is connected now", "a is connected", "a and b are connected", "a, b and 1 other are connected", "a, b and 2 others are connected"]);
+  assert.equal(VR.whoIsOn({ connected: ["a", "me"], username: "me" }), "a and me (your user name) are connected");
+  assert.equal(VR.whoIsOn({ connected: ["me"], username: "me", member: true }), "me is connected", "a teammate with the same name");
 });
 
 test("the frontier model is the fallback, plans, does both or neither", () => {

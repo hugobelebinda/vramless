@@ -50,6 +50,8 @@ var (
 	win      objc.ID
 	view     objc.ID // the WKWebView
 
+	warmed bool // a folder dialog was made; the main thread's
+
 	sels map[string]objc.SEL // every selector, registered once in start()
 
 	postMu   sync.Mutex
@@ -69,11 +71,12 @@ func start() error {
 	// Dark whatever the system's setting is, the dialogs too.
 	app.Send(sel("setAppearance:"), objc.ID(objc.GetClass("NSAppearance")).Send(sel("appearanceNamed:"), nsString("NSAppearanceNameDarkAqua")))
 
-	// The two methods below are the process's only native callbacks: purego
+	// The methods below are the process's only native callbacks: purego
 	// can make about 2000, so post() reuses vramlessRun: instead of making a
 	// callback per post.
 	class, err := objc.RegisterClass("VramlessDelegate", objc.GetClass("NSObject"), delegateProtocols(), nil, []objc.MethodDef{
 		{Cmd: sel("applicationShouldTerminateAfterLastWindowClosed:"), Fn: closeEndsApp},
+		{Cmd: sel("applicationDidResignActive:"), Fn: wentAway},
 		{Cmd: sel("vramlessRun:"), Fn: runPosted},
 	})
 	if err != nil {
@@ -95,6 +98,23 @@ func delegateProtocols() []*objc.Protocol {
 
 func closeEndsApp(_ objc.ID, _ objc.SEL, _ objc.ID) bool { return true }
 
+// wentAway runs when the person goes to another app, as signing in to AWS in
+// the browser does. The folder dialog is made ready then: it stops the main
+// thread for about a second, and in front of the person macOS shows its spinning
+// cursor for that. Someone who comes right back gets it the next time.
+func wentAway(_ objc.ID, _ objc.SEL, _ objc.ID) {
+	if win == 0 || warmed {
+		return
+	}
+	time.AfterFunc(time.Second, func() {
+		post(func() {
+			if !warmed && !objc.Send[bool](app, sel("isActive")) {
+				warmPanel()
+			}
+		})
+	})
+}
+
 // sel is a selector registered in start(): RegisterName takes the global ObjC
 // lock, so the results are cached instead of registered per call.
 func sel(name string) objc.SEL { return sels[name] }
@@ -114,12 +134,12 @@ func registerSelectors() {
 	names := []string{
 		// NSApplication
 		"sharedApplication", "setActivationPolicy:", "setDelegate:", "setMainMenu:",
-		"setWindowsMenu:", "activateIgnoringOtherApps:", "run", "terminate:",
+		"setWindowsMenu:", "activateIgnoringOtherApps:", "isActive", "run", "terminate:",
 		// NSObject, NSAutoreleasePool
 		"alloc", "init", "drain",
 		// waking the main thread, and the delegate's own methods
 		"performSelectorOnMainThread:withObject:waitUntilDone:",
-		"applicationShouldTerminateAfterLastWindowClosed:", "vramlessRun:",
+		"applicationShouldTerminateAfterLastWindowClosed:", "applicationDidResignActive:", "vramlessRun:",
 		// NSWindow
 		"initWithContentRect:styleMask:backing:defer:", "setReleasedWhenClosed:",
 		"setTitle:", "setContentMinSize:", "setAppearance:", "setBackgroundColor:",
@@ -262,7 +282,6 @@ func quit() {
 func show(url string) {
 	if win == 0 {
 		makeWindow()
-		time.AfterFunc(2*time.Second, func() { post(warmPanel) }) // once the page is there
 	}
 	// Never log the url: it holds a key.
 	request := objc.ID(objc.GetClass("NSURLRequest")).Send(sel("requestWithURL:"),
@@ -314,9 +333,13 @@ func alert(text string) {
 
 // warmPanel makes a folder dialog that is never shown. macOS draws the dialog in
 // a program of its own, and the first one of a process waits for it to start.
-func warmPanel() { objc.ID(objc.GetClass("NSOpenPanel")).Send(sel("openPanel")) }
+func warmPanel() {
+	warmed = true
+	objc.ID(objc.GetClass("NSOpenPanel")).Send(sel("openPanel"))
+}
 
 func pickFolder(title string) string {
+	warmed = true
 	panel := objc.ID(objc.GetClass("NSOpenPanel")).Send(sel("openPanel"))
 	panel.Send(sel("setCanChooseFiles:"), false)
 	panel.Send(sel("setCanChooseDirectories:"), true)
