@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Written by `vramless host`; `vramless host` removes it. -->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.vramless.host</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/home/a b/bin/vram$less</string>
+    <string>host</string>
+    <string>--log-file</string>
+    <string>/home/a b/.vramless/host.log</string>
+  </array>
+  <key>EnvironmentVariables</key>
+  <dict>
+  </dict>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>KeepAlive</key>
+  <dict>
+    <key>SuccessfulExit</key>
+    <false/>
+  </dict>
+  <key>StandardOutPath</key>
+  <string>/home/a b/.vramless/host.log</string>
+  <key>StandardErrorPath</key>
+  <string>/home/a b/.vramless/host.log</string>
+</dict>
+</plist>

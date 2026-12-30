@@ -1,0 +1,43 @@
+> Part of the [Vramless documentation](../README.md#documentation).
+
+# Work on another computer
+
+The [desktop app](desktop.md) can show the projects of another of your computers: the window is on your laptop, and the agents, the terminal, git and your local models are on the desktop at home.
+
+Install Vramless on both, in the same version.
+
+## Connect them
+
+1. **On the computer with your projects,** open **Settings**, find **Other computers** and turn on **Let my other computers use this one**. It shows an address and a code. Windows asks once about the network: allow private networks.
+2. **On the other one,** open **Settings**, find **Other computers** and press **Connect** next to **Use another computer**. Enter the address and the code. macOS may ask whether Vramless may find devices on your network: allow it.
+
+The code works once, for ten minutes. The two computers then know each other, and you don't need a code again.
+
+The name at the top of the sidebar switches between your computers. Each has its own projects, tasks, accounts and settings.
+
+> [!WARNING]
+> A paired computer can run any command on this one, as with SSH. Only pair your own, and remove one you lose: **Settings**, **Other computers**, **Remove**.
+
+## Without a window
+
+For a computer without a screen, or from a terminal:
+
+| Command | What it does |
+|---|---|
+| `vramless host --install` | Lets your other computers in, from sign-in to sign-out, and prints an address and a code |
+| `vramless host --code` | Prints a new code |
+| `vramless host --uninstall` | Ends it. The computers stay paired |
+
+On Linux it runs while you are signed in. `loginctl enable-linger` keeps it running without that.
+
+## From outside your home
+
+Vramless only listens on private addresses, and never opens a port in your router. To reach your desktop from elsewhere, put both computers on a private network such as [Tailscale](https://tailscale.com). Do it before you connect them, and the app finds the right address by itself.
+
+## Good to know
+
+- **When the line drops,** the agents go on. The window says so, and shows what happened once the line is back. A task that needs an approval waits for you.
+- **After you close the window** on the computer with your projects, the app goes on for the others. Turn the switch off to end that.
+- **The computer has to be on.** Turn off its automatic sleep: Vramless can't wake it.
+- **Signing in** to AWS, Claude, OpenAI or OpenRouter is done on the computer that uses the account. GitHub and Copilot work from both.
+- **It doesn't connect?** Check that both are on the same network, that the network isn't a guest one, and that the firewall allows Vramless on port 47821.

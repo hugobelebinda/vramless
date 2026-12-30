@@ -85,6 +85,7 @@ If your account already has a GPU that one person set up, the app asks if it is 
 | **Spending** | A limit for each day: the app tells you, or also stops the GPU. It watches while it is open |
 | **AI accounts** | [Claude, OpenAI, Google, GitHub Copilot and others](own-models.md) |
 | **Your own hardware** | The model server on your own computer |
+| **Other computers** | [Work on another computer, or let yours use this one](other-computers.md) |
 | **AWS** | The account or the profile |
 | **Agents** | The model that [helpers](own-models.md#let-one-model-lead-and-another-work) run on, the permissions that new tasks start with, separate copies, and the disk space of settled tasks |
 | **This app** | Notifications, when a task finishes or needs you and when your GPU is ready or about to turn off |

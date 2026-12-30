@@ -319,7 +319,7 @@ func (f *fakeUpgrade) Install(_ context.Context, tag string, progress func(done,
 	return f.err
 }
 
-func (f *fakeUpgrade) Reopen() error {
+func (f *fakeUpgrade) Reopen(...int) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.reopened++

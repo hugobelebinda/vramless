@@ -36,8 +36,6 @@ button.who { max-width: 420px; } button.who:hover, button.who[aria-expanded="tru
 .err { color: var(--bad); font-size: var(--sm); margin: 0; flex-basis: 100%; }
 
 /* the add-a-project form, where the system has no folder dialog */
-.add-form { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 8px 10px 2px; }
-.add-form .field { flex: 1; min-width: 150px; background: var(--raise); }
 .start .err { margin-top: 10px; text-align: center; }
 
 /* the terminal is xterm.js */
@@ -240,3 +238,12 @@ button.who { max-width: 420px; } button.who:hover, button.who[aria-expanded="tru
 .kv .named { display: flex; align-items: center; gap: 10px; } .kv .named .sub { margin-top: 1px; }
 .kv .named .mlogo { flex: none; }
 .dialog .or { margin-top: 14px; } .dialog .list.models { max-height: 260px; overflow-y: auto; }
+
+/* Another computer (D70) */
+.computer { padding: 2px 8px 6px; } .computer .pick-menu { width: 100%; justify-content: flex-start; } .computer .pick-menu .cut { flex: 1; text-align: left; }
+.row.middle { justify-content: center; gap: 14px; margin-top: 20px; } .start .center { text-align: center; }
+.code.small { font-size: 16px; padding: 9px; margin: 6px 0 0; }
+.dialog .path { width: 100%; margin-top: 4px; font-family: var(--mono); font-size: var(--sm); } .drives { margin-top: 8px; }
+.dialog .list.folders { height: 280px; overflow-y: auto; margin-top: 10px; } .folders .note { padding: 10px 12px; margin: 0; }
+.folder { display: flex; align-items: center; gap: 10px; width: 100%; height: 32px; padding: 0 12px; text-align: left; color: var(--muted); font-size: var(--md); }
+.folder:hover, .folder:focus-visible { color: var(--ink); background: var(--hover); }

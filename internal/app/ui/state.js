@@ -71,8 +71,21 @@ VR.newState = () => ({
   range: 14,              // the days of the usage screen
   table: false,           // its table instead of its chart
   ocDown: false,          // opencode doesn't answer
-  addProject: { show: false, path: "", error: null } // the inline form, where there is no folder dialog
+  hosts: null,            // the computers used from here: {name, active, state, older, hosts: [{id, name, state, version}]}
+  host: null              // this computer, as the others use it: {on, name, addresses, code, until, paired, problem}
 });
+
+// The computer the window shows, when it isn't this one, and whether the line to it is down.
+VR.hostNow = S => (S.hosts && S.hosts.active && S.hosts.hosts.find(c => c.id === S.hosts.active)) || null;
+VR.isAway = S => { const c = VR.hostNow(S); return !!c && c.state !== "connected"; };
+VR.lineSays = c => ({ connected: "Connected", connecting: "Not there now", unpaired: "It removed this computer" })[c.state] || "";
+// "2 hours ago" for a time as the server writes it.
+VR.when = time => {
+  const min = Math.floor((Date.now() - Date.parse(time)) / 60000);
+  if (!(min >= 0) || min > 60 * 24 * 365 * 20) return "never";
+  const say = (n, unit) => `${n} ${unit}${n === 1 ? "" : "s"} ago`;
+  return min < 1 ? "just now" : min < 60 ? say(min, "minute") : min < 1440 ? say(Math.floor(min / 60), "hour") : say(Math.floor(min / 1440), "day");
+};
 
 // The first run, step by step. It is for someone with no GPU chosen and no project yet.
 VR.STEPS = [{ id: "tools", name: "Tools" }, { id: "models", name: "Models" }, { id: "aws", name: "AWS" }, { id: "github", name: "GitHub" }, { id: "gpu", name: "GPU" }];

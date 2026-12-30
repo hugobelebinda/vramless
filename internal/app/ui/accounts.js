@@ -86,7 +86,7 @@
     const swap = other && h("p", { class: "or" }, h("button", { class: "link", onclick: () => { S.accountLogin = { state: "idle" }; put({ how: other[1], error: null }); } }, other[0]));
     if (d.how === "key") {
       const go = () => connect({ id: a.id, how: "key", key: d.key.trim() });
-      return { icon, title: `Connect ${a.name} with an API key`, body: [say(`${a.maker} bills what you use. opencode keeps the key on this computer, and Vramless doesn't.`),
+      return { icon, title: `Connect ${a.name} with an API key`, body: [say(`${a.maker} bills what you use. opencode keeps the key on ${(VR.hostNow(S) || { name: "this computer" }).name}, and Vramless doesn't.`),
         h("label", { class: "ask-for" }, "API key", h("input", { class: "field", type: "password", autocomplete: "off", spellcheck: "false", "data-key": "account-key", value: d.key, oninput: e => put({ key: e.target.value }), onkeydown: e => { if (e.key === "Enter" && d.key.trim()) go(); } })),
         h("p", { class: "or" }, h("button", { class: "link", onclick: () => VR.openPage(a.keys) }, `Get a key from ${a.maker}`)), canada, wrong(error), swap],
       actions: [cancel, button("Connect", go, true, !d.key.trim())] };

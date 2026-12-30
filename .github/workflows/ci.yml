@@ -49,6 +49,9 @@ jobs:
         run: |
           go build -o vramless.exe ./cmd/vramless
           .\vramless.exe version
+      - name: Other computers may use this one, from sign-in to sign-out
+        shell: bash
+        run: scripts/host-smoke.sh ./vramless.exe
 
   # Phase 11F: the desktop app opens on a real macOS, and on Linux with a virtual
   # screen. The pictures of its window are kept for a week.
@@ -95,6 +98,14 @@ jobs:
       - name: The app opens and closes
         if: ${{ !cancelled() }}
         run: ${{ matrix.screen }} scripts/app-smoke.sh "$PWD/app-${{ runner.os }}.png"
+      - name: Other computers may use this one, from sign-in to sign-out
+        if: ${{ !cancelled() }}
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then # a systemd of the user's own, as a desktop has
+            sudo loginctl enable-linger "$USER"
+            export XDG_RUNTIME_DIR="/run/user/$(id -u)" DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$(id -u)/bus"
+          fi
+          scripts/host-smoke.sh bin/vramless
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

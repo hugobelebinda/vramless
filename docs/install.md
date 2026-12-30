@@ -95,6 +95,8 @@ vramless down --remove     # the stack and its keys; keeps the model weights
 vramless down --purge      # the same, and the weights too
 ```
 
+If your [other computers](other-computers.md) use this one, run `vramless host --uninstall` too.
+
 Then remove the program: `brew uninstall vramless`, drag Vramless to the Trash, Installed apps in Windows' settings, `scoop uninstall vramless`, `sudo apt remove vramless` or `sudo dnf remove vramless`.
 
 On a team's stack, `--remove` and `--purge` delete it for everyone. To leave a team, run `vramless team leave`. `vramless down --remove --stack <name>` also deletes a stack that this computer's settings no longer have.

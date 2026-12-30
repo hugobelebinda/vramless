@@ -1,23 +1,30 @@
 // Talking to the server: JSON in, JSON out. An error is {"error"} (ours) or {"message"} (opencode's).
 globalThis.VR = globalThis.VR || {};
 VR.api = (() => {
+  // The ids in a path may come from another computer. One such as "../../app/update" would lead the
+  // call elsewhere, and this page may call things here that a host may not: it is refused.
+  const checked = url => {
+    if (new URL(url, location.origin).pathname !== url.split(/[?#]/)[0]) throw new Error("that isn't a path of Vramless's");
+    return url;
+  };
   const send = async (url, method, body) => {
-    const res = await fetch(url, method == null ? undefined : {
-      method,
-      headers: body === undefined ? undefined : { "Content-Type": "application/json" },
-      body: body === undefined ? undefined : JSON.stringify(body)
-    });
+    const headers = {};
+    if (VR.shown != null) headers["X-Vramless-Computer"] = VR.shown || "here"; // what is on this page is that computer's
+    if (body !== undefined) headers["Content-Type"] = "application/json";
+    const res = await fetch(checked(url), { method: method || "GET", headers, body: body === undefined ? undefined : JSON.stringify(body) });
     if (res.status === 204) return null;
     let out = null;
     try { out = await res.json(); } catch { /* an empty body is fine */ }
     if (!res.ok) {
       const err = new Error((out && (out.error || out.message)) || res.statusText || ("HTTP " + res.status));
       err.status = res.status;
+      if (out && (out.away || out.unpaired)) { err.away = true; VR.lineDown(); } // the line to the other computer is down
+      if (out && out.moved) location.reload(); // another window chose another computer
       err.needs = out && out.needs; // "aws" or "openrouter": connecting it fixes this
       throw err;
     }
     // The answer takes a while: ask for it again. macOS drops a request that waits for a minute.
-    if (res.status === 202 && out && out.wait) return send("/api/app/wait?id=" + out.wait);
+    if (res.status === 202 && out && out.wait) return send("/api/app/wait?id=" + encodeURIComponent(out.wait));
     return out;
   };
   // opencode takes the folder as location[directory]; the proxy at /api/oc adds its password.
@@ -77,6 +84,13 @@ VR.api = (() => {
     accountDrop: id => send("/api/app/accounts/disconnect", "POST", { id }),
     local: url => send("/api/app/local" + (url ? "?url=" + encodeURIComponent(url) : "")),
     pickFolder: () => send("/api/app/folder", "POST"),
+    folders: dir => send("/api/app/folders?dir=" + encodeURIComponent(dir)),
+    hosts: look => send("/api/app/hosts" + (look ? "?look" : "")),
+    pairHost: (address, code) => send("/api/app/hosts/pair", "POST", { address, code }),
+    useHost: id => send("/api/app/hosts/use", "POST", { id }),
+    dropHost: id => send("/api/app/hosts", "DELETE", { id }),
+    host: () => send("/api/app/host"),
+    changeHost: what => send("/api/app/host", "PUT", what),
     skills: what => send("/api/app/skills", "POST", what),
     openPage: url => send("/api/app/open", "POST", { url }),
     oc: (path, query) => send("/api/oc" + path + (query || "")),
@@ -84,6 +98,7 @@ VR.api = (() => {
     ocPatch: (path, body) => send("/api/oc" + path, "PATCH", body),
     ocPut: (path, body) => send("/api/oc" + path, "PUT", body),
     ocDelete: path => send("/api/oc" + path, "DELETE"),
-    dirQuery: dir
+    dirQuery: dir,
+    checked
   };
 })();

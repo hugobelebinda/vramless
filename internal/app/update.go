@@ -153,7 +153,7 @@ func (s *server) updateHandler(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusConflict, errors.New("the update isn't installed yet"))
 			return
 		}
-		if err := s.upgrade.Reopen(); err != nil {
+		if err := s.upgrade.Reopen(s.windows.all()...); err != nil {
 			writeError(w, http.StatusInternalServerError, err)
 			return
 		}

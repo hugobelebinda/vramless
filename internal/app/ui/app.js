@@ -73,7 +73,7 @@
     if (open) shown = m;
     const cls = m.iconOnly ? "icon" + (open || m.value !== m.options[0].id ? " on" : "") : m.who ? "who" : "pick-menu" + (m.bare ? " bare" : "");
     return h("button", { class: cls, "data-key": "menu-" + m.key, "aria-label": m.label, title: m.title || m.label, "aria-haspopup": "menu", "aria-expanded": String(open), disabled: m.disabled,
-      onclick: () => VR.set({ menu: open ? null : m.key }) },
+      onclick: () => { if (!open && m.open) m.open(); VR.set({ menu: open ? null : m.key }); } },
       m.icon && I(m.icon, m.iconOnly ? 16 : 14), m.ring != null && h("span", { class: "ring" + (m.ring > .85 ? " full" : ""), style: `--at:${Math.round(100 * m.ring)}%` }), !m.who && !m.iconOnly && now && VR.modelLogo(now.logo || "", 15),
       !m.iconOnly && [h("span", { class: "cut" }, m.text || (now ? now.name : "…")), m.aside && h("span", { class: "aside cut" }, m.aside), m.who ? VR.modelLogo(m.logo, 17) : I("chevron-down", 12)]);
   };
@@ -93,7 +93,7 @@
     const now = layer.firstChild, at = app.querySelector(`[data-key="menu-${m.key}"]`).getBoundingClientRect(), box = now.getBoundingClientRect();
     const under = at.bottom + 4 + box.height < innerHeight - 8;
     now.style.top = Math.max(8, under ? at.bottom + 4 : at.top - 4 - box.height) + "px";
-    now.style.left = Math.max(8, Math.min(m.bare || m.iconOnly ? at.left : at.right - box.width, innerWidth - 8 - box.width)) + "px";
+    now.style.left = Math.max(8, Math.min(m.bare || m.iconOnly || m.left ? at.left : at.right - box.width, innerWidth - 8 - box.width)) + "px";
     if (opening) (now.querySelector("[aria-checked=true]:not(:disabled)") || now.querySelector("button:not(:disabled)"))?.focus({ preventScroll: true });
   }
   document.addEventListener("mousedown", e => { if (S.at && !e.target.closest(".files, .box")) VR.set({ at: null }); if (S.menu && !e.target.closest(".layer, [aria-haspopup]")) VR.set({ menu: null }); });
@@ -206,6 +206,7 @@
     shown = null;
     let view = S.view === "task" && !S.tasks[S.open] ? "new" : S.view;
     if ((S.ocDown || (view === "task" && !VR.ocReady())) && ["task", "new"].includes(view)) view = "down"; // opencode doesn't answer
+    if (VR.isAway(S) && view !== "settings") view = "away";
     const v = VR.views[view]();
     if (FULL.includes(view)) morph(app, h("div", { id: "app" }, v.body));
     else {

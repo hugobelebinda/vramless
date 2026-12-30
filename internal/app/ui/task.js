@@ -305,7 +305,7 @@
   VR.views.new = () => {
     if (S.sending) return sending(S.sending);
     const h1 = h("h1", {}, "What should we work on?"), page = (...kids) => ({ title: "New task", body: h("div", { class: "body glow", "data-scroll": "new", ondrop: drop("new") }, h("div", { class: "start" }, h1, kids)) });
-    if (!S.projects.length) return page(h("div", { style: "display:flex;justify-content:center" }, S.addProject.show ? VR.projectForm() : h("button", { class: "btn primary", disabled: S.picking, onclick: () => VR.pickProject() }, S.picking && h("span", { class: "spin" }), "Add a project")));
+    if (!S.projects.length) return page(h("div", { style: "display:flex;justify-content:center" }, h("button", { class: "btn primary", disabled: S.picking, onclick: () => VR.pickProject() }, S.picking && h("span", { class: "spin" }), "Add a project")));
     const folder = S.project || S.projects[0], home = S.info && S.info.home, gh = S.github;
     const issues = ((gh && !gh.problem && gh.issues) || []).filter(i => !VR.taskOfIssue(S, i)).slice(0, 3);
     return page(

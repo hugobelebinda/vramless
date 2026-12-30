@@ -33,7 +33,7 @@ func TestInterfaceFilesAreServed(t *testing.T) {
 		return w
 	}
 	page := get("/", true).Body.String()
-	for _, name := range []string{"tokens.css", "app.css", "views.css", "ui.css", "icons.js", "api.js", "state.js", "app.js", "sidebar.js", "setup.js", "task.js", "github.js", "usage.js", "settings.js", "terminal.js", "main.js", "vendor/xterm/xterm.js", "vendor/xterm/addon-fit.js", "vendor/xterm/xterm.css", "logo.svg"} {
+	for _, name := range []string{"tokens.css", "app.css", "views.css", "ui.css", "icons.js", "api.js", "state.js", "app.js", "sidebar.js", "setup.js", "task.js", "github.js", "usage.js", "settings.js", "terminal.js", "computers.js", "main.js", "vendor/xterm/xterm.js", "vendor/xterm/addon-fit.js", "vendor/xterm/xterm.css", "logo.svg"} {
 		if !strings.Contains(page, `"`+name+`"`) {
 			t.Errorf("index.html doesn't load %s", name)
 		}

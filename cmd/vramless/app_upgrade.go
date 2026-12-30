@@ -35,4 +35,6 @@ func (a appUpgrade) Install(ctx context.Context, tag string, progress func(done,
 
 // Reopen waits for this program, and on macOS for the window that started it:
 // while that is there, macOS would show it instead of opening the new version.
-func (a appUpgrade) Reopen() error { return a.installer.Reopen(os.Getpid(), os.Getppid()) }
+func (a appUpgrade) Reopen(windows ...int) error {
+	return a.installer.Reopen(append(windows, os.Getpid(), os.Getppid())...)
+}

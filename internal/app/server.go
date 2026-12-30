@@ -5,6 +5,7 @@ import (
 	"crypto/subtle"
 	"encoding/json"
 	"errors"
+	"io"
 	"io/fs"
 	"log/slog"
 	"net/http"
@@ -13,7 +14,10 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
+
+	"github.com/momoElbn/vramless/internal/remote"
 )
 
 // maxJSONBody is the limit for the JSON bodies the app itself takes
@@ -48,6 +52,10 @@ type serverConfig struct {
 	Upgrade    Upgrade                                             // nil: none
 	Quit       func()                                              // closes the window, and with it the app
 	Install    func(ctx context.Context, name string, progress func(done, total int64)) error
+	Guest      *remote.Guest                                                                   // nil: no other computers
+	Host       *remote.Host                                                                    // nil: none are let in
+	Hosting    func(on bool)                                                                   // others may use this computer, or no longer
+	AtLogin    func(ctx context.Context, on bool) error                                        // starts `vramless host` at each sign-in; nil when it can't
 	Life       context.Context                                                                 //nolint:containedctx // the window's life, for what outlives a request
 	Run        runFunc                                                                         // nil: runProgram
 	Follow     func(ctx context.Context, line func(string), name string, args ...string) error // nil: followProgram
@@ -94,6 +102,14 @@ type server struct {
 	installs   installing
 	updates    updates
 	slow       patience
+	guest      *remote.Guest
+	host       *remote.Host
+	hosting    func(on bool)
+	atLogin    func(ctx context.Context, on bool) error
+	windows    joined
+	windowless atomic.Bool  // this process's own window is closed, and the server goes on
+	pagesUntil atomic.Int64 // until when a host may open a page here, in Unix nanoseconds
+	pages      atomic.Int32 // how many it may still open
 }
 
 func newServer(c serverConfig) *server {
@@ -134,6 +150,10 @@ func newServer(c serverConfig) *server {
 		quit:       c.Quit,
 		life:       c.Life,
 		pace:       500 * time.Millisecond,
+		guest:      c.Guest,
+		host:       c.Host,
+		hosting:    c.Hosting,
+		atLogin:    c.AtLogin,
 	}
 	if s.life == nil {
 		s.life = context.Background()
@@ -193,11 +213,40 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.handleKey(w, r, r.URL.Query().Get("key"))
 		return
 	}
+	if r.Method == http.MethodGet && r.URL.Path == "/running" { // before the key is sent here
+		_, _ = io.WriteString(w, runningProof(s.key, r.URL.Query().Get("ask")))
+		return
+	}
 	if !s.hasCookie(r) {
 		http.Error(w, "not signed in", http.StatusUnauthorized)
 		return
 	}
 
+	switch {
+	case r.URL.Path == "/api/app/window" && r.Method == http.MethodGet: // this process's own, for another one's window
+		s.windowHandler(w, r)
+	case r.URL.Path == "/api/app/end" && r.Method == http.MethodPost:
+		s.endHandler(w, r)
+	case s.passedOn(w, r):
+	case strings.HasPrefix(r.URL.Path, "/api/"):
+		s.serveAPI(w, r)
+	default:
+		if !methodIs(r, http.MethodGet, http.MethodHead) {
+			methodNotAllowed(w)
+			return
+		}
+		// Windows reads the types from the registry, where another program may
+		// have made .js plain text; with nosniff the page would then be empty.
+		if t := uiTypes[path.Ext(r.URL.Path)]; t != "" {
+			h.Set("Content-Type", t)
+		}
+		http.FileServerFS(s.ui).ServeHTTP(w, r)
+	}
+}
+
+// serveAPI answers a call of this computer's window or of a paired one's. Who
+// asks was checked before.
+func (s *server) serveAPI(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case r.URL.Path == "/api/app/wait":
 		s.slow.wait(w, r, answerWithin)
@@ -213,19 +262,8 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	case strings.HasPrefix(r.URL.Path, "/api/oc/"):
 		s.timed(s.serveOc)(w, r)
-	case strings.HasPrefix(r.URL.Path, "/api/"):
-		http.NotFound(w, r)
 	default:
-		if !methodIs(r, http.MethodGet, http.MethodHead) {
-			methodNotAllowed(w)
-			return
-		}
-		// Windows reads the types from the registry, where another program may
-		// have made .js plain text; with nosniff the page would then be empty.
-		if t := uiTypes[path.Ext(r.URL.Path)]; t != "" {
-			h.Set("Content-Type", t)
-		}
-		http.FileServerFS(s.ui).ServeHTTP(w, r)
+		http.NotFound(w, r)
 	}
 }
 
@@ -300,13 +338,19 @@ func (s *server) appRoutes() map[string]appRoute {
 		"/api/app/github/merge":        {s.mergeHandler, post},
 		"/api/app/github/ready":        {s.readyHandler, post},
 		"/api/app/folder":              {s.folderHandler, post},
+		"/api/app/folders":             {s.foldersHandler, get},
 		"/api/app/open":                {s.openHandler, post},
+		"/api/app/hosts":               {s.hostsHandler, []string{http.MethodGet, http.MethodDelete}},
+		"/api/app/hosts/pair":          {s.pairHandler, post},
+		"/api/app/hosts/use":           {s.useHandler, post},
+		"/api/app/host":                {s.hostHandler, []string{http.MethodGet, http.MethodPut}},
 		"/api/app/skills":              {s.skillsHandler, post},
 	}
 }
 
-func (s *server) infoHandler(w http.ResponseWriter, _ *http.Request) {
-	v := map[string]any{"version": s.version, "opencode": "", "home": homeDir(), "copies": s.copiesDir(), "command": s.command == nil || s.command.Installed()}
+func (s *server) infoHandler(w http.ResponseWriter, r *http.Request) {
+	away := remote.GuestOf(r.Context()) != "" // the command is the window's own computer's
+	v := map[string]any{"version": s.version, "opencode": "", "home": homeDir(), "copies": s.copiesDir(), "command": away || s.command == nil || s.command.Installed()}
 	if s.opencode != nil {
 		v["opencode"] = s.opencode.get().Version
 	}

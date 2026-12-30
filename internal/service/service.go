@@ -2,6 +2,9 @@
 // macOS, a systemd user unit on Linux (PLAN.md, Phase 8) and a Scheduled Task on
 // Windows (Phase 11C). The service file holds no secrets: the gateway reads the
 // API key from SSM.
+//
+// From Phase 11H it also installs `vramless host`, which lets a person's other
+// computers use this one: Manager.Host.
 package service
 
 import (
@@ -23,10 +26,11 @@ import (
 	"github.com/momoElbn/vramless/internal/private"
 )
 
-// Spec is the gateway service of one stack.
+// Spec is the gateway service of one stack, or the host's, which has no stack.
 type Spec struct {
 	Stack string
-	// Executable is the vramless binary, run as `vramless serve`.
+	// Executable is the vramless binary, run as `vramless serve`, or as
+	// `vramless host`.
 	Executable string
 	// Env is the service's whole set of extra variables, such as AWS_PROFILE.
 	// Never a secret: the service file is readable.
@@ -53,6 +57,9 @@ type Manager struct {
 	// User is the Windows account, DOMAIN\name, that the task runs as.
 	User string
 	Run  RunFunc
+	// Host makes this the manager of `vramless host` instead of the gateways. It
+	// is one for the whole computer: stack is then "".
+	Host bool
 }
 
 // ErrUnsupported is returned on systems without launchd, systemd or Task Scheduler.
@@ -65,10 +72,14 @@ func (m Manager) Supported() bool {
 
 // Name is the service's name: a launchd label, a systemd unit or a task.
 func (m Manager) Name(stack string) string {
-	if m.GOOS == "windows" {
-		return windowsTaskName(stack)
-	}
-	if m.GOOS == "darwin" {
+	switch {
+	case m.GOOS == "windows":
+		return m.windowsTaskName(stack)
+	case m.Host && m.GOOS == "darwin":
+		return "com.vramless.host"
+	case m.Host:
+		return "vramless-host.service"
+	case m.GOOS == "darwin":
 		return "com.vramless.gateway." + stack
 	}
 	return "vramless-gateway-" + stack + ".service"
@@ -77,7 +88,7 @@ func (m Manager) Name(stack string) string {
 // Path is where the service file goes: on Windows, the task's definition.
 func (m Manager) Path(stack string) string {
 	if m.GOOS == "windows" {
-		return m.windowsFile(stack, "gateway-task.xml")
+		return m.windowsFile(stack, "task.xml")
 	}
 	if m.GOOS == "darwin" {
 		return filepath.Join(m.Home, "Library", "LaunchAgents", m.Name(stack)+".plist")
@@ -132,7 +143,31 @@ func (m Manager) Render(s Spec) ([]byte, error) {
 	case "windows":
 		return m.windowsTask(s)
 	}
-	return unit(s), nil
+	return m.unit(s), nil
+}
+
+// written says which command wrote the service file, and which removes it.
+func (m Manager) written() (by, removes string) {
+	if m.Host {
+		return "vramless host", "vramless host"
+	}
+	return "vramless up", "vramless down"
+}
+
+// describe names the service for the person.
+func (m Manager) describe(stack string) string {
+	if m.Host {
+		return "Vramless for your other computers"
+	}
+	return "Vramless gateway of stack " + stack
+}
+
+// args is how the executable is run.
+func (m Manager) args(s Spec) []string {
+	if m.Host { // it reads the person's shell settings itself, as the app does
+		return []string{"host", "--log-file", s.LogPath}
+	}
+	return []string{"serve"}
 }
 
 func (m Manager) plist(s Spec) []byte {
@@ -142,14 +177,19 @@ func (m Manager) plist(s Spec) []byte {
 		return b.String()
 	}
 	var b bytes.Buffer
-	b.WriteString(`<?xml version="1.0" encoding="UTF-8"?>
+	by, removes := m.written()
+	fmt.Fprintf(&b, `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<!-- Written by ` + "`vramless up`; `vramless down`" + ` removes it. -->
+<!-- Written by `+"`%s`; `%s`"+` removes it. -->
 <plist version="1.0">
 <dict>
-`)
+`, by, removes)
 	fmt.Fprintf(&b, "  <key>Label</key>\n  <string>%s</string>\n", esc(m.Name(s.Stack)))
-	fmt.Fprintf(&b, "  <key>ProgramArguments</key>\n  <array>\n    <string>%s</string>\n    <string>serve</string>\n  </array>\n", esc(s.Executable))
+	b.WriteString("  <key>ProgramArguments</key>\n  <array>\n")
+	for _, a := range append([]string{s.Executable}, m.args(s)...) {
+		fmt.Fprintf(&b, "    <string>%s</string>\n", esc(a))
+	}
+	b.WriteString("  </array>\n")
 	b.WriteString("  <key>EnvironmentVariables</key>\n  <dict>\n")
 	for _, k := range slices.Sorted(maps.Keys(s.Env)) {
 		fmt.Fprintf(&b, "    <key>%s</key>\n    <string>%s</string>\n", esc(k), esc(s.Env[k]))
@@ -170,12 +210,20 @@ func quote(v string) string {
 	return `"` + v + `"`
 }
 
-func unit(s Spec) []byte {
+func (m Manager) unit(s Spec) []byte {
 	var b bytes.Buffer
-	b.WriteString("# Written by `vramless up`; `vramless down` removes it.\n")
-	fmt.Fprintf(&b, "[Unit]\nDescription=Vramless gateway of stack %s\n\n[Service]\n", s.Stack)
+	by, removes := m.written()
+	fmt.Fprintf(&b, "# Written by `%s`; `%s` removes it.\n", by, removes)
+	fmt.Fprintf(&b, "[Unit]\nDescription=%s\n\n[Service]\n", m.describe(s.Stack))
 	// ExecStart also expands $VARIABLES.
-	fmt.Fprintf(&b, "ExecStart=%s serve\n", strings.ReplaceAll(quote(s.Executable), "$", "$$"))
+	fmt.Fprintf(&b, "ExecStart=%s", strings.ReplaceAll(quote(s.Executable), "$", "$$"))
+	for _, a := range m.args(s) {
+		if strings.ContainsAny(a, " \t\"'\\$%") {
+			a = strings.ReplaceAll(quote(a), "$", "$$")
+		}
+		b.WriteString(" " + a)
+	}
+	b.WriteString("\n")
 	for _, k := range slices.Sorted(maps.Keys(s.Env)) {
 		fmt.Fprintf(&b, "Environment=%s\n", quote(k+"="+s.Env[k]))
 	}
@@ -235,6 +283,27 @@ func (m Manager) Install(ctx context.Context, s Spec) error {
 		if err := m.run(ctx, "systemctl", append([]string{"--user"}, args...)...); err != nil {
 			return fmt.Errorf("%w (on WSL, systemd needs `[boot] systemd=true` in /etc/wsl.conf)", err)
 		}
+	}
+	return nil
+}
+
+// Forget has the system start the service no more, and leaves the one that runs:
+// it may be the program that calls this.
+func (m Manager) Forget(ctx context.Context, stack string) error {
+	if !m.Installed(stack) {
+		return nil
+	}
+	switch m.GOOS {
+	case "windows":
+		return m.deleteTask(ctx, stack)
+	case "linux":
+		if err := m.run(ctx, "systemctl", "--user", "disable", m.Name(stack)); err != nil {
+			return err
+		}
+	}
+	// launchd reads the folder at the next sign-in.
+	if err := os.Remove(m.Path(stack)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("service: %w", err)
 	}
 	return nil
 }
