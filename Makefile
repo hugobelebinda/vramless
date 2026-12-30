@@ -47,7 +47,7 @@ agent:
 lint: docs-check $(GOLANGCI_LINT)
 	$(GOLANGCI_LINT) run ./...
 	@command -v shellcheck >/dev/null || { echo "shellcheck not found: brew install shellcheck (macOS) or apt-get install shellcheck (Linux)" >&2; exit 1; }
-	shellcheck scripts/*.sh
+	shellcheck scripts/*.sh packaging/publish.sh
 
 ## test: unit tests with the race detector
 test:
