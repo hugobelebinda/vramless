@@ -32,16 +32,30 @@ import (
 // taskFolder holds the tasks, so that they sit together in Task Scheduler.
 const taskFolder = `Vramless\`
 
-// windowsTaskName is the task's full name: its folder and the stack.
-func windowsTaskName(stack string) string { return taskFolder + "gateway-" + stack }
+// task is the task's name in its folder.
+func (m Manager) task(stack string) string {
+	if m.Host {
+		return "host"
+	}
+	return "gateway-" + stack
+}
 
-// windowsFile is a file of the task, kept in the stack's folder.
+// windowsTaskName is the task's full name: its folder and the stack.
+func (m Manager) windowsTaskName(stack string) string { return taskFolder + m.task(stack) }
+
+// windowsFile is a file of the task, kept in the stack's folder: gateway-<name>.
+// The host's is host-<name>.
 func (m Manager) windowsFile(stack, name string) string {
-	return filepath.Join(m.Home, ".vramless", "stacks", stack, name)
+	if m.Host {
+		return filepath.Join(m.Home, ".vramless", "host-"+name)
+	}
+	return filepath.Join(m.Home, ".vramless", "stacks", stack, "gateway-"+name)
 }
 
 // EnvPath is the environment file of the stack's gateway on Windows.
-func (m Manager) EnvPath(stack string) string { return m.windowsFile(stack, "gateway.env") }
+func (m Manager) EnvPath(stack string) string {
+	return filepath.Join(m.Home, ".vramless", "stacks", stack, "gateway.env")
+}
 
 // windowsTask renders the task definition, as Task Scheduler's XML (UTF-8: Install
 // converts it).
@@ -61,11 +75,15 @@ func (m Manager) windowsTask(s Spec) ([]byte, error) {
 		return b.String()
 	}
 	args := fmt.Sprintf(`serve --env-file "%s" --log-file "%s"`, m.EnvPath(s.Stack), s.LogPath)
+	if m.Host { // the person's own variables are a task's too
+		args = fmt.Sprintf(`host --log-file "%s"`, s.LogPath)
+	}
+	by, removes := m.written()
 	var b bytes.Buffer
 	fmt.Fprintf(&b, `<?xml version="1.0" encoding="UTF-16"?>
 <Task version="1.4" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
   <RegistrationInfo>
-    <Description>Vramless gateway of stack %s. Written by `+"`vramless up`; `vramless down`"+` removes it.</Description>
+    <Description>%s. Written by `+"`%s`; `%s`"+` removes it.</Description>
   </RegistrationInfo>
   <Triggers>
     <LogonTrigger>
@@ -101,7 +119,7 @@ func (m Manager) windowsTask(s Spec) ([]byte, error) {
     </Exec>
   </Actions>
 </Task>
-`, esc(s.Stack), esc(m.User), esc(m.User), esc(s.Executable), esc(args))
+`, esc(m.describe(s.Stack)), by, removes, esc(m.User), esc(m.User), esc(s.Executable), esc(args))
 	return b.Bytes(), nil
 }
 
@@ -118,14 +136,16 @@ func utf16LE(text []byte) []byte {
 
 // installWindows writes the task's files and (re)starts it.
 func (m Manager) installWindows(ctx context.Context, s Spec, task []byte) error {
-	env, err := FormatEnv(s.Env)
-	if err != nil {
-		return err
+	if !m.Host {
+		env, err := FormatEnv(s.Env)
+		if err != nil {
+			return err
+		}
+		if err := private.WriteFile(m.EnvPath(s.Stack), env); err != nil {
+			return fmt.Errorf("service: %w", err)
+		}
 	}
-	if err := private.WriteFile(m.EnvPath(s.Stack), env); err != nil {
-		return fmt.Errorf("service: %w", err)
-	}
-	path, name := m.Path(s.Stack), windowsTaskName(s.Stack)
+	path, name := m.Path(s.Stack), m.windowsTaskName(s.Stack)
 	if err := private.WriteFile(path, utf16LE(task)); err != nil {
 		return fmt.Errorf("service: %w", err)
 	}
@@ -141,8 +161,13 @@ func (m Manager) installWindows(ctx context.Context, s Spec, task []byte) error 
 
 // removeWindows stops the task and deletes it and its files.
 func (m Manager) removeWindows(ctx context.Context, stack string) error {
-	name := windowsTaskName(stack)
-	_, _ = m.Run(ctx, "schtasks", "/End", "/TN", name) // not running is fine
+	_, _ = m.Run(ctx, "schtasks", "/End", "/TN", m.windowsTaskName(stack)) // not running is fine
+	return m.deleteTask(ctx, stack)
+}
+
+// deleteTask deletes the task and its files. A task that runs goes on.
+func (m Manager) deleteTask(ctx context.Context, stack string) error {
+	name := m.windowsTaskName(stack)
 	if err := m.run(ctx, "schtasks", "/Delete", "/TN", name, "/F"); err != nil {
 		// A task someone deleted in Task Scheduler is gone already: that is
 		// what we want, so only an error that leaves it there is one.
@@ -150,7 +175,11 @@ func (m Manager) removeWindows(ctx context.Context, stack string) error {
 			return err
 		}
 	}
-	for _, p := range []string{m.Path(stack), m.EnvPath(stack)} {
+	files := []string{m.Path(stack)}
+	if !m.Host {
+		files = append(files, m.EnvPath(stack))
+	}
+	for _, p := range files {
 		if err := os.Remove(p); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return fmt.Errorf("service: %w", err)
 		}
@@ -163,7 +192,7 @@ func (m Manager) removeWindows(ctx context.Context, stack string) error {
 func (m Manager) runningWindows(ctx context.Context, stack string) bool {
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
-	script := "(Get-ScheduledTask -TaskPath '\\" + taskFolder + "' -TaskName 'gateway-" + stack + "' -ErrorAction Stop).State"
+	script := "(Get-ScheduledTask -TaskPath '\\" + taskFolder + "' -TaskName '" + m.task(stack) + "' -ErrorAction Stop).State"
 	out, err := m.Run(ctx, "powershell", "-NoProfile", "-NonInteractive", "-Command", script)
 	return err == nil && strings.TrimSpace(string(out)) == "Running"
 }

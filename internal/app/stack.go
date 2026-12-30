@@ -335,7 +335,10 @@ func (s *server) removeHandler(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusAccepted)
 }
 
-func (s *server) openRouterHandler(w http.ResponseWriter, _ *http.Request) {
+func (s *server) openRouterHandler(w http.ResponseWriter, r *http.Request) {
+	if atTheHost(w, r, "Sign in to OpenRouter") { // its page comes back to the computer that asked
+		return
+	}
 	ctx, cancel := context.WithTimeout(s.life, 15*time.Minute) // the person is in the browser
 	defer cancel()
 	if err := s.stack.ConnectOpenRouter(ctx); err != nil {
@@ -416,7 +419,9 @@ func (s *server) accountHandler(w http.ResponseWriter, r *http.Request) {
 // folderHandler opens the system's folder dialog: {"folder"}, empty when the
 // person cancelled, 501 where there is no dialog.
 func (s *server) folderHandler(w http.ResponseWriter, r *http.Request) {
-	if s.pickFolder == nil {
+	// Without a window of this process the dialog has nothing to open over: the page
+	// lists the folders itself. So it does for another computer's.
+	if s.pickFolder == nil || s.windowless.Load() || s.guest != nil && s.guest.Active() != nil {
 		writeError(w, http.StatusNotImplemented, errors.New("no folder dialog on this system"))
 		return
 	}

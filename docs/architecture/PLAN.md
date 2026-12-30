@@ -29,7 +29,7 @@ As of 2026-12-30, the latest release is **v0.6.0**, the desktop app. Live checks
 | 11E | Windows notifications | Yes | A real handover, and Do Not Disturb |
 | 11F | Desktop app, the main way in | Yes | All of them |
 | 11G | The models you already have: accounts, your own hardware, helpers | Yes | All of them, and Anthropic's answer before a release |
-| 11H | The app on another computer | No | |
+| 11H | The app on another computer | Yes | All of them |
 | 12 | Team mode | Yes | None |
 | 12A | Tier picker | Yes | None |
 | 12B | More models | In part | Mistral 5 Nano on Team |
@@ -63,6 +63,7 @@ vramless/
 ├── cmd/vramless-window/     # the desktop app's window on macOS and Linux (from Phase 11F)
 ├── cmd/vramless-app/        # starts the desktop app on Windows, without a console window (Phase 11F)
 ├── internal/
+│   ├── remote/     # the line between two of a person's computers: keys, pairing, TLS (Phase 11H)
 │   ├── app/        # the desktop app's local server and interface (`vramless app`, from Phase 11F)
 │   ├── api/        # OpenAI-compatible handlers, SSE relay, error mapping
 │   ├── router/     # model → backend, cold policy, retry-before-first-token
@@ -164,6 +165,7 @@ Everything else is hidden from `--help` and listed by `vramless help --all`:
 vramless serve [--backend-url <url> [--backend-cert-sha256 <hex>]]   # gateway in the foreground (up installs it as a user service).
                                     # Without --backend-url it serves the stack's GPU, with the key from SSM if VRAMLESS_API_KEY is unset;
                                     # with it, no fallback and no hybrid model (they need AWS)
+vramless host [--install|--uninstall|--code] [--stack dev]   # the app's server without a window, for the person's other computers (Phase 11H)
 vramless opencode configure [--project]   # only the config step of `up`; the local end-to-end uses it
 vramless cost [--since 7d] [--by session|day|model] [--json]
 vramless logs [--stack dev] [--follow] [--since 1h]   # gateway.log and the stack's CloudWatch log group
@@ -594,6 +596,23 @@ type Upgrade interface {                   // internal/upgrade; nil when this co
 - `/api/oc/<path>` → opencode's `/api/<path>`, with opencode's password added and the cookie removed. Only what the interface uses is let through (a list of methods and paths in the package); anything else gets 404. `GET /api/oc/event` is a stream (SSE) and isn't buffered.
 - opencode gets a random `OPENCODE_SERVER_PASSWORD`, and the environment `vramless up` would give it (the API key and the model) when the stack is deployed. Neither is ever logged, written or sent to the window. When the first start of the GPU makes them, opencode restarts with them once no task is working.
 - A session the app makes carries `metadata.vramless` = `{"issue","pr","active"}`; `active` keeps a task whose pull request is merged out of the settled ones. A settled task is an archived session of opencode. opencode names its session in `X-Opencode-Session`, which the gateway counts usage by, so a task's cost is a `cost --by session` group.
+
+### Another computer (`internal/remote`, from Phase 11H)
+
+The window always talks to the server of its own computer. When it shows another one, that server (the guest) passes the calls on to the host's, over a line with a key on both sides (D70, D73).
+
+- **`~/.vramless/host.json`** (owner only) is this computer's key and the computers it is paired with: `{"private","on","guests": [{"name","key","addresses","seen"}],"hosts": [the same],"active": "<id>"}`. `on` lets others in, `active` is the host that the window shows. An id is the first 8 bytes of the public key's SHA-256, in hex. A file that can't be read is an error, never replaced.
+- **The line** is TLS 1.3 with an Ed25519 key on each side. The host listens on port 47821 of this computer's private addresses only (10/8, 172.16/12, 192.168/16, IPv6's fc00::/7, and 100.64/10 on a private network's own interface), and refuses a caller from any other.
+- **Pairing**: `POST /pair` on that line. The code is 16 letters and digits, for one computer, ten minutes and five tries. Each side sends an HMAC, under the code, of both public keys and of the TLS connection's exported key (`EXPORTER-vramless-pairing`), so a computer in the middle can't pass it on.
+- **A paired computer** reaches `/hello` (the name, the version, a page to open) and the calls under `/api/`, and none of these, which belong to the computer the window is on: `hosts`, `hosts/pair`, `hosts/use`, `host`, `update`, `command`, `open`, `notify`, `folder`, `window` and `end`.
+- `GET /api/app/hosts[?look]` → `{"name","active","state": "connected"|"connecting"|"unpaired","older": "here"|"there","hosts": [{"id","name","state","version"}]}`; `look` asks each host whether it is there. `DELETE {"id"}` ends a pairing. `POST /api/app/hosts/pair {"address","code"}` → `{"id","name"}`. `POST /api/app/hosts/use {"id"}` → 204 shows that computer, or this one with an empty id.
+- `GET` and `PUT /api/app/host` → `{"on","name","addresses","code","until","paired": [{"id","name","seen","here"}],"problem"}`; the `PUT` is one of `{"on": bool}`, `{"code": true}` for a new code, and `{"remove": "<id>"}`, which cuts that computer's connections at once.
+- `GET /api/app/folders?dir=…` → `{"dir","parent","folders": [{"name","path","git"}],"drives"}`, from the person's home without `dir`.
+- **A host is trusted less than the window's own server.** Its answers are data: JSON or events, anything else becomes plain text, and it sets no cookie or security header. The page refuses a path that an id of the host's would lead elsewhere. Every call of the page names the computer it was loaded for in `X-Vramless-Computer` (an id, or `here`): once the window shows another one, it gets 409 `{"error","moved": true}` and loads again.
+- A call that can't reach the host answers 502 `{"error","away": true}`, and the window waits for the line.
+- **A page to open**, such as a sign-in's, reaches the window's computer through `/hello`. It opens only an `https` page, and only one for each sign-in that the person started there, within 20 minutes. Signing in to AWS or OpenRouter, and an account whose sign-in comes back to a port of the host, answer 409: they are done at the host.
+- **`~/.vramless/running.json`** (owner only) is `{"pid","url","key","version"}` while this computer lets others in. An app opened then shows that server, once `GET /running?ask=<random>` has proved with an HMAC that it knows the key: `GET /api/app/window` stays open as long as its window does. `POST /api/app/end` → 204 has an older server make room for a newer one, or 409 while a task works or a window shows it.
+- **`vramless host`** is the server without a window. `--install` runs it from sign-in to sign-out: `com.vramless.host` in launchd, `vramless-host.service` in systemd, `Vramless\host` in Task Scheduler, with the log in `~/.vramless/host.log`.
 
 ### opencode provider block
 
@@ -1532,7 +1551,7 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
 
 ### Phase 11H — The app on another computer
 
-**Status:** planned (D70).
+**Status:** built (D70, D73). The live checks are open.
 
 **Goal:** the window is on a laptop, and everything it works with is on the desktop at home: projects, agents, terminal, git and the local models.
 
@@ -1549,17 +1568,17 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
 - **A switcher** at the top of the sidebar lists this computer and the paired ones, with their state. A project belongs to one computer. "Add a project" on a host lists the host's folders in the window, from the person's home folder, since the system's dialog would open on the wrong screen.
 - **When the line drops,** the agents go on. The window says "Connecting to <computer>", then shows what happened meanwhile. A task that waits for an approval waits.
 - **Removing a computer,** on either side, ends its connections at once. The host lists the paired computers with the time each was last there.
-- **Contract.** `~/.vramless/host.json` (this computer's key and the paired public keys) is for its owner only. `GET /api/app/hosts`, `POST /api/app/hosts/pair {"address","code"}`, `DELETE /api/app/hosts {"id"}`; on the host `GET` and `PUT /api/app/host` → `{"on","addresses","code","until","paired": [{"id","name","seen"}]}`, and `GET /api/app/folders?dir=…`. Changing `host` needs a window on that computer: a paired one can't let others in.
+- **Contract.** [Another computer](#contracts), with `~/.vramless/host.json` for its owner only. Changing `host` needs a window on that computer: a paired one can't let others in.
 - Both sides compare versions, and the older one says that it needs an update.
 
 **Not in this version:** a phone or a browser as the window, waking a computer that sleeps, a relay of ours, and more than one person on a host.
 
 **Done when**
-- [ ] Tests: no key, another key, a removed key, a wrong, used or old code, a computer in the middle, a public address, and a paired computer that asks to pair another are all refused.
-- [ ] Two servers on one machine: pair, a task with an edit and an approval, the terminal, the line cut and back, remove.
+- [x] Tests: no key, another key, a removed key, a wrong, used or old code, a computer in the middle, a public address, and a paired computer that asks to pair another are all refused.
+- [x] Two servers on one machine: pair, a task with an edit and an approval, the terminal, the line cut and back, remove.
 - [ ] `vramless host --install` starts after a sign-in and is gone after `--uninstall`, in CI on macOS, Windows and Linux.
-- [ ] A security review of the change (`/security-review`), with its findings in the pull request.
-- [ ] `make lint test` passes.
+- [x] A security review of the change (`/security-review`), with its findings in the pull request.
+- [x] `make lint test` passes.
 
 **🟠 Live checks**
 - [ ] A MacBook works on a Windows desktop at home, and over a private network from elsewhere: a task, its terminal, a folder, a pull request.

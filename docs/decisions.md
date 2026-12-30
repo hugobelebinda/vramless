@@ -821,7 +821,7 @@ Why Vramless is built the way it is: each decision, the reason, and what was tur
 **Decision.** (2026-12-30) `vramless host` runs the app's server without a window, and a paired computer shows it. The laptop's window talks to the laptop's own server, which talks to the host over TLS with a key on both sides.
 - **Paired means trusted with everything.** Whoever has a paired computer can run any command on the host, as with SSH. So it is off by default, pairing starts at the host, only the host can let another computer in, and either side can end it.
 - **Private networks only.** The host never listens on a public address. Away from home a private network such as Tailscale does that part.
-- **The key is a file** for its owner only, as SSH's is: the exception to "secrets never go in files", since the host must start without anyone there. `CLAUDE.md` gets it with Phase 11H.
+- **The key is a file** for its owner only, as SSH's is: the exception to "secrets never go in files", since the host must start without anyone there. `CLAUDE.md` has it.
 
 **Why.** The app is already a page and a server, so the server can be elsewhere. The desktop has the graphics card, the projects and the power supply. The laptop has the person.
 
@@ -846,6 +846,21 @@ Why Vramless is built the way it is: each decision, the reason, and what was tur
 **Known limit.** The same page doesn't let other developers offer a Claude.ai login in their own apps. That this button isn't one, because the sign-in is Claude Code's, is our reading and not Anthropic's word. And Vramless isn't quite T3 Code: there Claude Code is the whole agent, while opencode uses it for the model and brings its own tools. If Anthropic objects, the plan's button goes and the API key stays.
 
 **Turned down.** Asking people to install it and sign in, in a terminal: the app is for people who don't want one. Running `install.sh` itself: it needs a shell and shows no progress.
+
+## D73: How two computers find and keep each other
+
+**Decision.** (2026-12-30) What D70 left open, settled while building it.
+- **One fixed port, 47821,** on the host's private addresses. A person types an address and nothing more, and a firewall rule stays right after a restart. The app itself keeps its free port on 127.0.0.1.
+- **The laptop keeps every address of the host** and tries them all at once: at home it finds the home network's, elsewhere the private network's.
+- **While others may use a computer, the app there goes on after its window closes,** and an app opened again joins it. Two servers would be two opencodes on the same tasks. The switch in the settings says so.
+- **Sign-ins.** The host may open a page on the laptop only for a sign-in that was started there, and only an `https` one. A sign-in that comes back to a port of the host (AWS, OpenRouter, Claude's and ChatGPT's) can't work from another computer, so it is done at the host. GitHub and Copilot use a code, which works from anywhere.
+- **An older server makes room** for a newer app when nobody uses it. While a task works, the newer app shows the older server instead.
+
+**Why.** Each keeps the person from having to know what runs where.
+
+**Known limits.** The host has to be on and signed in: Vramless doesn't wake a computer. Windows and macOS each ask once about the network, and a "no" there looks like a computer that is off. A guest network that keeps its devices apart needs a private network such as Tailscale.
+
+**Turned down.** Finding hosts by themselves (mDNS): it announces the computer to everyone on the network, and an address is typed once. A port that changes: it breaks the firewall's rule and the saved address.
 
 ---
 

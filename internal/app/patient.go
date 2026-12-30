@@ -90,6 +90,13 @@ func (p *patience) finish(w http.ResponseWriter, r *http.Request, c *call, withi
 	}
 }
 
+// has reports whether an answer is kept here under this id.
+func (p *patience) has(id string) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.calls[id] != nil
+}
+
 // wait answers GET /api/app/wait?id=<id>.
 func (p *patience) wait(w http.ResponseWriter, r *http.Request, within time.Duration) {
 	id := r.URL.Query().Get("id")

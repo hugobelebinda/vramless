@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"net/http"
 	"os"
 	"testing"
 
@@ -46,6 +47,7 @@ func helperMain(mode string) {
 			os.Exit(1)
 		}
 		fmt.Fprintf(os.Stdout, `{"url":"http://%s"}`+"\n", ln.Addr().String())
+		go func() { _ = http.Serve(ln, http.NotFoundHandler()) }() //nolint:gosec // G114: the test's own process, which ends soon
 		// opencode exits when its stdin closes.
 		_, _ = io.Copy(io.Discard, os.Stdin)
 		if f := os.Getenv("VRAMLESS_HELPER_EXITED"); f != "" {

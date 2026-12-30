@@ -74,7 +74,7 @@
 
   VR.views.settings = () => {
     const s = S.setup, a = S.account, p = S.prefs;
-    return { title: "Settings", body: h("div", { class: "body", "data-scroll": "settings" }, h("div", { class: "page" },
+    return { title: VR.hostNow(S) ? "Settings of " + VR.hostNow(S).name : "Settings", body: h("div", { class: "body", "data-scroll": "settings" }, h("div", { class: "page" },
       sect("GPU", gpuRows(s)),
       frontierRows(s),
       s && s.configured && !s.team && sect("Spending", limitRows(p)),
@@ -87,6 +87,7 @@
         line("Permissions", VR.accessById(p.access).sub, VR.accessMenu(false, p.access || "commands", v => VR.setAccess(null, v))),
         line("Work in a separate copy", "Each new task gets its own git worktree of the latest default branch", VR.switch("Work in a separate copy", !p.inplace, () => VR.setPref({ inplace: !p.inplace }))),
         copiesRow()),
+      sect("Other computers", VR.computerRows()),
       sect("This app", line("Notifications", "When a task finishes or needs you, and when your GPU is ready or about to turn off", VR.switch("Notifications", !p.quiet, () => VR.setPref({ quiet: !p.quiet })))),
       S.projects.length > 0 && sect("Projects", S.projects.map(f => line(VR.base(f), VR.shortPath(f, S.info && S.info.home), h("button", { class: "btn plain", title: "The folder stays on your computer", "aria-label": "Remove " + VR.base(f) + " from the list", onclick: () => VR.removeProject(f) }, "Remove")))),
       sect("Connected", programRows()),

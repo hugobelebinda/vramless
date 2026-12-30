@@ -172,6 +172,14 @@ func (k *keeper) Refresh(ctx context.Context) {
 	})
 }
 
+// Idle reports whether no task is working.
+func (k *keeper) Idle(ctx context.Context) bool {
+	k.mu.Lock()
+	proc := k.proc
+	k.mu.Unlock()
+	return proc == nil || proc.idle(ctx)
+}
+
 // Close ends opencode, and waits for what was under way. ctx, which that was
 // given, is done by now.
 func (k *keeper) Close() error {
@@ -278,7 +286,10 @@ func (s *server) programsHandler(w http.ResponseWriter, r *http.Request) {
 	case in.Name == "gh" && in.Do == "install" && s.install != nil:
 		err = s.installGitHubTool()
 	case in.Name == "git" && in.Do == "install":
-		err = s.installGit()
+		if runtime.GOOS == "darwin" && atTheHost(w, r, "Install git") { // Apple's window asks there
+			return
+		}
+		err = s.installGit(s.opener(r))
 	default:
 		writeError(w, http.StatusBadRequest, errors.New("there is nothing like that to install"))
 		return
@@ -309,7 +320,7 @@ func (s *server) installGitHubTool() error {
 const gitWindows = `Git\cmd`
 
 // installGit has the system install git: it isn't the app's to bring.
-func (s *server) installGit() error {
+func (s *server) installGit(open func(string) error) error {
 	switch runtime.GOOS {
 	case "darwin":
 		// Apple's own window asks and shows how it goes.
@@ -320,7 +331,7 @@ func (s *server) installGit() error {
 	case "windows":
 		winget, err := exec.LookPath("winget")
 		if err != nil {
-			return s.openURL("https://git-scm.com/downloads/win")
+			return open("https://git-scm.com/downloads/win")
 		}
 		if !s.installs.begin("git") {
 			return errors.New("something is being installed already")

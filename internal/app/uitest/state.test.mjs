@@ -703,3 +703,36 @@ test("the setup never suggests a GPU that is the team's", () => {
   same(VR.suggest(setup, scores, { model: "t1", region: "a" }, true), { region: "a", model: "t1" });
   same(VR.suggest(setup, scores, { model: "t1", region: "a" }, true, tier => tier === "team"), { region: "a", model: "b1" });
 });
+
+test("the computer the window shows, and whether it is there", () => {
+  const S = VR.newState();
+  assert.equal(VR.hostNow(S), null);
+  assert.equal(VR.isAway(S), false);
+  S.hosts = { name: "laptop", active: "", hosts: [{ id: "a", name: "desktop", state: "connecting" }] };
+  assert.equal(VR.hostNow(S), null, "this computer");
+  S.hosts.active = "a";
+  assert.equal(VR.hostNow(S).name, "desktop");
+  assert.equal(VR.isAway(S), true);
+  assert.equal(VR.lineSays(VR.hostNow(S)), "Not there now");
+  S.hosts.hosts[0].state = "connected";
+  assert.equal(VR.isAway(S), false);
+  const ago = min => VR.when(new Date(Date.now() - min * 60000).toISOString());
+  assert.deepEqual([0, 1, 5, 60, 150, 1440, 4000].map(ago), ["just now", "1 minute ago", "5 minutes ago", "1 hour ago", "2 hours ago", "1 day ago", "2 days ago"]);
+  assert.equal(VR.when("0001-01-01T00:00:00Z"), "never");
+});
+
+test("an id from another computer can't lead a call elsewhere", async () => {
+  const asked = [];
+  const page = { URL, VR: { shown: "0a1b" }, location: { origin: "http://127.0.0.1:1", reload() { asked.push("reload"); } },
+    fetch: async (url, o) => { asked.push([o.method, url, o.headers["X-Vramless-Computer"]]); return { status: 204, ok: true }; } };
+  vm.runInNewContext(readFileSync(path.join(here, "..", "ui", "api.js"), "utf8"), page);
+  const { api } = page.VR;
+  await api.ocPost("/session/ses_1/interrupt");
+  await api.oc("/session", "?location[directory]=" + encodeURIComponent("/home/a/../b"));
+  page.VR.shown = "";
+  await api.prefs();
+  assert.deepEqual(asked, [["POST", "/api/oc/session/ses_1/interrupt", "0a1b"], ["GET", "/api/oc/session?location[directory]=%2Fhome%2Fa%2F..%2Fb", "0a1b"], ["GET", "/api/app/prefs", "here"]]);
+  for (const id of ["../../app/hosts/use?1", "..\\..\\app\\update?", "%2e%2e/%2e%2e/app/update?", ".\t./.\n./app/update?", ".."])
+    await assert.rejects(api.ocPost(`/session/${id}/interrupt`), /isn't a path/, id);
+  assert.equal(asked.length, 3);
+});

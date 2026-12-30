@@ -45,7 +45,8 @@
 
   const hello = () => h("div", { class: "hello" }, h("img", { src: "logo.svg", width: 128, height: 128, alt: "" }),
     h("h1", {}, "Welcome to Vramless"), h("p", { class: "lead" }, "Your own AI coding agent, on a GPU in your own AWS account."),
-    big("Get Started", VR.nextGuide), h("p", { class: "note" }, "Your tools, the models you have, AWS, GitHub and your GPU. Skip what you don't need."));
+    big("Get Started", VR.nextGuide), h("p", { class: "note" }, "Your tools, the models you have, AWS, GitHub and your GPU. Skip what you don't need."),
+    h("p", { class: "note" }, "Vramless on your desktop already? ", h("button", { class: "link", onclick: VR.pairComputer }, "Use that computer")));
 
   const WHAT = { opencode: ["opencode", "The open source agent that runs your tasks"], gh: ["GitHub CLI (gh)", "For pull requests, issues and pushing branches"], git: ["git", "For branches, and a separate copy for each task"] };
   function tool(p) {

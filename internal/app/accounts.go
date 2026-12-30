@@ -35,6 +35,7 @@ type ocLogin struct {
 	integration string
 	methods     []string          // the first one this opencode has
 	answer      map[string]string // to the questions the method asks
+	code        bool              // it works from any computer: the others' page comes back to this one
 }
 
 const claudeAgent = "claude-agent" // opencode's integration that runs Claude Code
@@ -43,7 +44,7 @@ var accounts = []account{
 	{id: "claude", name: "Claude", login: &ocLogin{integration: claudeAgent, methods: []string{"claude-login"}}, key: "anthropic"},
 	{id: "openai", name: "OpenAI", login: &ocLogin{integration: "openai", methods: []string{"chatgpt-token-sharing", "chatgpt-browser"}}, key: "openai"},
 	{id: "google", name: "Google", key: "google"}, // no plan: Google's trial is for listed apps (D67)
-	{id: "copilot", name: "GitHub Copilot", login: &ocLogin{integration: "github-copilot", methods: []string{"device"}, answer: map[string]string{"deploymentType": "github.com"}}},
+	{id: "copilot", name: "GitHub Copilot", login: &ocLogin{integration: "github-copilot", methods: []string{"device"}, answer: map[string]string{"deploymentType": "github.com"}, code: true}},
 	{id: "xai", name: "xAI", key: "xai"},
 	{id: "mistral", name: "Mistral", key: "mistral"},
 	{id: "deepseek", name: "DeepSeek", key: "deepseek"},
@@ -208,6 +209,10 @@ func (s *server) accountConnectHandler(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusBadRequest, errors.New("that doesn't look like an API key"))
 			return
 		}
+		if in.How == "login" && !a.login.code && atTheHost(w, r, "Sign in to "+a.name) {
+			return
+		}
+		open := s.opener(r)
 		ctx, cancel := context.WithTimeout(s.life, 15*time.Minute)
 		turn := s.accounts.begin(cancel, accountLogin{ID: a.id, State: "working"})
 		go func() {
@@ -219,7 +224,7 @@ func (s *server) accountConnectHandler(w http.ResponseWriter, r *http.Request) {
 			case a.login.integration == claudeAgent:
 				err = s.connectClaude(ctx, turn, a)
 			default:
-				err = s.connectLogin(ctx, turn, a)
+				err = s.connectLogin(ctx, turn, a, open)
 			}
 			if err != nil {
 				s.accounts.set(turn, accountLogin{State: "failed", Error: err.Error()})
@@ -234,13 +239,13 @@ func (s *server) accountConnectHandler(w http.ResponseWriter, r *http.Request) {
 }
 
 // accountPageHandler opens the sign-in's page once more.
-func (s *server) accountPageHandler(w http.ResponseWriter, _ *http.Request) {
-	page := s.accounts.get().page
-	if page == "" || s.openURL == nil {
+func (s *server) accountPageHandler(w http.ResponseWriter, r *http.Request) {
+	page, open := s.accounts.get().page, s.opener(r)
+	if page == "" || open == nil {
 		writeError(w, http.StatusConflict, errors.New("no sign-in is under way"))
 		return
 	}
-	if err := s.openURL(page); err != nil {
+	if err := open(page); err != nil {
 		writeError(w, http.StatusConflict, err)
 		return
 	}
@@ -290,7 +295,7 @@ var signInCode = regexp.MustCompile(`(?i)code:\s*([0-9A-Z]{3,}(?:-[0-9A-Z]{3,})+
 
 // connectLogin runs one of opencode's sign-ins: a page in the browser, and for
 // some a code to type there.
-func (s *server) connectLogin(ctx context.Context, turn int, a account) error {
+func (s *server) connectLogin(ctx context.Context, turn int, a account, open func(string) error) error {
 	in, err := s.integration(ctx, a.login.integration)
 	if err != nil {
 		return err
@@ -325,7 +330,7 @@ func (s *server) connectLogin(ctx context.Context, turn int, a account) error {
 	if m := signInCode.FindStringSubmatch(attempt.Instructions); m != nil {
 		now.Code = m[1]
 	}
-	if err := s.showPage(attempt.URL); err != nil {
+	if err := showPage(attempt.URL, open); err != nil {
 		return err
 	}
 	s.accounts.set(turn, now)
@@ -352,14 +357,14 @@ func (s *server) connectLogin(ctx context.Context, turn int, a account) error {
 }
 
 // showPage opens a sign-in's page, which is always on the web.
-func (s *server) showPage(page string) error {
+func showPage(page string, open func(string) error) error {
 	if u, err := url.Parse(page); err != nil || u.Scheme != "https" || u.Host == "" {
 		return errors.New("opencode gave no address for the sign-in")
 	}
-	if s.openURL == nil {
+	if open == nil {
 		return errors.New("this app can't open a browser")
 	}
-	return s.openURL(page)
+	return open(page)
 }
 
 // connectClaude lets opencode use Claude Code. The person signs in with Claude

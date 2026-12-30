@@ -69,6 +69,70 @@ func TestRenderGolden(t *testing.T) {
 	}
 }
 
+// The host's service has no stack, and no variables: `vramless host` reads the
+// person's shell itself.
+func TestRenderTheHostsGolden(t *testing.T) {
+	for goos, golden := range map[string]string{"darwin": "com.vramless.host.plist", "linux": "vramless-host.service", "windows": "host-task.xml"} {
+		t.Run(goos, func(t *testing.T) {
+			m := Manager{GOOS: goos, Home: "/home/me", User: "pc-me", Host: true}
+			got, err := m.Render(Spec{Executable: "/home/a b/bin/vram$less", LogPath: "/home/a b/.vramless/host.log"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			got = bytes.ReplaceAll(got, []byte(`\`), []byte("/"))
+			path := filepath.Join("testdata", golden)
+			if *update {
+				if err := os.WriteFile(path, got, 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			want, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if want = bytes.ReplaceAll(want, []byte("\r\n"), []byte("\n")); !bytes.Equal(got, want) {
+				t.Errorf("%s differs; run go test ./internal/service -update\ngot:\n%s", path, got)
+			}
+			if filepath.Base(m.Path("")) != golden {
+				t.Errorf("Path = %s", m.Path(""))
+			}
+		})
+	}
+}
+
+// The switch in the app doesn't stop the service that runs: it may be the very
+// server that was asked.
+func TestForgetLeavesTheRunningOne(t *testing.T) {
+	for _, goos := range []string{"darwin", "linux", "windows"} {
+		t.Run(goos, func(t *testing.T) {
+			var ran []string
+			home := t.TempDir()
+			m := Manager{GOOS: goos, Home: home, User: "pc-me", Host: true, Run: func(_ context.Context, name string, args ...string) ([]byte, error) {
+				ran = append(ran, name+" "+strings.Join(args, " "))
+				return nil, nil
+			}}
+			if err := m.Install(t.Context(), Spec{Executable: "/bin/vramless", LogPath: filepath.Join(home, ".vramless", "host.log")}); err != nil {
+				t.Fatal(err)
+			}
+			if !m.Installed("") {
+				t.Fatalf("%s isn't there", m.Path(""))
+			}
+			ran = nil
+			if err := m.Forget(t.Context(), ""); err != nil {
+				t.Fatal(err)
+			}
+			if m.Installed("") {
+				t.Error("the service file is still there")
+			}
+			for _, r := range ran {
+				if strings.Contains(r, "bootout") || strings.Contains(r, "--now") || strings.Contains(r, "/End") {
+					t.Errorf("it stopped the running one: %s", r)
+				}
+			}
+		})
+	}
+}
+
 func TestRenderRefusesLineBreaks(t *testing.T) {
 	s := spec()
 	s.Env["AWS_PROFILE"] = "a\nExecStartPre=/bin/true"

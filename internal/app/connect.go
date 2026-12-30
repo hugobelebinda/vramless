@@ -28,6 +28,9 @@ type SignIn interface {
 // awsHandler starts a sign-in (POST), says where it is (GET), or drops it
 // (DELETE). The page's address stays here: it is only good for this sign-in.
 func (s *server) awsHandler(w http.ResponseWriter, r *http.Request) {
+	if r.Method == http.MethodPost && atTheHost(w, r, "Sign in to AWS") { // the page comes back to the computer that asked
+		return
+	}
 	if s.signIn == nil {
 		writeError(w, http.StatusNotImplemented, errors.New("this app can't sign in to AWS"))
 		return
@@ -68,7 +71,10 @@ func (s *server) keepProfile(name string) {
 }
 
 // awsPageHandler opens the sign-in's page once more.
-func (s *server) awsPageHandler(w http.ResponseWriter, _ *http.Request) {
+func (s *server) awsPageHandler(w http.ResponseWriter, r *http.Request) {
+	if atTheHost(w, r, "Sign in to AWS") {
+		return
+	}
 	if s.signIn == nil || s.openURL == nil || s.signIn.Status().URL == "" {
 		writeError(w, http.StatusConflict, errors.New("no sign-in is under way"))
 		return
@@ -152,10 +158,11 @@ func (s *server) ghConnectHandler(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodPost:
 		ctx, cancel := context.WithTimeout(s.life, 20*time.Minute)
+		open := s.opener(r)
 		turn := s.ghLogin.begin(cancel, ghSignIn{State: "installing"})
 		go func() {
 			defer cancel()
-			if err := s.connectGitHub(ctx, turn); err != nil {
+			if err := s.connectGitHub(ctx, turn, open); err != nil {
 				s.ghLogin.set(turn, ghSignIn{State: "failed", Error: err.Error()})
 				return
 			}
@@ -168,7 +175,7 @@ func (s *server) ghConnectHandler(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, s.ghLogin.get())
 }
 
-func (s *server) connectGitHub(ctx context.Context, turn int) error {
+func (s *server) connectGitHub(ctx context.Context, turn int, open func(string) error) error {
 	// The tools step may be installing gh already.
 	for p := s.program(ctx, "gh"); p.State == "installing"; p = s.program(ctx, "gh") {
 		s.ghLogin.set(turn, ghSignIn{State: "installing", Done: p.Done, Total: p.Total})
@@ -191,8 +198,8 @@ func (s *server) connectGitHub(ctx context.Context, turn int) error {
 	err := s.follow(ctx, func(line string) {
 		if code := ghCode.FindString(line); code != "" {
 			s.ghLogin.set(turn, ghSignIn{State: "browser", Code: code})
-			if s.openURL != nil {
-				if err := s.openURL(ghDevicePage); err != nil {
+			if open != nil {
+				if err := open(ghDevicePage); err != nil {
 					s.log.Warn("the browser didn't open", slog.String("error", err.Error()))
 				}
 			}

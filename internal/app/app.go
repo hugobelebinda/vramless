@@ -21,6 +21,8 @@ import (
 	"os"
 	"path/filepath"
 	"time"
+
+	"github.com/momoElbn/vramless/internal/remote"
 )
 
 // The interface: plain HTML, CSS and JavaScript, no build step. It may be
@@ -94,14 +96,26 @@ type Options struct {
 	Open       func(ctx context.Context, url string) error         // opens the window; returns when the person closes it, or with its error
 	Logger     *slog.Logger
 	Out        io.Writer // one line for the person
+
+	// Headless is `vramless host`: no window, and Run goes on while this computer
+	// lets others in. Open is then nil.
+	Headless bool
+	// LetIn lets them in as long as this Run lasts, whatever the switch says.
+	LetIn bool
+	// AtLogin has the system start `vramless host` at each sign-in, or no
+	// longer; nil when it can't.
+	AtLogin func(ctx context.Context, on bool) error
+
+	onlyHere bool // the tests': the host's address is 127.0.0.1
 }
 
 // Upgrade installs a newer release in the place of this one.
 type Upgrade interface {
 	// Install puts the release tag there; this version goes on running.
 	Install(ctx context.Context, tag string, progress func(done, total int64)) error
-	// Reopen opens the installed version once this one has ended.
-	Reopen() error
+	// Reopen opens the installed version once this one has ended, and the
+	// processes that show it in a window of theirs.
+	Reopen(windows ...int) error
 }
 
 // Command is the `vramless` command for people who use opencode in their own
@@ -116,6 +130,9 @@ type Command interface {
 // the open window, which offers to install it when there is none. Run ends when
 // Open returns, with Open's error if it has one, or when ctx is done. The
 // server and opencode stop in every case.
+//
+// A computer that lets others in goes on after its window closed, and there is
+// one server on it: a Run after the first shows the first one's in its window.
 func Run(ctx context.Context, o Options) error {
 	if o.Logger == nil {
 		o.Logger = slog.Default()
@@ -129,7 +146,7 @@ func Run(ctx context.Context, o Options) error {
 	if o.Environ == nil {
 		o.Environ = func(context.Context) []string { return os.Environ() }
 	}
-	if o.Open == nil {
+	if o.Open == nil && !o.Headless {
 		return errors.New("app: no window opener")
 	}
 	if o.GPU == nil {
@@ -141,6 +158,18 @@ func Run(ctx context.Context, o Options) error {
 			return fmt.Errorf("app: home directory: %w", err)
 		}
 		o.Dir = filepath.Join(home, ".vramless")
+	}
+
+	shelf := remote.NewShelf(o.Dir)
+	if there, ok := FindRunning(ctx, o.Dir); ok {
+		switch older := there.Version != o.Version && there.end(ctx); {
+		case older: // it made room
+		case o.Headless:
+			fmt.Fprintln(o.Out, "Vramless runs already, and lets your other computers in.")
+			return nil
+		default:
+			return there.join(ctx, o.Open)
+		}
 	}
 
 	key, err := randomHex(32)
@@ -161,10 +190,19 @@ func Run(ctx context.Context, o Options) error {
 	}
 	hostPort := ln.Addr().String()
 
-	life, end := context.WithCancel(ctx) // as long as the window
+	life, end := context.WithCancel(ctx) // as long as the server
 	defer end()
-	openCtx, closeWindow := context.WithCancel(ctx)
-	defer closeWindow()
+	stay, quit := context.WithCancel(ctx) // until a new version takes its place
+	defer quit()
+	me := Running{PID: os.Getpid(), URL: "http://" + hostPort, Key: key, Version: o.Version}
+	hosting := func(on bool) {
+		if !on {
+			me.forget(o.Dir)
+		} else if err := me.write(o.Dir); err != nil {
+			o.Logger.Warn("a second Vramless won't find this one", slog.String("error", err.Error()))
+		}
+	}
+	defer me.forget(o.Dir)
 	prefs := newPrefsStore(filepath.Join(o.Dir, "app.json"))
 	environ := func(ctx context.Context) []string {
 		p, err := prefs.load()
@@ -174,7 +212,10 @@ func Run(ctx context.Context, o Options) error {
 		return withModels(o.Environ(ctx), p)
 	}
 	opencode := &keeper{find: o.FindOpencode, install: o.Install, environ: environ, log: o.Logger}
-	handler := newServer(serverConfig{
+	var handler *server
+	host := remote.NewHost(shelf, o.Release, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { handler.serveGuest(w, r) }), o.Logger)
+	guest := remote.NewGuest(life, shelf, o.Logger)
+	handler = newServer(serverConfig{
 		HostPort:   hostPort,
 		Key:        key,
 		Session:    session,
@@ -190,7 +231,11 @@ func Run(ctx context.Context, o Options) error {
 		SignIn:     o.SignIn,
 		Command:    o.Command,
 		Upgrade:    o.Upgrade,
-		Quit:       closeWindow,
+		Quit:       quit,
+		Guest:      guest,
+		Host:       host,
+		Hosting:    hosting,
+		AtLogin:    o.AtLogin,
 		PickFolder: o.PickFolder,
 		OpenURL:    o.OpenURL,
 		UseProfile: o.UseProfile,
@@ -198,6 +243,7 @@ func Run(ctx context.Context, o Options) error {
 		Life:       life,
 	})
 	opencode.use = handler.proxy.use
+	guest.OpenPage = handler.openForHost
 	srv := &http.Server{
 		Handler:           handler,
 		ReadHeaderTimeout: 10 * time.Second,
@@ -219,20 +265,56 @@ func Run(ctx context.Context, o Options) error {
 		}
 	}()
 
-	appURL := fmt.Sprintf("http://%s/?key=%s", hostPort, key)
-	opened := make(chan error, 1)
-	go func() { opened <- o.Open(openCtx, appURL) }()
+	if o.onlyHere {
+		host.OnlyHere()
+	}
+	if o.LetIn {
+		host.Always()
+	}
+	if !o.Headless {
+		guest.Start()
+	}
+	if host.Letting() {
+		hosting(true)
+	}
+	letting := make(chan struct{})
+	go func() { defer close(letting); host.Run(life) }()
 
-	// The window decides when the app ends: when Open returns, the server
-	// and opencode stop with it, also when Open failed.
-	select {
-	case err = <-opened:
-		if openCtx.Err() != nil && ctx.Err() == nil {
-			err = nil // the app closed it itself, for a new version
+	// Other computers, or another window of this one, keep the server.
+	goOn := func() {
+		for stay.Err() == nil && (host.Letting() || handler.windows.count() > 0) {
+			select {
+			case <-stay.Done():
+			case <-time.After(time.Second):
+			}
 		}
-	case <-ctx.Done():
+	}
+	if o.Headless {
+		goOn()
+	} else {
+		appURL := fmt.Sprintf("http://%s/?key=%s", hostPort, key)
+		opened := make(chan error, 1)
+		go func() { opened <- o.Open(stay, appURL) }()
+
+		// The window decides when the app ends: when Open returns, the server
+		// and opencode stop with it, also when Open failed.
+		select {
+		case err = <-opened:
+			if stay.Err() != nil && ctx.Err() == nil {
+				err = nil // the app closed it itself, for a new version
+			}
+			if err == nil && stay.Err() == nil {
+				handler.windowless.Store(true)
+				if host.Letting() {
+					fmt.Fprintln(o.Out, "Vramless goes on for your other computers. Ctrl-C ends it.")
+				}
+				goOn()
+			}
+		case <-ctx.Done():
+		}
 	}
 	end()
+	<-letting
 	shutdown(srv)
 	if cerr := opencode.Close(); err == nil {
 		err = cerr

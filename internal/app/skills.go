@@ -73,6 +73,9 @@ func (s *server) skillsHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if in.Show != "" {
+		if atTheHost(w, r, "Look at the skill's file") {
+			return
+		}
 		if err := s.showSkill(in.Show); err != nil {
 			writeError(w, http.StatusConflict, err)
 			return

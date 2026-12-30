@@ -82,7 +82,7 @@ func waitFor(pids []string) {
 }
 
 // removeGateways ends the gateways and their Scheduled Tasks, as `vramless down`
-// does: they run the program that is being removed. One that is left behind
+// does, and the one of `vramless host`: they run the program that is being removed. One that is left behind
 // can't start, and does no harm.
 func removeGateways() {
 	home, err := os.UserHomeDir()
@@ -102,6 +102,8 @@ func removeGateways() {
 			_ = m.Remove(ctx, s.Name())
 		}
 	}
+	m.Host = true // `vramless host`, for the person's other computers
+	_ = m.Remove(ctx, "")
 }
 
 // editPath changes the person's own Path in the registry. It keeps the value's

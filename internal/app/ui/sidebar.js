@@ -26,14 +26,6 @@
       h("button", { class: "settle", "aria-label": "Take up again " + VR.titleOf(t), title: "Take it up again", onclick: () => VR.settle(t, false) }, I("undo", 15)));
   }
 
-  // The folder's path by hand, where the system has no folder dialog.
-  VR.projectForm = () => h("div", { class: "add-form" },
-    h("input", { class: "field", "data-key": "addpath", placeholder: "Folder path", "aria-label": "Folder path",
-      value: S.addProject.path, oninput: e => { S.addProject.path = e.target.value; },
-      onkeydown: e => { if (e.key === "Enter") VR.addProject(e.target.value); } }),
-    h("button", { class: "btn", onclick: () => VR.addProject(S.addProject.path) }, "Add"),
-    S.addProject.error && h("p", { class: "err" }, S.addProject.error));
-
   const updateRow = u => {
     const { text, does } = VR.updateRow(u);
     return h("button", { class: "update", disabled: !does, title: u.problem || "", onclick: () => VR.update(does) }, !does && h("span", { class: "spin" }), h("span", { class: "grow" }, text), does === "open" && I("external", 13));
@@ -50,6 +42,7 @@
         h("label", { class: "find", title: VR.keyName("K") }, I("search", 15), h("input", { "data-key": "search", placeholder: "Search", "aria-label": "Search tasks and projects", value: S.query, oninput: e => VR.set({ query: e.target.value }) })),
         VR.menu({ key: "show", label: "Filter tasks", icon: "filter", iconOnly: true, value: S.show, options: SHOW, pick: v => VR.set({ show: v }) }),
         VR.iconBtn("compose", "New task", () => VR.openNew(), S.view === "new")),
+      VR.computerMenu(),
       h("nav", { class: "pages", "aria-label": "Pages" },
         page("git-pull", "Pull requests", "prs", gh && !gh.problem ? gh.prs.filter(p => p.state === "open").length : null), page("issue", "Issues", "issues", gh && !gh.problem ? gh.issues.length : null),
         h("button", { class: "page-row" + (S.view === "skills" ? " on" : ""), onclick: () => VR.openSkills() }, I("skill", 15), h("span", { class: "grow" }, "Skills"))),
@@ -61,7 +54,7 @@
             VR.iconBtn("plus", "New task in " + VR.base(p), () => VR.openNew(p))),
             !folded && tasks.length > 0 && h("div", { class: "branch" }, tasks.map(row))];
         }),
-        !narrowed && (S.addProject.show ? VR.projectForm() : h("button", { class: "add-row", disabled: S.picking, onclick: () => VR.pickProject() }, S.picking ? h("span", { class: "spin" }) : I("plus", 14), "Add a project")),
+        !narrowed && h("button", { class: "add-row", disabled: S.picking, onclick: () => VR.pickProject() }, S.picking ? h("span", { class: "spin" }) : I("plus", 14), "Add a project"),
         narrowed && !found.length && h("p", { class: "none-found" }, "Nothing found.")),
       settled.length > 0 && h("section", { class: "settled", "aria-label": "Settled tasks" },
         h("button", { class: "settled-row", "aria-expanded": String(open), onclick: () => VR.set({ showSettled: !S.showSettled }) }, I("check", 14), h("span", { class: "grow" }, "Settled"), h("span", { class: "when" }, settled.length), h("span", { class: "turn" }, I("chevron-right", 14))),

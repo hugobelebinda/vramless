@@ -112,6 +112,12 @@ func appLogFile(env cloudEnv) (*os.File, error) {
 
 func runApp(ctx context.Context, out, errOut io.Writer, load catalogLoader, env cloudEnv, flag string,
 	run func(context.Context, app.Options) error, win *app.Window) error {
+	return runServer(ctx, out, errOut, load, env, flag, run, win, nil)
+}
+
+// runServer runs the app behind win, or without a window for `vramless host`.
+func runServer(ctx context.Context, out, errOut io.Writer, load catalogLoader, env cloudEnv, flag string,
+	run func(context.Context, app.Options) error, win *app.Window, host *hostRun) error {
 	home, err := env.home()
 	if err != nil {
 		return fmt.Errorf("home directory: %w", err)
@@ -166,7 +172,7 @@ func runApp(ctx context.Context, out, errOut io.Writer, load catalogLoader, env 
 		}
 	}()
 	life := ctx
-	return run(ctx, app.Options{
+	o := app.Options{
 		Version:      version.Get().String(),
 		Release:      release,
 		FindOpencode: func(ctx context.Context) (app.Opencode, error) { return findOpencode(ctx, env, toolsDir) },
@@ -190,15 +196,20 @@ func runApp(ctx context.Context, out, errOut io.Writer, load catalogLoader, env 
 		SignIn:     newSignIn(env.frontier.browser, profile, func(string) { changed() }),
 		Command:    newCommandLink(env),
 		Upgrade:    newUpgrade(env),
-		PickFolder: win.PickFolder,
 		OpenURL:    env.frontier.browser,
 		Notify:     notify.New(env.goos, env.notifyRun).Notify,
 		UseProfile: profile,
 		Dir:        dir,
-		Open:       win.Open,
+		AtLogin:    atLogin(env, home, dir),
 		Logger:     slog.New(slog.NewTextHandler(errOut, &slog.HandlerOptions{Level: slog.LevelWarn})),
 		Out:        out,
-	})
+	}
+	if host == nil {
+		o.Open, o.PickFolder = win.Open, win.PickFolder
+	} else {
+		o.Headless, o.LetIn = true, host.letIn
+	}
+	return run(ctx, o)
 }
 
 const envNoIMDS = "AWS_EC2_METADATA_DISABLED"

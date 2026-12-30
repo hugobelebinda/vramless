@@ -202,7 +202,8 @@ It is early software, tested on a real AWS account: the <a href="docs/live-check
 | [Frontier models](docs/frontier-models.md) | [Decisions](docs/decisions.md) |
 | [The models you already have](docs/own-models.md) | [Build plan](PLAN.md) |
 | [Regions](docs/regions.md) | [Live checks](docs/live-checks.md) |
-| [More than one computer](docs/multiple-computers.md) | [Benchmark results](bench/results/) |
+| [Work on another computer](docs/other-computers.md) | [Benchmark results](bench/results/) |
+| [One GPU on several computers](docs/multiple-computers.md) | |
 
 ## Roadmap
 

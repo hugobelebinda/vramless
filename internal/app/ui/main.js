@@ -8,6 +8,7 @@
 
   // An action failed: say so once. Only when the server or opencode itself is gone (502) does the whole app say so.
   const fail = e => {
+    if (e.away) return; // the page says "Connecting"
     if (e instanceof TypeError || e.status === 502) lost();
     VR.toast(e.message);
     VR.set({});
@@ -241,7 +242,7 @@
   };
   VR.openGitHub = tab => { VR.go("github", { tab, confirm: null }); loadGitHub(); };
   VR.openUsage = () => { VR.go("usage"); loadUsage(); };
-  VR.openSettings = () => { VR.go("settings"); VR.loadAccounts(); if (!S.teams || (S.setup && S.setup.team)) VR.loadTeams(); loadCopies(); if (!S.setup) VR.loadSetup(); if (!S.account || S.account.problem) loadAccount(); if (S.project && !S.models.length) loadModels(S.project); };
+  VR.openSettings = () => { VR.go("settings"); VR.lookAtHosts(); VR.loadHost(); VR.loadAccounts(); if (!S.teams || (S.setup && S.setup.team)) VR.loadTeams(); loadCopies(); if (!S.setup) VR.loadSetup(); if (!S.account || S.account.problem) loadAccount(); if (S.project && !S.models.length) loadModels(S.project); };
   // ---- a new version
   const lookForUpdate = async () => { try { const u = await api.update(); VR.set({ update: u && u.version ? u : null }); } catch { /* offline, or not a release */ } };
   // What a restart would lose or cut off.
@@ -441,8 +442,8 @@
   VR.addSkills = async () => {
     if (S.picking) return;
     VR.set({ picking: true });
-    try { const { folder } = await api.pickFolder(); if (folder) await added((await api.skills({ folder })).names); }
-    catch (e) { VR.toast(e.status === 501 ? "Put the skill's folder in ~/.agents/skills" : e.message); }
+    try { const folder = await VR.chooseFolder("The skill's folder"); if (folder) await added((await api.skills({ folder })).names); }
+    catch (e) { VR.toast(e.message); }
     finally { VR.set({ picking: false }); }
   };
 
@@ -663,19 +664,18 @@
     if (!p) return;
     const before = S.projects;
     try { await savePrefs({ projects: [...before, p] }); }
-    catch (e) { if (!S.addProject.show) VR.toast(e.message); return VR.set({ addProject: { ...S.addProject, path: p, error: e.message } }); }
+    catch (e) { return VR.toast(e.message); }
     const added = S.projects.find(f => !before.includes(f)) || S.projects.find(f => VR.sameFolder(f, p)) || p;
-    S.addProject = { show: false, path: "", error: null };
     VR.openNew(added);
     await Promise.all([loadSessions(added), loadGits(), loadGitHub(true)]);
     VR.set({});
   };
-  // The system's folder dialog; a form where there is none.
+  // The system's folder dialog; a list of folders where there is none.
   VR.pickProject = async () => {
     if (S.picking) return; // a second click would open a second dialog after the first
     VR.set({ picking: true }); // the dialog can take a moment
-    try { const { folder } = await api.pickFolder(); if (folder) await VR.addProject(folder); }
-    catch (e) { if (e.status === 501) VR.set({ addProject: { show: true, path: "", error: null } }); else VR.toast(e.message); }
+    try { const folder = await VR.chooseFolder("Add a project"); if (folder) await VR.addProject(folder); }
+    catch (e) { VR.toast(e.message); }
     finally { VR.set({ picking: false }); }
   };
   VR.removeProject = async folder => {
@@ -690,7 +690,7 @@
   // only when it still isn't does the page say so.
   let looking = null, cameBack = 0;
   const lost = () => {
-    if (S.ocDown || looking) return;
+    if (S.ocDown || looking || VR.isAway(S)) return;
     if (Date.now() - cameBack < 3000) { S.ocDown = true; return; }
     looking = setTimeout(async () => {
       try { await api.oc("/session/active"); cameBack = Date.now(); VR.retry(); } catch { S.ocDown = true; }
@@ -708,7 +708,7 @@
     es = new EventSource("/api/oc/event");
     es.onopen = () => VR.retry();
     // opencode starts again after a new setup. When it doesn't, the programs say why.
-    es.onerror = () => { VR.pollPrograms(); if (es.readyState === EventSource.CLOSED) setTimeout(() => VR.ocReady() && connect(), 2000); };
+    es.onerror = () => { if (S.hosts && S.hosts.active) VR.lineDown(); VR.pollPrograms(); if (es.readyState === EventSource.CLOSED) setTimeout(() => VR.ocReady() && connect(), 2000); };
     es.onmessage = m => {
       let e;
       try { e = JSON.parse(m.data); } catch { return; }
@@ -737,6 +737,9 @@
     };
   };
 
+  // The other computer is there again: what happened meanwhile is read whole.
+  VR.lineBack = () => { VR.pollPrograms(); loadInfo(); loadPrefs().then(() => { VR.loadSetup(); VR.refreshGpu(); loadUsage(); loadGitHub(); VR.retry(); connect(); }); };
+
   // opencode is there: at the start, or once it was installed.
   VR.ocStarted = () => {
     listed.clear(); // it reads every folder again
@@ -745,11 +748,13 @@
 
   (async () => {
     VR.mount();
+    await VR.awaitHost();
+    VR.sayOlder();
     known = Promise.all([loadInfo(), loadPrefs()]);
     VR.pollPrograms();
     await Promise.all([known, VR.loadSetup()]);
     if (S.view === "new") VR.openNew(); // or the person was faster
-    if (S.view === "new" && VR.isNew(S)) { VR.guide("hello"); loadAccount().then(VR.lookAhead); }
+    if (S.view === "new" && VR.isNew(S) && !VR.hostNow(S)) { VR.guide("hello"); loadAccount().then(VR.lookAhead); }
     S.settled = true;
     VR.startGpu();
     loadUsage();
