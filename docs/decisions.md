@@ -566,6 +566,16 @@ Why Vramless is built the way it is: each decision, the reason, and what was tur
 
 **Known limits.** A model that doesn't send its reasoning shows "Working". opencode ends a subagent's call at once and lets it go on in the background, so its state comes from its own session.
 
+## D48: The models the app lists
+
+**Decision** (2026-12-29).
+
+- **Two headings.** The model menu lists Vramless's models first: the GPU's, the frontier models, and the catalog's models on Bedrock. Under "opencode" stands what opencode brings: the models it hosts, and the person's own providers.
+- **From Bedrock, only the catalog's.** opencode's own Bedrock provider starts by itself when there are AWS credentials, and lists all of Bedrock, each model once per region. The app shows a model of the catalog once, with the ID of the stack's routing, and leaves it out when Vramless serves it already. With `routing: country`, only a model that stays in the stack's country is shown.
+- **A new task never starts with a hidden model.** A task that already uses one keeps it.
+
+**Why.** Connecting AWS put 170 Bedrock models in the menu (opencode 2.6.7), many of them the same model for another region, with the person's own GPU lost among them.
+
 ---
 
 ## Research behind the decisions

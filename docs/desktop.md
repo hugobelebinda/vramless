@@ -21,6 +21,7 @@ A new AWS account has no GPU quota. The setup says so and links to AWS's request
 
 - Each task works in its own copy of the repository (a git worktree) on its own branch, so your folder stays as it was and several tasks can run at once. Files that git ignores, such as `.env`, aren't in the copy. Settings can turn this off.
 - **Build** writes code, **Plan** only reads it and proposes.
+- The model menu has Vramless's models first, then the ones opencode brings. From Amazon Bedrock it shows only the models in Vramless's catalog.
 - Under the text box are the effort and the permissions: ask for everything, ask before commands (the default), or full access.
 - While the agent works, a line next to a small brain says what it is thinking, one sentence at a time.
 - The box at the top right shows the task's branch, its changes, its pull request and its subagents. Press one to open it.

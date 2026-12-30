@@ -66,6 +66,8 @@ button.who { max-width: 260px; } button.who:hover, button.who[aria-expanded="tru
 .update { display: flex; align-items: center; gap: 8px; flex: none; height: 32px; margin: 0 8px 6px; padding: 0 12px; border-radius: var(--r); font-size: var(--sm); color: var(--muted); }
 .update:hover { background: var(--hover); color: var(--ink); }
 .layer .mlogo { margin-top: 2px; }
+.layer .group { display: flex; align-items: center; gap: 7px; padding: 8px 10px 5px; font-size: var(--xs); font-weight: 600; color: var(--muted); }
+.layer .group:not(:first-child) { margin-top: 5px; padding-top: 11px; border-top: 1px solid var(--line-2); }
 
 /* the light behind a conversation, as on vramless.com but fainter; the sidebar stays black */
 .glow { background: radial-gradient(62% 48% at 84% -8%, rgba(22,104,236,.28), transparent 72%), radial-gradient(50% 48% at 2% 4%, rgba(124,92,255,.12), transparent 70%), radial-gradient(56% 40% at 46% 108%, rgba(0,190,214,.09), transparent 70%); }

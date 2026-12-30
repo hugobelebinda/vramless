@@ -79,6 +79,35 @@ func TestAppSetupListsTheChoices(t *testing.T) {
 	}
 }
 
+// opencode lists all of Bedrock: the app shows the catalog's models, and in
+// Canada only those that stay there.
+func TestAppSetupBedrockIDs(t *testing.T) {
+	ids := func(canada bool) map[string][]string {
+		g, _ := newTestStack(t, func(s *config.Stack) {
+			if canada {
+				s.Region, s.Routing, s.Fallback, s.Backups, s.ColdPolicy = "ca-central-1", "country", "off", nil, config.ColdWait
+			}
+		})
+		v, err := g.Setup(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		m := map[string][]string{}
+		for _, b := range v.Bedrock {
+			m[b.ID] = b.IDs
+		}
+		return m
+	}
+	all := ids(false)
+	if !slices.Equal(all["ergo"], []string{"us.amazon.ergo-1.0", "global.amazon.ergo-1.0", "amazon.ergo-1.0"}) || !slices.Equal(all["deepseek-v3.2"], []string{"deepseek.v3.2"}) {
+		t.Errorf("ids = %v", all)
+	}
+	canada := ids(true)
+	if len(canada["ergo"]) != 0 || !slices.Equal(canada["sonnet"], []string{"ca.anthropic.claude-sonnet-5-5"}) {
+		t.Errorf("in Canada = %v", canada)
+	}
+}
+
 func TestAppSaveSmallChangesHereWithoutInit(t *testing.T) {
 	g, fs := newTestStack(t, nil)
 	if err := g.Save(t.Context(), choice(func(c *app.SetupChange) { c.Idle, c.Fallback, c.Hybrid = 30, "off", "ergo" })); err != nil {

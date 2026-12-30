@@ -181,8 +181,7 @@
 
   // ---- tasks
   const knownModel = m => m && S.models.find(x => x.providerID === m.providerID && x.id === m.id);
-  // The model a new task starts with: the remembered one while it still exists, else opencode's own default.
-  VR.newModel = () => VR.modelFor(S, knownModel(S.prefs.model) ? S.prefs.model : S.defaultModel, S.newAgent);
+  VR.newModel = () => VR.modelFor(S, VR.startModel(S), S.newAgent);
   // A model with its effort, for a model that has that one.
   const withEffort = (m, effort) => {
     const known = knownModel(m), has = known && (known.variants || []).some(v => (v.id || v) === effort);

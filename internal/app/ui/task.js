@@ -163,6 +163,13 @@
   // ---- the message box. Enter sends, Shift+Enter is a new line. While the agent works
   // and the box is empty, the button stops it.
   const idOf = m => m ? m.providerID + "/" + m.id : null;
+  function modelOptions() {
+    const g = VR.modelGroups(S.setup, S.models), option = (group, name, sub, brand) => m => ({ id: idOf(m), group, name: name(m) || m.name || m.id, sub: sub(m), logo: brand(m) || VR.brand(m.id) });
+    const own = m => VR.ownModel(S.setup, m), bed = m => VR.bedrockOf(S.setup, m), front = m => m.providerID === "vramless" && S.setup && S.setup.frontier.find(f => f.served === m.id || f.id === m.id);
+    return [...g.vramless.map(option("Vramless", m => (own(m) || {}).family || (bed(m) || front(m) || {}).name,
+      m => own(m) ? "Your GPU" : bed(m) ? "Amazon Bedrock, on your AWS bill" + (bed(m).ready ? "" : ". Needs a request to AWS") : "Frontier model", m => (own(m) || {}).brand)),
+    ...g.opencode.map(option("opencode", () => null, m => m.providerID === "opencode" ? "Hosted by opencode: your code leaves this computer" : (m.providerName || m.providerID) + ", from your opencode settings", () => null))];
+  }
   function box(t, key, placeholder, onSend, under) {
     const value = S.drafts[key] || "", agent = t ? t.agent || "build" : S.newAgent, model = t ? t.model || S.defaultModel : VR.newModel(), who = VR.answers(S, model);
     const go = async () => {
@@ -183,7 +190,7 @@
       h("div", { class: "tools-row" },
         VR.seg("Mode", [["build", "Build"], ["plan", "Plan"]], agent, v => VR.setAgent(t, v)), h("span", { class: "grow" }),
         VR.menu({ key: "model", label: "Model", title: who.why, who: true, text: who.text, logo: who.logo, value: idOf(model),
-          options: S.models.map(m => ({ id: idOf(m), name: (VR.ownModel(S.setup, m) || {}).family || m.name || m.id, sub: m.providerID === "vramless" ? (VR.ownModel(S.setup, m) ? "Your GPU" : "Vramless") : m.providerID === "opencode" ? "Hosted by opencode: your code leaves this computer" : m.providerName || m.providerID, logo: (VR.ownModel(S.setup, m) || {}).brand || VR.brand(m.id) })),
+          options: modelOptions(),
           pick: v => { const m = S.models.find(x => idOf(x) === v); VR.setModel(t, { providerID: m.providerID, id: m.id }); } }),
         t && t.running && !t.asks.length && !value.trim() ? h("button", { class: "send", "aria-label": "Stop", title: "Stop the agent", onclick: () => VR.stopTask(t) }, I("stop", 16))
           : h("button", { class: "send", "aria-label": "Send", title: "Send (Enter)", disabled: !value.trim(), onclick: go }, I("arrow-up", 16)))),

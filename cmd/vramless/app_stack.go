@@ -71,7 +71,7 @@ func (g *stackGPU) Setup(context.Context) (app.Setup, error) {
 		Region: r.stack.Region, Model: r.stack.Model, Fallback: r.stack.Fallback, Hybrid: r.stack.Hybrid, Provider: string(r.stack.Provider),
 		Canada: catalog.Country(r.stack.Region) == "ca" && r.stack.Routing == catalog.RoutingCountry,
 		Idle:   int(r.stack.IdleTimeout.Std().Minutes()), Default: cat.DefaultFallback(),
-		Regions: []app.SetupRegion{}, Tiers: []app.SetupTier{}, Models: []app.SetupModel{}, Frontier: []app.SetupFrontier{},
+		Regions: []app.SetupRegion{}, Tiers: []app.SetupTier{}, Models: []app.SetupModel{}, Frontier: []app.SetupFrontier{}, Bedrock: []app.SetupBedrock{},
 		Providers: []app.SetupProvider{
 			{ID: string(config.ProviderBedrock), Name: "Amazon Bedrock", Line: "In your own AWS account, on your AWS bill"},
 			{ID: string(config.ProviderOpenRouter), Name: "OpenRouter", Line: "One key for many models. Only zero-retention providers"},
@@ -132,6 +132,9 @@ func (g *stackGPU) Setup(context.Context) (app.Setup, error) {
 	})
 	for _, n := range names {
 		f := cat.Fallbacks[n]
+		if ids := bedrockIDs(f, r.stack.Region, v.Canada); len(ids) > 0 {
+			v.Bedrock = append(v.Bedrock, app.SetupBedrock{ID: n, Name: f.Name, IDs: ids, Ready: f.OutOfBox()})
+		}
 		if r.stack.Provider == config.ProviderOpenRouter && !f.OnOpenRouter() || r.stack.Provider == config.ProviderBedrock && !f.OnBedrock() {
 			continue
 		}
@@ -159,6 +162,30 @@ func (g *stackGPU) Setup(context.Context) (app.Setup, error) {
 		}
 	}
 	return v, nil
+}
+
+// bedrockIDs are the model's IDs on Bedrock, the one of the region's route first.
+// canada: only one that keeps requests in Canada.
+func bedrockIDs(f catalog.Fallback, region string, canada bool) []string {
+	if !f.OnBedrock() {
+		return nil
+	}
+	if canada {
+		if route, err := f.Route(region, catalog.RoutingCountry); err == nil {
+			return []string{route.ProfileID}
+		}
+		return nil
+	}
+	var ids []string
+	if route, err := f.Route(region, catalog.RoutingAuto); err == nil {
+		ids = append(ids, route.ProfileID)
+	}
+	for _, id := range append([]string{f.Profiles[catalog.GeoUS], f.Profiles[catalog.GeoGlobal]}, f.BedrockModelID) {
+		if id != "" && !slices.Contains(ids, id) {
+			ids = append(ids, id)
+		}
+	}
+	return ids
 }
 
 // scoresAge is how long the app shows the same scores: AWS limits how often an

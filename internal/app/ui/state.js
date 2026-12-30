@@ -312,6 +312,24 @@ VR.deltaOf = (state, t) => {
 VR.frontierOf = (setup, id) => setup && setup.frontier.find(f => f.id === id) || null;
 const served = (list, m) => m && m.providerID === "vramless" ? (list || []).find(x => x.served === m.id || x.id === m.id) || null : null;
 VR.ownModel = (setup, m) => setup && setup.gpu ? served(setup.models, m) : null;
+// opencode's own Bedrock provider lists all of Bedrock, each model once per region.
+// This is the catalog's model that m is, or null.
+const BEDROCK = "amazon-bedrock";
+VR.bedrockOf = (setup, m) => (m && m.providerID === BEDROCK && setup && (setup.bedrock || []).find(b => b.ids.includes(m.id))) || null;
+// The models to choose from: Vramless's own (the GPU's, the frontier models, and the
+// catalog's on Bedrock, each once), then what opencode brings. Another Bedrock model isn't shown.
+VR.modelGroups = (setup, models) => {
+  const own = models.filter(m => m.providerID === "vramless"), rest = models.filter(m => m.providerID !== "vramless" && m.providerID !== BEDROCK);
+  const there = f => own.some(m => (served(setup.frontier, m) || {}).id === f.id);
+  const bedrock = ((setup && setup.bedrock) || []).filter(b => !there(b)).map(b => b.ids.map(id => models.find(m => m.providerID === BEDROCK && m.id === id)).find(Boolean)).filter(Boolean);
+  return { vramless: [...own, ...bedrock], opencode: rest };
+};
+// The model a new task starts with: the remembered one while it can be chosen, opencode's default, or the first.
+VR.startModel = state => {
+  const g = VR.modelGroups(state.setup, state.models), all = [...g.vramless, ...g.opencode], find = m => m && all.find(x => x.providerID === m.providerID && x.id === m.id);
+  const m = find(state.prefs.model) || find(state.defaultModel) || all[0];
+  return m ? { providerID: m.providerID, id: m.id } : null;
+};
 // A model's brand has a logo in logos/. Amazon is last: its Bedrock ids name other brands' models too.
 VR.BRANDS = { qwen: ["Qwen", /qwen/i], muse: ["Muse", /muse/i], claude: ["Claude", /claude|haiku|sonnet|opus|anthropic/i], deepseek: ["DeepSeek", /deepseek/i],
   minimax: ["MiniMax", /minimax/i], kimi: ["Kimi", /kimi|moonshot/i], amazon: ["Amazon", /amazon|ergo|\bnova\b/i] };
@@ -323,7 +341,8 @@ VR.answers = (state, m) => {
   if (!m) return { text: state.models.length ? "Choose a model" : "…", logo: null, why: "Choose who answers" };
   if (!own) {
     const f = s && (served(s.frontier, m) || (m.providerID === "vramless" && VR.frontierOf(s, s.fallback)));
-    return { text: f ? f.name : (known && known.name) || m.id, logo: f ? VR.frontierBrand(f) : VR.brand(m.id), why: "Answers now" };
+    const b = VR.bedrockOf(s, m);
+    return { text: f ? f.name : b ? b.name : (known && known.name) || m.id, logo: f ? VR.frontierBrand(f) : VR.brand(m.id), why: "Answers now" };
   }
   const mine = { text: own.family, logo: own.brand, own: true }, f = VR.frontierOf(s, s.fallback);
   if (gpu.state === "ready") return { ...mine, why: "Answers now" };

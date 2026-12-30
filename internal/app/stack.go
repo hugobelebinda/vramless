@@ -46,6 +46,7 @@ type Setup struct {
 	Models     []SetupModel    `json:"models"`
 	Frontier   []SetupFrontier `json:"frontier"`
 	Providers  []SetupProvider `json:"providers"`
+	Bedrock    []SetupBedrock  `json:"bedrock"` // the catalog's models on Bedrock, whoever Provider is
 	Default    string          `json:"default_frontier"`
 	Bench      string          `json:"bench"` // the benchmark of the models' scores
 }
@@ -85,6 +86,15 @@ type SetupFrontier struct {
 	Where  string  `json:"where"` // "the US", "Canada", "any region"
 	Canada bool    `json:"canada"`
 	Ready  bool    `json:"ready"` // a new AWS account can call it
+}
+
+// SetupBedrock is a model of the catalog as opencode's own Bedrock provider
+// names it: opencode lists all of Bedrock, and the app shows only these.
+type SetupBedrock struct {
+	ID    string   `json:"id"` // the catalog's name
+	Name  string   `json:"name"`
+	IDs   []string `json:"ids"`   // Bedrock's, the one of the stack's routing first
+	Ready bool     `json:"ready"` // a new AWS account can call it
 }
 
 type SetupProvider struct {

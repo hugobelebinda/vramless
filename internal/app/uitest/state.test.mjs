@@ -250,6 +250,21 @@ test("the setup starts from what the quota allows", () => {
   assert.equal(VR.quotaWanted(setup, null), 0);
 });
 
+test("Vramless's models come first, and only the catalog's from Bedrock", () => {
+  const m = (providerID, id) => ({ providerID, id, name: id });
+  const models = [m("opencode", "free"), m("vramless", "gpu"), m("vramless", "vramless/ergo"), m("local", "mine"), m("amazon-bedrock", "us.amazon.ergo-1.0"),
+    m("amazon-bedrock", "global.kimi"), m("amazon-bedrock", "us.kimi"), m("amazon-bedrock", "eu.kimi"), m("amazon-bedrock", "us.other")];
+  const s = { gpu: true, models: [{ id: "gpu-1m", served: "gpu" }], frontier: [{ id: "ergo", served: "vramless/ergo", name: "Amazon Ergo 1.0" }],
+    bedrock: [{ id: "ergo", name: "Amazon Ergo 1.0", ids: ["us.amazon.ergo-1.0"] }, { id: "kimi", name: "Kimi", ids: ["us.kimi", "global.kimi"] }, { id: "gone", name: "Gone", ids: ["us.gone"] }] };
+  const ids = x => Object.values(x).map(l => l.map(m => m.id));
+  same(ids(VR.modelGroups(s, models)), [["gpu", "vramless/ergo", "us.kimi"], ["free", "mine"]]);
+  same(ids(VR.modelGroups(null, models.slice(0, 1).concat(models.slice(3)))), [[], ["free", "mine"]], "before the setup is read");
+  const start = (model, def) => (VR.startModel({ setup: s, models, prefs: { model }, defaultModel: def }) || {}).id;
+  assert.equal(start(m("local", "mine"), null), "mine");
+  assert.equal(start(m("amazon-bedrock", "us.other"), m("opencode", "free")), "free", "a hidden one isn't used");
+  assert.equal(start(null, m("amazon-bedrock", "us.other")), "gpu");
+});
+
 test("a place is the best scored type, then the cheapest", () => {
   const scores = { types: { g6: { r: { score: 9, price: 2 } }, gr6: { r: { score: 9, price: 1 } } } };
   assert.equal(VR.place(scores, setup.models[0], "r").type, "gr6");
