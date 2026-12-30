@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"net"
 	"os"
@@ -159,8 +160,9 @@ func (g *stackGPU) ConnectOpenRouter(ctx context.Context) error {
 }
 
 // Remove runs `vramless down --remove`, or --purge with weights, in the
-// background. The status says "stopping" until it ends.
-func (g *stackGPU) Remove(ctx context.Context, weights bool) error {
+// background. The status says "stopping" until it ends. With forget the choice of
+// the GPU goes too, once nothing is left in AWS.
+func (g *stackGPU) Remove(ctx context.Context, weights, forget bool) error {
 	r, err := g.env.loadStack(g.which())
 	if err != nil {
 		return err
@@ -181,6 +183,9 @@ func (g *stackGPU) Remove(ctx context.Context, weights bool) error {
 	}
 	go func() {
 		err := <-ended
+		if err == nil && forget {
+			err = g.forgetStack(r)
+		}
 		g.mu.Lock()
 		g.stopping = false
 		if err != nil {
@@ -190,5 +195,30 @@ func (g *stackGPU) Remove(ctx context.Context, weights bool) error {
 		// The scores were read for a stack that kept its region.
 		_ = os.Remove(filepath.Join(filepath.Dir(g.log), "app-scores.json"))
 	}()
+	return nil
+}
+
+// forgetStack takes a stack that is deleted from AWS out of the config: the app
+// then offers to set up a GPU, as if there had been none. A stack the app was
+// opened for by name stays: the app can't do without it.
+func (g *stackGPU) forgetStack(r stackRef) error {
+	if g.flag != "" || g.env.getenv(config.EnvStack) != "" {
+		return nil
+	}
+	cfg, err := config.Load(r.path) // as it is now: the deletion took minutes
+	if err != nil {
+		return err
+	}
+	dropDefault(cfg, r.path)
+	delete(cfg.Stacks, r.name)
+	if err := config.Save(r.path, cfg); err != nil {
+		return err
+	}
+	if err := os.Remove(g.stackPath()); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("forget the stack: %w", err)
+	}
+	g.mu.Lock()
+	g.moved = ""
+	g.mu.Unlock()
 	return nil
 }

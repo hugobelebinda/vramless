@@ -333,7 +333,7 @@ func TestAppScoresWithoutCredentials(t *testing.T) {
 
 func TestAppRemove(t *testing.T) {
 	g, fs := newTestStack(t, nil)
-	if err := g.Remove(t.Context(), false); err != nil {
+	if err := g.Remove(t.Context(), false, false); err != nil {
 		t.Fatal(err)
 	}
 	if got := strings.Join(fs.args(0), " "); got != "down --stack dev --remove --yes" {
@@ -342,16 +342,64 @@ func TestAppRemove(t *testing.T) {
 	if st := g.Status(t.Context()); st.State != "stopping" {
 		t.Errorf("while it runs: %+v", st)
 	}
-	if err := g.Remove(t.Context(), true); err == nil {
+	if err := g.Remove(t.Context(), true, false); err == nil {
 		t.Error("a second one ran")
 	}
 	fs.proc(0).release <- nil
 	waitGPU(t, "the end", func() bool { return g.Status(t.Context()).State == "not_deployed" })
-	if err := g.Remove(t.Context(), true); err != nil || !slices.Contains(fs.args(1), "--purge") {
+	if err := g.Remove(t.Context(), true, false); err != nil || !slices.Contains(fs.args(1), "--purge") {
 		t.Errorf("%v, ran %v", err, fs.args(1))
 	}
 	fs.proc(1).release <- nil
 	waitGPU(t, "the end", func() bool { return g.Status(t.Context()).State == "not_deployed" })
+}
+
+// The choice of a GPU goes only with the GPU, and only when the person says so.
+func TestAppRemoveForgetsTheChoice(t *testing.T) {
+	g, fs := newTestStack(t, nil)
+	g.env.isApp = true
+	setup := func() app.Setup {
+		t.Helper()
+		v, err := g.Setup(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+	remove := func(n int, forget bool, end error) {
+		t.Helper()
+		if err := g.Remove(t.Context(), false, forget); err != nil {
+			t.Fatal(err)
+		}
+		fs.proc(n).release <- end
+		waitGPU(t, "the end", func() bool { return g.Status(t.Context()).State != "stopping" })
+	}
+	remove(0, false, nil)
+	if v := setup(); !v.Configured || v.Region != "us-east-1" {
+		t.Errorf("saved: configured %v, in %s", v.Configured, v.Region)
+	}
+	remove(1, true, errors.New("exit status 1"))
+	if !setup().Configured {
+		t.Error("the choice went, and the GPU is still in AWS")
+	}
+	remove(2, true, nil)
+	if v := setup(); v.Configured || g.which() != "" {
+		t.Errorf("not forgotten: configured %v, on %q, %+v", v.Configured, g.which(), g.Status(t.Context()))
+	}
+
+	// A team in the config stays there, and the app still opens on the default.
+	path, err := config.DefaultPath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	own, other := config.Defaults(), config.Defaults()
+	if err := config.Save(path, &config.Config{Stacks: map[string]config.Stack{"dev": own, "other": other}}); err != nil {
+		t.Fatal(err)
+	}
+	remove(3, true, nil)
+	if v := setup(); v.Configured || v.Stack != "dev" || !config.Configured(path, "other") {
+		t.Errorf("beside another stack: %q, configured %v", v.Stack, v.Configured)
+	}
 }
 
 // Without a GPU the frontier model needs a key and a gateway too: `up` makes them.

@@ -25,7 +25,8 @@ type fakeAccounts struct {
 	calls     []string
 	status    string // of the sign-in
 	message   string
-	late      int // how often it doesn't know a service yet
+	late      int        // how often it doesn't know a service yet
+	lists     [][]string // the services it knows, for each time it is asked at first
 }
 
 func (f *fakeAccounts) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -67,7 +68,15 @@ func (f *fakeAccounts) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		w.WriteHeader(http.StatusNoContent)
 	case len(parts) == 1:
-		var all []any
+		all := []any{}
+		if len(f.lists) > 0 {
+			for _, id := range f.lists[0] {
+				all = append(all, one(id))
+			}
+			f.lists = f.lists[1:]
+			data(all)
+			return
+		}
 		for _, a := range accounts {
 			for _, id := range a.integrations() {
 				all = append(all, one(id))
@@ -197,6 +206,31 @@ func TestAccountWithAKey(t *testing.T) {
 		if rec := ask(t, s, http.MethodGet, path, ""); rec.Code != http.StatusNotFound {
 			t.Errorf("%s answers %d", path, rec.Code)
 		}
+	}
+}
+
+// An opencode that has just started knows no service, then some of them: an
+// account that is connected must not look as if it weren't.
+func TestAccountsOfAnOpencodeThatHasJustStarted(t *testing.T) {
+	s, f, _ := accountServer(t, serverConfig{})
+	f.connected[claudeAgent] = []string{"cred_claude"}
+	f.lists = [][]string{{}, {"openai", "anthropic"}}
+	if a := accountNow(t, s, "claude"); !slices.Equal(a.Using, []string{"plan"}) {
+		t.Errorf("Claude is %+v", a)
+	}
+
+	// One that never knows them all is waited for once, and one that knows none is an error.
+	s.loading = 20 * time.Millisecond
+	some := slices.Repeat([][]string{{"openai"}}, 10000)
+	f.lists = slices.Repeat([][]string{{}}, 10000)
+	if rec := ask(t, s, http.MethodGet, "/api/app/accounts", ""); rec.Code != http.StatusBadGateway {
+		t.Errorf("without a service: %d %s", rec.Code, rec.Body)
+	}
+	f.lists = some
+	accountNow(t, s, "openai")
+	left := len(f.lists)
+	if accountNow(t, s, "openai"); len(f.lists) != left-1 {
+		t.Errorf("asked %d times, once it was waited for", left-len(f.lists))
 	}
 }
 

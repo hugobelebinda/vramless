@@ -942,6 +942,15 @@ Why Vramless is built the way it is: each decision, the reason, and what was tur
 - **Starting over asks before a GPU goes.** Someone who has one and chooses an AI account or their own hardware this time is asked whether to work without it (D75).
 - **Not from another computer.** A paired one can't delete this one's.
 
+## D80: A deleted GPU's settings go too, unless the person saves them
+
+**Decision.** (2026-12-30) Deleting the GPU from AWS also takes its stack out of `config.yaml`. "Save my GPU settings" in the same dialog, off at first, keeps it. In both cases the settings then offer "Set up a GPU", not a saved one.
+
+**Why.** After the deletion the app listed the GPU as "Saved, and not in AWS", with "Use it again". Someone who had just deleted it read that as a part that was left. The choice is quick to make again, and the setup shows what AWS has now.
+
+- **AWS first,** as in D79: the settings go only once the deletion has ended well.
+- **A yes is asked once.** When AWS needs a sign-in first, the deletion goes on by itself afterwards. `vramless down` refuses a stack that is deployed in another account than the one signed in to. "Delete everything" does ask again: it takes in stacks that this computer has no record of in AWS, where nothing would notice another account.
+
 ---
 
 ## Research behind the decisions

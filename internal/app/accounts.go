@@ -104,8 +104,8 @@ type ocIntegration struct {
 
 // accountsHandler lists the accounts, connected or not.
 func (s *server) accountsHandler(w http.ResponseWriter, r *http.Request) {
-	var all []ocIntegration
-	if err := s.oc(r.Context(), http.MethodGet, "/api/integration", nil, &all); err != nil {
+	all, err := s.integrations(r.Context())
+	if err != nil {
 		writeError(w, http.StatusBadGateway, err)
 		return
 	}
@@ -483,6 +483,45 @@ func (s *server) integration(ctx context.Context, id string) (ocIntegration, err
 			return ocIntegration{}, err
 		}
 	}
+}
+
+// integrations lists opencode's services once it knows those of the accounts. Just
+// after a start it answers with none, and then with some: an account that is
+// connected would look as if it weren't. An opencode that lacks one of them is
+// waited for once.
+func (s *server) integrations(ctx context.Context) ([]ocIntegration, error) {
+	to, end := s.proxy.target.Load(), time.Now().Add(s.loading)
+	for {
+		var all []ocIntegration
+		if err := s.oc(ctx, http.MethodGet, "/api/integration", nil, &all); err != nil {
+			return nil, err
+		}
+		if s.loaded.Load() == to || knowsAll(all) {
+			return all, nil
+		}
+		if time.Now().After(end) {
+			if len(all) == 0 {
+				return nil, errors.New("opencode is still starting")
+			}
+			s.loaded.Store(to)
+			return all, nil
+		}
+		if err := pause(ctx, s.pace); err != nil {
+			return nil, err
+		}
+		to = s.proxy.target.Load() // it may have been started again
+	}
+}
+
+func knowsAll(all []ocIntegration) bool {
+	for _, a := range accounts {
+		for _, id := range a.integrations() {
+			if id != antigravity.Provider && !slices.ContainsFunc(all, func(in ocIntegration) bool { return in.ID == id }) {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 func pause(ctx context.Context, d time.Duration) error {

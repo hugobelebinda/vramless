@@ -68,7 +68,7 @@ Closing the window ends the agents and the gateway they use. The GPU then turns 
 Do you have hardware that runs your model now, or an AI account you prefer? In **Settings**, under **GPU**, press **Use no GPU**. Your GPU turns off, and your own hardware or your AI account answers your tasks. If you have neither yet, the app helps you connect one first.
 
 - **Keep the setup in AWS** to go back at any time with **Use it again**. AWS bills the storage of the model's files meanwhile. This works without signing in to AWS.
-- **Delete it from AWS** removes what Vramless made in your account.
+- **Delete it from AWS** removes what Vramless made in your account. Turn on **Save my GPU settings** if you may want the same GPU again: the model, the region and the rest are then chosen already. Without it, you start from the beginning. Either way, **Set up a GPU** in the settings brings one back.
 
 The stack's frontier models stop answering too. To keep only those, billed by use, press **Use only a frontier model in AWS** in the same dialog.
 

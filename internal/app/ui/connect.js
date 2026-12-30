@@ -124,16 +124,18 @@
   }, true, d.busy)] });
 
   // ---- deleting the GPU from AWS
-  dialogs.remove = d => ({ title: "Delete your GPU from AWS?", body: [say("This removes everything Vramless made in your AWS account. Your tasks, code and usage stay on this computer."),
-    h("div", { class: "list" }, h("div", { class: "kv" }, h("div", { class: "grow" }, "Delete the model's files too", h("div", { class: "sub" }, d.weights ? "They are downloaded again next time" : "AWS bills their storage while they stay")),
-      VR.switch("Delete the model's files too", !!d.weights, () => VR.set({ dialog: { ...S.dialog, weights: !d.weights } })))), wrong(d.error)],
-  actions: [button("Cancel", () => VR.closeDialog()), h("button", { class: "btn danger", disabled: d.busy, onclick: async () => {
-    VR.set({ dialog: { ...S.dialog, busy: true, error: null } });
-    try { await api.removeSetup(!!d.weights); } catch (e) { if (!VR.connects(e)) VR.set({ dialog: S.dialog && { ...S.dialog, busy: false, error: e.message } }); return; }
-    VR.closeDialog("remove");
-    VR.toast("Deleting it from AWS");
-    VR.refreshGpu();
-  } }, d.busy ? "Deleting" : "Delete")] });
+  dialogs.remove = d => {
+    const put = more => VR.set({ dialog: S.dialog && { ...S.dialog, ...more } });
+    const go = async () => {
+      put({ busy: true, error: null });
+      try { await api.removeSetup(!!d.weights, !d.save); } catch (e) { if (!VR.connects(e, () => { VR.openSettings(); VR.openDialog("remove", { ...d, under: null, busy: true }); go(); })) put({ busy: false, error: e.message }); return; } // signed in, it goes on: they have said yes
+      VR.closeDialog("remove");
+      VR.toast("Deleting it from AWS");
+      VR.refreshGpu();
+    };
+    return { title: "Delete your GPU from AWS?", body: [say("This removes everything Vramless made in your AWS account. Your tasks, code and usage stay on this computer."), VR.alsoDelete(d, put), wrong(d.error)],
+      actions: [button("Cancel", () => VR.closeDialog()), h("button", { class: "btn danger", disabled: d.busy, onclick: go }, d.busy ? "Deleting" : "Delete")] };
+  };
 
   // ---- the account has a GPU for one person already: theirs, or a colleague's
   dialogs.whose = d => ({ title: "Is this GPU yours?", body: [say(d.text + "."), h("p", { class: "note" }, "A GPU like this works for one person. If it's a colleague's, yours is set up next to it.")],

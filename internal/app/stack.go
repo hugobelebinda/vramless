@@ -25,7 +25,7 @@ type Stack interface {
 	Account(ctx context.Context) (Account, error)
 	// Remove deletes the stack from AWS, and with weights the model's files
 	// too. It returns once it is under way; the GPU's status says the rest.
-	Remove(ctx context.Context, weights bool) error
+	Remove(ctx context.Context, weights, forget bool) error
 	// Erase deletes every stack from AWS, with the models' files, and then the
 	// settings and the usage. It returns when that is done, which takes minutes.
 	// A team that others have joined stays for them.
@@ -246,9 +246,9 @@ func (noStack) Usage(context.Context, int) (Usage, error)            { return Us
 func (noStack) Answered(context.Context, string) ([]Answered, error) { return nil, errNoStack }
 func (noStack) Account(context.Context) (Account, error)             { return Account{}, errNoStack }
 
-func (noStack) Remove(context.Context, bool) error      { return errNoStack }
-func (noStack) ConnectOpenRouter(context.Context) error { return errNoStack }
-func (noStack) Erase(context.Context) error             { return errNoStack }
+func (noStack) Remove(context.Context, bool, bool) error { return errNoStack }
+func (noStack) ConnectOpenRouter(context.Context) error  { return errNoStack }
+func (noStack) Erase(context.Context) error              { return errNoStack }
 
 // answer writes v, or the error as 409 {"error"}.
 func answer(w http.ResponseWriter, v any, err error) {
@@ -328,11 +328,11 @@ func (s *server) change(w http.ResponseWriter, r *http.Request, save func(contex
 }
 
 func (s *server) removeHandler(w http.ResponseWriter, r *http.Request) {
-	var in struct{ Weights bool }
+	var in struct{ Weights, Forget bool }
 	if !readJSON(w, r, &in) {
 		return
 	}
-	err := s.stack.Remove(r.Context(), in.Weights)
+	err := s.stack.Remove(r.Context(), in.Weights, in.Forget)
 	s.gpus.invalidate()
 	if err != nil {
 		writeError(w, http.StatusConflict, err)
