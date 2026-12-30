@@ -580,6 +580,7 @@ type Upgrade interface {                   // internal/upgrade; nil when this co
 - A call under `/api/app/` or `/api/oc/` that takes a second or more is a line in the log, with its path and its time only.
 - `GET /api/app/github[?fresh]` → `{"repos","prs","issues","problem"}`, read with the person's own `gh`; `POST /api/app/github/pr {"folder","title","body"}` → `{"n","url"}` commits the folder's changes, pushes its branch (a new one when it is on the default branch) and opens the pull request, and refuses when a new file looks like a secret; `POST /api/app/github/merge {"folder","n"}`.
 - `POST /api/app/folder` → `{"folder"}`, the system's folder dialog (501 where there is none); `POST /api/app/open {"url"}` opens a web page (`http` or `https`, without a user name in it) in the browser, and nothing else.
+- `POST /api/app/skills` → `{"names"}`: `{"name","description","text"}` writes a new skill in `~/.agents/skills`, `{"folder"}` copies the skill of a folder there, or those under it or under its `skills`; a name that is taken is a 409. `{"show": "<path of a SKILL.md>"}` → 204 opens the file manager at it. The list itself is opencode's (`GET /api/oc/skill`) (D64).
 - `git` and `gh` run only in the person's projects and in the copies the app made, without a shell.
 - `/api/oc/<path>` → opencode's `/api/<path>`, with opencode's password added and the cookie removed. Only what the interface uses is let through (a list of methods and paths in the package); anything else gets 404. `GET /api/oc/event` is a stream (SSE) and isn't buffered.
 - opencode gets a random `OPENCODE_SERVER_PASSWORD`, and the environment `vramless up` would give it (the API key and the model) when the stack is deployed. Neither is ever logged, written or sent to the window. When the first start of the GPU makes them, opencode restarts with them once no task is working.
@@ -1437,6 +1438,7 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
 - **GitHub, usage, settings and the terminal** as in the mockup. The terminal is a shell of opencode in the task's folder, drawn by xterm.js 6.0.0 and its fit add-on 0.11.0 (MIT), whose files and licence are in `internal/app/ui/vendor/xterm`.
 
 - **For everyday work.** Undo back to any of the person's messages, pictures, `@` for a file, comments on a line of the changes, answers with colored code and tables, the model that gave each answer, how full the context is, and "Start building" after a plan (D63). Notifications while the person is elsewhere, "Keep it on" before the GPU turns off, a start that waits for the last GPU when the quota fits one, a daily limit (D61), the disk space of settled tasks (D62), and updates in one click (D60).
+- **Skills** (D64): opencode's own, listed and written on a page of the app, and asked for with `/` in a message.
 - **The GPU models read pictures** (D59).
 
 **Not in this version:** answering a review, cloning a repository, and changing a team's GPU.

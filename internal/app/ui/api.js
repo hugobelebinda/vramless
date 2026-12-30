@@ -66,6 +66,7 @@ VR.api = (() => {
     ghConnect: () => send("/api/app/github/connect", "POST"),
     ghCancel: () => send("/api/app/github/connect", "DELETE"),
     pickFolder: () => send("/api/app/folder", "POST"),
+    skills: what => send("/api/app/skills", "POST", what),
     openPage: url => send("/api/app/open", "POST", { url }),
     oc: (path, query) => send("/api/oc" + path + (query || "")),
     ocPost: (path, body) => send("/api/oc" + path, "POST", body === undefined ? {} : body),

@@ -437,8 +437,8 @@ test("the efforts are the model's own", () => {
 
 test("a message keeps its pictures and the files it mentions", () => {
   same(VR.userMsg("m1", { text: "See @a.js", files: [{ data: "AAAA", mime: "image/png", name: "x.png" }, { data: "", mime: "text/plain", name: "a.js", mention: { start: 4, end: 9, text: "@a.js" } }] }),
-    { kind: "user", id: "m1", text: "See @a.js", pics: [{ name: "x.png", uri: "data:image/png;base64,AAAA" }], files: ["a.js"] });
-  same(VR.userMsg("m2", {}), { kind: "user", id: "m2", text: "", pics: [], files: [] });
+    { kind: "user", id: "m1", text: "See @a.js", pics: [{ name: "x.png", uri: "data:image/png;base64,AAAA" }], files: ["a.js"], skills: [] });
+  same(VR.userMsg("m2", {}), { kind: "user", id: "m2", text: "", pics: [], files: [], skills: [] });
 });
 
 test("undo hides a message and what follows until it comes back or is replaced", () => {
@@ -559,4 +559,25 @@ test("the row about a new version", () => {
   assert.deepEqual(row({ install: true, state: "installing" }), ["Installing Vramless 0.7.0", null]);
   assert.deepEqual(row({ install: true, state: "installed" }), ["Restart to finish the update", "restart"]);
   assert.deepEqual(row({ install: true, state: "failed", problem: "no" }), ["Get Vramless 0.7.0 from its page", "open"]);
+});
+
+test("the skills / offers and the ones a text asks for", () => {
+  same(VR.slashWord("/rel", 4), { start: 0, query: "rel", skill: true });
+  same(VR.slashWord("use /", 5), { start: 4, query: "", skill: true });
+  for (const text of ["src/a", "/usr/bin", "1/2", "a /b c"]) assert.equal(VR.slashWord(text, text.length), null, text);
+  const list = VR.ownSkills([{ id: "report", name: "Report", path: "skill://report/SKILL.md" }, { id: "release", name: "release", path: "/p/SKILL.md" }, { id: "a11y", name: "Pre-release checks", path: "/q/SKILL.md" }]);
+  same(list.map(s => s.id), ["a11y", "release"], "opencode's own aren't offered");
+  same(VR.findSkills(list, "Rel").map(s => s.id), ["release", "a11y"], "what starts with it comes first");
+  const asks = text => VR.skillsIn(text, list).map(s => [s.text, s.start, s.end]);
+  same(asks("/release now, then /a11y."), [["/release", 0, 8], ["/a11y", 19, 24]]);
+  same(asks("/release /release"), [["/release", 0, 8]], "once");
+  same(asks("ls /release/x, a/release and /releases, /report"), []);
+  assert.equal(VR.skillName("  Notes de Publi\u00e9e! v2 "), "notes-de-publiee-v2");
+  assert.equal(VR.skillName("!?"), "");
+  same(VR.userMsg("m", { text: "/release", skills: [{ id: "release" }] }).skills, ["release"]);
+});
+
+test("a skill the agent read is named", () => {
+  same(VR.toolTitle("/p", { name: "skill", state: { status: "completed", input: { id: "x" }, metadata: { name: "Release" } } }), { verb: "Used the skill", what: "Release" });
+  same(VR.toolTitle("/p", { name: "skill", state: { status: "running", input: { id: "x" } } }), { verb: "Reading the skill", what: "x" });
 });

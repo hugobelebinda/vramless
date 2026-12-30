@@ -6,23 +6,21 @@
   VR.titleOf = t => t.title || "New task";
   VR.prMark = p => p && h("span", { class: "pr " + p.state, title: `Pull request #${p.n}, ${p.state}` }, I("git-pull", 12), "#" + p.n);
 
+  // A task is one line: its title, its pull request, and how it stands. The rest is said by pointing at it.
   function row(t) {
     const on = S.view === "task" && S.open === t.id, status = VR.statusOf(t), branch = VR.branchOf(S, t), pr = VR.pullOf(S, t), live = VR.liveCommand(t), d = VR.deltaOf(S, t);
-    const idle = status === "idle";
-    return h("div", { class: "task-row" + (idle ? " can" : "") }, h("button", { class: "task" + (on ? " on" : "") + (status === "needs-you" ? " unread" : ""), title: VR.titleOf(t), onclick: () => VR.openTask(t.id) },
-      h("span", { class: "l1" }, h("span", { class: "t cut" }, VR.titleOf(t)),
-        status === "needs-you" ? h("span", { class: "ask-tag" }, "Approve") : status === "running" ? h("span", { class: "spin", title: "Working" }) : h("span", { class: "when" }, VR.ago(t.updated))),
-      h("span", { class: "l2" }, I(branch ? "git-branch" : "folder", 12), h("span", { class: "grow cut" }, branch || VR.shortPath(VR.dirOf(t), S.info && S.info.home)),
-        live && h("span", { class: "live", title: "Running " + live }, I("terminal", 13)),
-        pr ? VR.prMark(pr) : d.a + d.d > 0 && VR.delta(d.a, d.d), VR.modelLogo(t.model, 14))),
-      idle && h("button", { class: "settle", "aria-label": "Settle " + VR.titleOf(t), title: "Settle: done with it for now", onclick: () => VR.settle(t, true) }, I("check", 15)));
+    const idle = status === "idle", about = [VR.titleOf(t), branch || VR.shortPath(VR.dirOf(t), S.info && S.info.home), d.a + d.d > 0 && `+${d.a} −${d.d}`, live && "Running " + live].filter(Boolean).join("\n");
+    return h("div", { class: "task-row" + (idle ? " can" : "") }, h("button", { class: "task" + (on ? " on" : "") + (status === "needs-you" ? " unread" : ""), title: about, onclick: () => VR.openTask(t.id) },
+      h("span", { class: "t cut" }, VR.titleOf(t)), pr && VR.prMark(pr),
+      status === "needs-you" ? h("span", { class: "ask-tag" }, "Approve") : status === "running" ? h("span", { class: "spin" }) : h("span", { class: "when" }, VR.ago(t.updated))),
+      idle && h("button", { class: "settle", "aria-label": "Settle " + VR.titleOf(t), title: "Settle: done with it for now", onclick: () => VR.settle(t, true) }, I("check", 14)));
   }
 
   // A settled task is one line: its title and its project.
   function settledRow(f, t) {
     const on = S.view === "task" && S.open === t.id;
     return h("div", { class: "task-row can" }, h("button", { class: "task done" + (on ? " on" : ""), title: `${VR.titleOf(t)}, in ${VR.base(f)}`, onclick: () => VR.openTask(t.id) },
-      h("span", { class: "l1" }, h("span", { class: "t cut" }, VR.titleOf(t)), h("span", { class: "when cut" }, VR.base(f)))),
+      h("span", { class: "t cut" }, VR.titleOf(t)), h("span", { class: "when cut" }, VR.base(f))),
       h("button", { class: "settle", "aria-label": "Take up again " + VR.titleOf(t), title: "Take it up again", onclick: () => VR.settle(t, false) }, I("undo", 15)));
   }
 
@@ -49,8 +47,9 @@
         h("label", { class: "find", title: VR.keyName("K") }, I("search", 15), h("input", { "data-key": "search", placeholder: "Search", "aria-label": "Search tasks and projects", value: S.query, oninput: e => VR.set({ query: e.target.value }) })),
         VR.menu({ key: "show", label: "Filter tasks", icon: "filter", iconOnly: true, value: S.show, options: SHOW, pick: v => VR.set({ show: v }) }),
         VR.iconBtn("compose", "New task", () => VR.openNew(), S.view === "new")),
-      h("nav", { class: "pages", "aria-label": "GitHub" },
-        page("git-pull", "Pull requests", "prs", gh && !gh.problem ? gh.prs.filter(p => p.state === "open").length : null), page("issue", "Issues", "issues", gh && !gh.problem ? gh.issues.length : null)),
+      h("nav", { class: "pages", "aria-label": "Pages" },
+        page("git-pull", "Pull requests", "prs", gh && !gh.problem ? gh.prs.filter(p => p.state === "open").length : null), page("issue", "Issues", "issues", gh && !gh.problem ? gh.issues.length : null),
+        h("button", { class: "page-row" + (S.view === "skills" ? " on" : ""), onclick: () => VR.openSkills() }, I("skill", 15), h("span", { class: "grow" }, "Skills"))),
       h("div", { class: "tasks", "data-scroll": "side" },
         S.projects.map(p => {
           const tasks = found.filter(x => x[0] === p && !settled.includes(x)).map(x => x[1]), folded = S.folded[p] && !narrowed;

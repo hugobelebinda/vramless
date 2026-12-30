@@ -38,6 +38,8 @@ type serverConfig struct {
 	Stack      Stack                                               // nil: none
 	PickFolder func(context.Context) (string, error)               // nil: no dialog
 	OpenURL    func(url string) error                              // nil: no browser
+	SkillsDir  string                                              // empty: ~/.agents/skills
+	Reveal     func(path string) error                             // nil: the system's file manager
 	UseProfile func(name string)                                   // nil: the AWS profile isn't the app's to change
 	Notify     func(ctx context.Context, title, body string) error // nil: no notifications
 	Opencode   *keeper                                             // nil in the tests of the rest
@@ -70,6 +72,8 @@ type server struct {
 	stack      Stack
 	pickFolder func(context.Context) (string, error)
 	openURL    func(url string) error
+	skillsDir  string // where the person's own skills go
+	reveal     func(path string) error
 	useProfile func(name string)
 	notify     func(ctx context.Context, title, body string) error
 	run        runFunc
@@ -113,6 +117,8 @@ func newServer(c serverConfig) *server {
 		stack:      c.Stack,
 		pickFolder: c.PickFolder,
 		openURL:    c.OpenURL,
+		skillsDir:  c.SkillsDir,
+		reveal:     c.Reveal,
 		useProfile: c.UseProfile,
 		notify:     c.Notify,
 		run:        c.Run,
@@ -128,6 +134,12 @@ func newServer(c serverConfig) *server {
 	}
 	if s.life == nil {
 		s.life = context.Background()
+	}
+	if s.skillsDir == "" {
+		s.skillsDir = filepath.Join(homeDir(), ".agents", "skills")
+	}
+	if s.reveal == nil {
+		s.reveal = reveal
 	}
 	if s.follow == nil {
 		s.follow = followProgram
@@ -277,6 +289,7 @@ func (s *server) appRoutes() map[string]appRoute {
 		"/api/app/github/merge":   {s.mergeHandler, post},
 		"/api/app/folder":         {s.folderHandler, post},
 		"/api/app/open":           {s.openHandler, post},
+		"/api/app/skills":         {s.skillsHandler, post},
 	}
 }
 

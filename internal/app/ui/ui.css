@@ -106,12 +106,12 @@ button.who { max-width: 420px; } button.who:hover, button.who[aria-expanded="tru
 .bar i { background: linear-gradient(90deg, var(--logo-2), var(--logo-1)); }
 .btn.primary .spin { border-color: rgba(255,255,255,.35); border-top-color: #fff; }
 
-/* what the agent thinks: one sentence, two lines at most, in the light of the tool calls */
-.thought { display: flex; align-items: flex-start; gap: 9px; min-height: 42px; font-size: var(--md); line-height: 21px; color: #d4d4d4; animation: thought .4s ease-out; }
+/* what the agent thinks: one sentence, two lines at most, as quiet as the tool calls */
+.thought { display: flex; align-items: flex-start; gap: 9px; min-height: 42px; font-size: var(--md); line-height: 21px; color: var(--quiet); animation: thought .4s ease-out; }
 .thought.turned { animation-name: thought-2; }
-.thought > svg { margin-top: 3px; color: var(--muted); filter: drop-shadow(0 0 4px rgba(255,255,255,.35)); }
-.thought.working > svg { color: #d4d4d4; animation: pulse 2.2s ease-in-out infinite; }
-.thought .name { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; min-width: 0; filter: drop-shadow(0 0 6px rgba(255,255,255,.4)); }
+.thought > svg { margin-top: 3px; color: var(--quieter); }
+.thought.working > svg { color: var(--light); filter: drop-shadow(0 0 5px rgba(64,134,255,.6)); animation: pulse 2.2s ease-in-out infinite; }
+.thought .name { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; min-width: 0; }
 @keyframes thought { from { opacity: 0; } } @keyframes thought-2 { from { opacity: 0; } }
 
 /* the task at a glance: a row over the conversation, a box beside it where there is room */
@@ -132,16 +132,16 @@ button.who { max-width: 420px; } button.who:hover, button.who[aria-expanded="tru
 }
 
 /* Checking a task off, and the settled ones above the GPU. */
-.settle { position: absolute; top: 5px; right: 6px; width: 24px; height: 24px; display: inline-flex; align-items: center; justify-content: center; border-radius: var(--r); color: var(--muted); opacity: 0; }
-.settle:hover { background: var(--active); color: var(--ink); }
+.settle { position: absolute; top: 2px; right: 3px; width: 22px; height: 22px; display: inline-flex; align-items: center; justify-content: center; border-radius: var(--r); color: var(--muted); opacity: 0; }
+.settle:hover { color: var(--ink); }
 .task-row:hover .settle, .settle:focus-visible { opacity: 1; }
 .task-row.can:hover .when, .task-row.can:has(.settle:focus-visible) .when { visibility: hidden; }
 .settled { flex: none; display: flex; flex-direction: column; min-height: 0; max-height: 40%; padding: 4px 8px 6px; border-top: 1px solid var(--line); }
-.settled-row { display: flex; align-items: center; gap: 11px; flex: none; width: 100%; height: 30px; padding: 0 9px; border-radius: var(--r); color: var(--muted); text-align: left; }
-.settled-row:hover { color: var(--ink); background: var(--hover); } .settled-row[aria-expanded="true"] .turn { transform: rotate(90deg); }
+.settled-row { display: flex; align-items: center; gap: 11px; flex: none; width: 100%; height: 28px; padding: 0 9px; border-radius: var(--r); font-size: var(--md); color: var(--faint); text-align: left; }
+.settled-row:hover { color: var(--ink); } .settled-row[aria-expanded="true"] .turn { transform: rotate(90deg); }
 .settled .rows { overflow-y: auto; min-height: 0; }
-.task.done { padding: 5px 10px; color: var(--faint); } .task.done:hover, .task.done.on { color: var(--ink); }
-.task.done .when { max-width: 90px; } .task.done + .settle { top: 3px; }
+.task.done { color: #6f6f6f; }
+.task.done .when { max-width: 90px; } 
 
 /* answers: headings, links, tables, and code in colors */
 .msg h3 { margin: 4px 0 8px; font-size: 1.08em; font-weight: 600; } .msg > * + h3 { margin-top: 16px; }
@@ -185,3 +185,13 @@ button.who { max-width: 420px; } button.who:hover, button.who[aria-expanded="tru
 /* who answered, and the GPU's last minutes */
 .who-did { display: inline-flex; align-items: center; gap: 6px; } .who-did .mlogo { opacity: .8; }
 .gpu .l2.soon { display: flex; align-items: center; gap: 8px; color: var(--warn); } .gpu .soon .btn { color: var(--ink); }
+
+/* skills */
+.ref { color: #8ab8ff; }
+.files.skills { max-height: 264px; overflow-y: auto; }
+.skills-top { gap: 8px; align-items: flex-start; } .skills-top .btn { flex: none; } .skills-top .note { margin: 4px 16px 0 0; } .skills-top + .note { margin-top: 24px; }
+.skills-top ~ .sect { margin-top: 26px; } .skills-top ~ .sect h2 { margin-bottom: 8px; }
+.skill .about { text-align: left; min-width: 0; } .skill .about .sub { display: block; } .skill .about[aria-expanded="true"] .turn { transform: rotate(90deg); }
+.skill .text { padding: 4px 16px 14px; border-top: 1px solid var(--line); background: var(--raise); max-height: 420px; overflow-y: auto; font-size: var(--md); }
+.dialog .ask-for + .note { margin: 6px 0 -4px; }
+.ask-for { display: block; margin-top: 14px; font-size: var(--sm); color: var(--muted); } .ask-for .field { display: block; width: 100%; margin-top: 6px; color: var(--ink); } .ask-for textarea.field { height: auto; padding: 9px 11px; line-height: 1.5; resize: vertical; }

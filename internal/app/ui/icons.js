@@ -43,6 +43,7 @@ VR.iconPaths = {
   agents: '<circle cx="12" cy="5.5" r="2.5"/><circle cx="5.5" cy="18.5" r="2.5"/><circle cx="18.5" cy="18.5" r="2.5"/><path d="M12 8v4M5.5 16v-2a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v2"/>',
   copy: '<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M15 9V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h3"/>',
   compact: '<path d="M4 5h16M4 19h16"/><path d="M12 8.5v7M9.5 11 12 8.5l2.5 2.5M9.5 13l2.5 2.5 2.5-2.5"/>',
+  skill: '<path d="M5 4.5A1.5 1.5 0 0 1 6.5 3H19v15H6.5A1.5 1.5 0 0 0 5 19.5z"/><path d="M5 19.5A1.5 1.5 0 0 0 6.5 21H19v-3"/><path d="M9 7.5h6M9 11h4"/>',
   menu: '<path d="M4 7h16M4 12h16M4 17h16"/>'
 };
 VR.icon = function (name, size) {

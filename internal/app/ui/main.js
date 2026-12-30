@@ -334,11 +334,25 @@
     VR.set({ busy: null });
   };
   // A message with what goes with it: the files it mentions, and the pictures.
-  const prompt = async (id, dir, text, { pics = [], paths = [] } = {}) => {
+  const prompt = async (id, dir, text, { pics = [], paths = [], skills = [] } = {}) => {
     const files = [...paths.map(m => ({ uri: VR.fileURL(dir, m.path), name: m.path, mention: { start: m.start, end: m.end, text: m.text } })), ...pics.map(p => ({ uri: p.uri, name: p.name }))];
-    try { return await api.ocPost(`/session/${id}/prompt`, files.length ? { text, files } : { text }); }
-    // A mentioned file that isn't in the task's own copy yet: its name goes alone.
-    catch (e) { if (e.status === 400 && paths.length) return prompt(id, dir, text, { pics }); throw e; }
+    const body = { text };
+    if (files.length) body.files = files;
+    if (skills.length) body.skills = skills.map(s => ({ id: s.skill.id, mention: { start: s.start, end: s.end, text: s.text } }));
+    try { return await api.ocPost(`/session/${id}/prompt`, body); }
+    catch (e) {
+      if (e.status !== 400) throw e;
+      // A skill of the project that isn't committed isn't in the task's own copy: the agent gets its text.
+      const gone = skills.find(s => e.message === "Skill not found: " + s.skill.id);
+      if (gone) {
+        const { id: name, path, content } = gone.skill;
+        await api.ocPost(`/session/${id}/synthetic`, { text: `<skill_content name="${name}">\n${content}\n\nBase directory for this skill: ${path.replace(/[\\/][^\\/]*$/, "")}\n</skill_content>`, description: "The skill " + name, resume: false });
+        return prompt(id, dir, text, { pics, paths, skills: skills.filter(s => s !== gone) });
+      }
+      // A mentioned file that isn't in the copy either: its name goes alone.
+      if (paths.length) return prompt(id, dir, text, { pics, skills });
+      throw e;
+    }
   };
   VR.sendPrompt = async (t, text, more) => {
     within(t.model || S.defaultModel);
@@ -383,13 +397,58 @@
     requestAnimationFrame(() => requestAnimationFrame(() => document.querySelector("[data-key=remark]")?.focus()));
   };
 
-  // ---- "@" and pictures
+  // ---- skills
+  // opencode knows them a moment after it first sees a folder: until then its list is empty.
+  const loadSkills = async folder => {
+    for (let i = 0; folder && i < 5; i++) {
+      try { const list = (await api.oc("/skill", q(folder))).data || []; if (list.length) { S.skills[folder] = VR.ownSkills(list); break; } } catch { break; }
+      await new Promise(r => setTimeout(r, 400));
+    }
+    return S.skills[folder] || [];
+  };
+  // A task's copy has the committed ones only, so its project's are there too.
+  const skillPlaces = () => { const t = S.view === "task" && S.tasks[S.open]; return [...new Set([here(), t && VR.projectOf(S, t)].filter(Boolean))]; };
+  VR.skillsOf = () => VR.ownSkills(skillPlaces().flatMap(f => S.skills[f] || []).filter((s, i, all) => all.findIndex(x => x.id === s.id) === i));
+  VR.openSkills = async () => {
+    const folder = S.project || S.projects[0] || null;
+    VR.go("skills", { project: folder, skillOpen: null });
+    if (folder && await ocThere(() => {})) { await loadSkills(folder); VR.set({}); }
+  };
+  VR.showSkill = s => api.skills({ show: s.path }).catch(e => VR.toast(e.message));
+  // A new message that asks for the skill.
+  VR.useSkill = s => { VR.openNew(S.project); S.drafts.new = `/${s.id} ${S.drafts.new || ""}`; VR.set({}); focusBox("new", s.id.length + 2); };
+  // opencode sees a new file by itself, a moment later.
+  const added = async names => {
+    const folder = S.project;
+    for (let i = 0; folder && i < 8 && !names.every(n => (S.skills[folder] || []).some(s => s.id === n)); i++) { await new Promise(r => setTimeout(r, 300)); await loadSkills(folder); }
+    VR.toast(names.length === 1 ? `Added. Type /${names[0]} in a message to use it.` : `${names.length} skills added`);
+    VR.set({});
+  };
+  VR.newSkill = async skill => { const { names } = await api.skills(skill); added(names); };
+  VR.addSkills = async () => {
+    if (S.picking) return;
+    VR.set({ picking: true });
+    try { const { folder } = await api.pickFolder(); if (folder) await added((await api.skills({ folder })).names); }
+    catch (e) { VR.toast(e.status === 501 ? "Put the skill's folder in ~/.agents/skills" : e.message); }
+    finally { VR.set({ picking: false }); }
+  };
+
+  // ---- "@", "/" and pictures
+  const boxOf = key => document.querySelector(`[data-key="box-${CSS.escape(key)}"]`);
+  const caretAt = (el, caret) => { if (el) { el.focus(); el.setSelectionRange(caret, caret); } };
+  const focusBox = (key, caret) => requestAnimationFrame(() => requestAnimationFrame(() => caretAt(boxOf(key), caret)));
   let asks = 0;
   VR.lookFor = async (key, el) => {
-    const word = el.selectionStart === el.selectionEnd && VR.atWord(el.value, el.selectionStart), folder = here(), mine = ++asks;
+    const word = el.selectionStart === el.selectionEnd && (VR.atWord(el.value, el.selectionStart) || VR.slashWord(el.value, el.selectionStart)), folder = here(), mine = ++asks;
     if (!word || !folder || !VR.ocReady()) { if (S.at) VR.set({ at: null }); return; }
-    const was = S.at && S.at.key === key && S.at.start === word.start ? S.at : null;
+    const was = S.at && S.at.key === key && S.at.start === word.start && S.at.skill === word.skill ? S.at : null;
     if (was && was.query === word.query) return;
+    if (word.skill) { // the known ones at once, then what opencode has now
+      const offer = () => VR.set({ at: { key, ...word, list: VR.findSkills(VR.skillsOf(), word.query), on: 0, none: skillPlaces().every(f => S.skills[f]) && !VR.skillsOf().length } });
+      offer();
+      if (!was) { await Promise.all(skillPlaces().map(loadSkills)); if (S.at && S.at.skill && S.at.key === key && S.at.start === word.start) { word.query = S.at.query; offer(); } }
+      return;
+    }
     S.at = { key, ...word, list: was ? was.list : [], on: 0 };
     if (!was) await new Promise(r => setTimeout(r, 60)); // more may be typed
     if (mine !== asks) return;
@@ -399,12 +458,13 @@
     } catch { /* it's only a help */ }
   };
   VR.pickFile = (key, f) => {
-    const { start, query } = S.at, text = S.drafts[key] || "", path = f.path.replace(/\\/g, "/"), rest = text.slice(start + 1 + query.length), caret = start + path.length + 2;
-    S.drafts[key] = text.slice(0, start) + "@" + path + (/^\s/.test(rest) ? "" : " ") + rest;
-    if (f.type !== "directory") S.picked[key] = { ...S.picked[key], [path]: true }; // a folder's name is enough for the agent
+    const { start, query, skill } = S.at, text = S.drafts[key] || "", path = skill ? f.id : f.path.replace(/\\/g, "/"), rest = text.slice(start + 1 + query.length), caret = start + path.length + 2;
+    S.drafts[key] = text.slice(0, start) + (skill ? "/" : "@") + path + (/^\s/.test(rest) ? "" : " ") + rest;
+    if (!skill && f.type !== "directory") S.picked[key] = { ...S.picked[key], [path]: true }; // a folder's name is enough for the agent
     asks++;
+    const el = boxOf(key);
+    if (el) { el.value = S.drafts[key]; caretAt(el, caret); } // at once: more may be typed before the page is drawn
     VR.set({ at: null });
-    requestAnimationFrame(() => requestAnimationFrame(() => { const el = document.querySelector(`[data-key="box-${CSS.escape(key)}"]`); if (el) { el.focus(); el.setSelectionRange(caret, caret); } }));
   };
   const SIDE = 2000, HEAVY = 3e6, MOST_PICS = 8, ALL = 15e6; // models take no more, Bedrock refuses a heavy picture, and the server a message over 20 MB
   const readPicture = async file => {

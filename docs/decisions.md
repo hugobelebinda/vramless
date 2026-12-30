@@ -558,7 +558,7 @@ Why Vramless is built the way it is: each decision, the reason, and what was tur
 
 - **What the agent thinks is one line.** Under the conversation, next to a small brain, stands the last whole sentence of the model's reasoning. The next one takes its place; it never takes more than two lines, and it goes when the agent is done. Each sentence stays 1.8 seconds at least, so that a fast model can be read.
 - **A task at a glance.** A box at the top right shows the branch, the changes, the pull request with its checks, and the subagents. Its lines open the panel, or the subagent's call. While the panel is open the box is away, and in a narrow window it is one row above the conversation.
-- **The app looks like Vramless.** A faint light in the website's colors lies behind a conversation and a new task, never behind the sidebar. The buttons that do something (Send, Stop, Allow, Start, Merge) have the logo's blue, its sheen and its round corners.
+- **The app looks like Vramless.** A faint light in the website's colors lies behind a conversation and a new task, never behind the sidebar. The buttons that do something (Send, Stop, Allow, Start, Merge) have the logo's blue, its sheen and its round corners. Tool calls and thoughts are quiet gray, and the same blue passes over what runs. Short messages come from the top middle, on black (2026-12-30).
 
 **Why.** A person follows the agent step by step without a wall of text, and sees what a task is about without opening the panel. The mockup was gray on purpose, but nothing in it said which product it was.
 
@@ -631,7 +631,7 @@ Why Vramless is built the way it is: each decision, the reason, and what was tur
 
 **Decision** (2026-12-29).
 
-- **A check button** on each task in the sidebar and at the top of the open one settles it. Settled tasks are in a section at the bottom of the sidebar, closed at first. The arrow takes one up again, and so does writing to it.
+- **A check button** on each task in the sidebar and at the top of the open one settles it. Settled tasks are in a section at the bottom of the sidebar, closed at first. The arrow takes one up again, and so does writing to it. A task is one line in the sidebar; its branch and changes are in its tooltip (2026-12-30).
 - **A merged pull request settles its task**, unless the person took it up again. This replaces the "merged" line under each project.
 - **A task that works or asks something is never settled**: it stays in sight.
 - **opencode keeps them**, as archived sessions. Nothing is deleted: the conversation, the copy and the branch stay.
@@ -739,6 +739,19 @@ Why Vramless is built the way it is: each decision, the reason, and what was tur
 **Why.** Undo makes it safe to let an agent try. An answer is the model's text, which a web page or a file it read may have shaped: loading a picture it names would tell that server about the person, so the page's policy blocks it. A link needs a click, and its address is shown.
 
 **Known limit.** Undo restores files. What a command did elsewhere (a push, a database, a package) stays done.
+
+## D64: Skills
+
+**Decision.** (2026-12-30) The app uses opencode's own skills: folders with a `SKILL.md`, in a project (`.claude`, `.opencode`, `.agents`) or in the person's home. The agent reads one by itself when its description fits the task, and `/` in the message box asks for one. The Skills page lists them, writes a new one and adds the ones in a folder. The app writes only to `~/.agents/skills`.
+
+**Why.** It is the format that Claude Code, Codex and opencode share, so what the person already has works at once, and what they make here works elsewhere. opencode finds a new file without a restart.
+
+- **A skill that isn't committed** isn't in the task's own copy (D42), and opencode refuses it. The app then sends the agent its text, with the folder it is in.
+- **The skills that come with opencode** are about opencode itself, so `/` doesn't offer them.
+- **Adding a folder** copies files and no links, up to 500 files and 20 MB, and never replaces a skill that is there.
+- **Showing a skill** opens the file manager at its file, never the file or its folder: macOS would run a folder named like an app.
+
+**Known limit.** A skill is instructions the agent follows, and one from the internet or from a repository can ask for anything. Commands still need the person's approval unless they chose full access.
 
 ---
 

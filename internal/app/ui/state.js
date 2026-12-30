@@ -47,7 +47,9 @@ VR.newState = () => ({
   drafts: {},             // box text, by key
   pics: {},               // the pictures in a box, by key: {name, uri}
   picked: {},             // the files mentioned in a box, by key: path -> true
-  at: null,               // the files @ offers: {key, start, query, list, on}
+  at: null,               // what @ or / offers: {key, start, query, list, on, skill}
+  skills: {},             // folder -> the skills that work there
+  skillOpen: null,        // the skill whose text is shown
   passed: null,           // the day on which the person went on over the daily limit
   remark: null,           // the line of the changes being commented on: {file, line, side, code}
   models: [],             // the enabled models of the open folder
@@ -305,7 +307,7 @@ VR.applyEvent = (state, e) => {
 // opencode's file is {data, mime, name, mention}: a picture's data is base64, a mentioned file has no use for it here.
 VR.userMsg = (id, m) => ({ kind: "user", id, text: m.text || "",
   pics: (m.files || []).filter(f => /^image\//.test(f.mime || "")).map(f => ({ name: f.name || "Picture", uri: /^data:/.test(f.data || f.uri || "") ? f.data || f.uri : `data:${f.mime};base64,${f.data || ""}` })),
-  files: (m.files || []).filter(f => f.mention && f.mention.text).map(f => f.mention.text.replace(/^@/, "")) });
+  files: (m.files || []).filter(f => f.mention && f.mention.text).map(f => f.mention.text.replace(/^@/, "")), skills: (m.skills || []).map(s => s.id) });
 VR.shownMsgs = t => { const i = t.revert ? t.msgs.findIndex(m => m.id === t.revert.messageID) : -1; return i < 0 ? t.msgs : t.msgs.slice(0, i); };
 // What was undone: {n} messages of the person, {files} put back, and {kept}: files were changed and none came back.
 VR.undone = t => {
@@ -332,6 +334,24 @@ VR.seesPictures = (state, m) => { const x = m && state.models.find(x => x.provid
 
 // ---- "@": the word being typed at the caret, and the files a text mentions.
 VR.atWord = (text, caret) => { const m = text.slice(0, caret).match(/(^|[\s(])@([^\s@]*)$/); return m && { start: caret - m[2].length - 1, query: m[2] }; };
+// ---- "/": the skills a message can ask for. The ones that come with opencode are about opencode, and aren't offered.
+VR.slashWord = (text, caret) => { const m = text.slice(0, caret).match(/(^|\s)\/([^\s/]*)$/); return m && { start: caret - m[2].length - 1, query: m[2], skill: true }; };
+VR.ownSkills = list => (list || []).filter(s => !/^skill:/.test(s.path)).sort((a, b) => a.id < b.id ? -1 : 1);
+VR.findSkills = (list, query) => {
+  const q = query.toLowerCase(), rank = s => s.id.toLowerCase().startsWith(q) ? 0 : (s.id + " " + s.name).toLowerCase().includes(q) ? 1 : 2;
+  return list.filter(s => rank(s) < 2).sort((a, b) => rank(a) - rank(b));
+};
+// The skills a text asks for, each once: {skill, start, end, text}. "/usr/bin" asks for none.
+VR.skillsIn = (text, list) => {
+  const out = [];
+  for (const m of text.matchAll(/(^|\s)\/([^\s/]+)(?=\s|$)/g)) {
+    const find = id => list.find(s => s.id === id), skill = find(m[2]) || find(m[2].replace(/[.,;:!?)]+$/, "")), start = m.index + m[1].length;
+    if (skill && !out.some(x => x.skill === skill)) out.push({ skill, start, end: start + skill.id.length + 1, text: "/" + skill.id });
+  }
+  return out;
+};
+// A name as a skill's has to be: small letters, digits and single dashes.
+VR.skillName = text => text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 64).replace(/-$/, "");
 VR.mentions = (text, paths) => paths.map(path => {
   for (let i = text.indexOf("@" + path); i >= 0; i = text.indexOf("@" + path, i + 1)) {
     const end = i + path.length + 1; // "@a.js" isn't in "@a.json"
@@ -628,6 +648,7 @@ VR.toolTitle = (dir, t) => {
   if (t.name === "webfetch") return { verb: failed ? "Couldn't open" : "Opened", what: input.url || "" };
   if (t.name === "websearch") return { verb: "Searched the web for", what: input.query || "" };
   if (t.name === "subagent") return { verb: running ? "A subagent works on" : failed ? "A subagent couldn't do" : "A subagent did", what: input.description || input.agent || "" };
+  if (t.name === "skill") return { verb: running ? "Reading the skill" : failed ? "Couldn't read the skill" : "Used the skill", what: (t.state.metadata || {}).name || input.id || "" };
   return { verb: "Used", what: t.name };
 };
 // The +a −d of an edit, from the files its metadata lists, or a new file's own lines.

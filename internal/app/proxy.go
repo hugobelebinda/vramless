@@ -36,6 +36,7 @@ var (
 		{"vcs"},
 		{"vcs", "status"},
 		{"location"},
+		{"skill"},                  // what / offers
 		{"fs", "find"},             // the files that @ offers
 		{"pty", "{id}", "connect"}, // a WebSocket: the terminal
 	}

@@ -3,7 +3,7 @@
 (() => {
   const S = VR.state, h = VR.h, I = VR.icon;
   const EDITS = ["edit", "write", "patch", "multiedit"];
-  const ICON = { read: "eye", edit: "edit", write: "edit", patch: "edit", multiedit: "edit", grep: "search", glob: "search", search: "search", code_search: "search", websearch: "search", webfetch: "external", shell: "terminal", bash: "terminal", subagent: "agents" };
+  const ICON = { read: "eye", edit: "edit", write: "edit", patch: "edit", multiedit: "edit", grep: "search", glob: "search", search: "search", code_search: "search", websearch: "search", webfetch: "external", skill: "skill", shell: "terminal", bash: "terminal", subagent: "agents" };
 
   const MOST = 400; // lines of one result; the rest is counted
   // Numbered lines, of a file or of a change, in the colors of its language. on is what a click on one does.
@@ -50,9 +50,11 @@
     return seen.text;
   }
 
+  // The text of a message, with the skills it asked for in blue.
+  const asked = m => { let at = 0; const out = []; for (const s of VR.skillsIn(m.text, [...(m.skills || []).map(id => ({ id })), ...VR.skillsOf()])) { out.push(m.text.slice(at, s.start), h("span", { class: "ref" }, s.text)); at = s.end; } return [...out, m.text.slice(at)]; };
   // What the person wrote, on the right, with its pictures. Undo takes it back, and all that came after it.
   const said = (t, m, can) => h("div", { class: "said" },
-    h("div", { class: "you" }, m.pics && m.pics.length > 0 && VR.still(m.id + m.pics.length, "div", { class: "pics" }, () => m.pics.map(p => h("img", { src: p.uri, alt: p.name, title: p.name, onclick: e => e.currentTarget.classList.toggle("big") }))), m.text),
+    h("div", { class: "you" }, m.pics && m.pics.length > 0 && VR.still(m.id + m.pics.length, "div", { class: "pics" }, () => m.pics.map(p => h("img", { src: p.uri, alt: p.name, title: p.name, onclick: e => e.currentTarget.classList.toggle("big") }))), asked(m)),
     can && [VR.copyBtn("Copy the message", m.text), VR.iconBtn("undo", "Undo from here: takes back this message and the changes after it", () => VR.undo(t, m))]);
   // The conversation was summed up, to make room. The line opens to show the summary.
   function summed(m) {
@@ -157,21 +159,23 @@
   const strip = (key, pics, blind, now) => h("div", { class: "strip" }, pics.map((p, i) => h("div", { class: "pic" }, VR.still(p.uri, "div", {}, () => h("img", { src: p.uri, alt: p.name })), h("button", { "aria-label": "Remove " + p.name, title: "Remove", onclick: () => { S.pics[key] = pics.filter((_, n) => n !== i); VR.set({}); } }, I("x", 11)))),
     blind && h("p", { class: "err" }, blind + " can't read pictures. Choose a model that can, or remove them."),
     !blind && now && h("p", { class: "note" }, now + " answers until your GPU is ready, and can't read pictures."));
-  // The files "@" offers, over the box.
+  // What "@" or "/" offers, over the box: files, or skills.
   function files(key) {
     const at = S.at;
-    if (!at || at.key !== key || !at.list.length) return null;
+    if (!at || at.key !== key || !(at.list.length || at.none)) return null;
+    if (at.skill) return h("div", { class: "files skills", role: "listbox", "aria-label": "Skills" }, at.none ? h("button", { onclick: () => VR.openSkills() }, I("plus", 14), h("span", { class: "grow" }, "No skills yet. Add one"))
+      : at.list.map((s, i) => h("button", { role: "option", tabindex: -1, "aria-selected": String(i === at.on), class: i === at.on ? "on" : "", title: s.description, onclick: () => VR.pickFile(key, s) }, I("skill", 14), h("span", { class: "cut" }, s.id), h("span", { class: "grow cut faint" }, s.description))));
     return h("div", { class: "files", role: "listbox", "aria-label": "Files" }, at.list.map((f, i) => { const parts = f.path.replace(/[\\/]+$/, "").split(/[\\/]/), name = parts.pop(); return h("button", { role: "option", tabindex: -1, "aria-selected": String(i === at.on), class: i === at.on ? "on" : "", title: f.path, onclick: () => VR.pickFile(key, f) }, I(f.type === "directory" ? "folder" : "file", 14), h("span", { class: "cut" }, name), h("span", { class: "grow cut faint" }, parts.join("/"))); }));
   }
   function box(t, key, placeholder, onSend, under) {
     const value = S.drafts[key] || "", agent = t ? t.agent || "build" : S.newAgent, model = t ? t.model || S.defaultModel : VR.newModel(), who = VR.answers(S, model);
     const pics = S.pics[key] || [], blind = pics.length && model && S.models.length && !VR.seesPictures(S, model) ? who.text : null, ready = (value.trim() || pics.length) && onSend && !blind;
     const go = async () => {
-      const text = (S.drafts[key] || "").trim(), mine = S.pics[key] || [], picked = S.picked[key];
+      const text = (S.drafts[key] || "").trim(), mine = S.pics[key] || [], picked = S.picked[key], skills = VR.skillsOf();
       if (!(text || mine.length) || !onSend || blind) return;
       S.drafts[key] = ""; S.pics[key] = []; S.picked[key] = null; S.at = null; // at once: a second Enter must not send it twice
       VR.set({});
-      try { await onSend(text, { pics: mine, paths: VR.mentions(text, Object.keys(picked || {})) }); }
+      try { await onSend(text, { pics: mine, paths: VR.mentions(text, Object.keys(picked || {})), skills: VR.skillsIn(text, skills) }); }
       catch { if (!S.drafts[key]) { S.drafts[key] = text; S.picked[key] = picked; } if (!(S.pics[key] || []).length) S.pics[key] = mine; } // the caller shows the error; the message comes back
       VR.set({});
     };

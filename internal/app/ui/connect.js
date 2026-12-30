@@ -133,6 +133,20 @@
     VR.refreshGpu();
   } }, d.busy ? "Deleting" : "Delete")] });
 
+  // ---- a new skill
+  dialogs.skill = d => {
+    const put = more => VR.set({ dialog: { ...S.dialog, error: null, ...more } }), name = VR.skillName(d.name || "");
+    const field = (key, label, more) => h("label", { class: "ask-for" }, label, h(more.rows ? "textarea" : "input", { class: "field", "data-key": "skill-" + key, value: d[key] || "", oninput: e => put({ [key]: e.target.value }), ...more }));
+    return { title: "New skill", body: [say("Instructions your agents follow when a task calls for them, in every project."),
+      field("name", "Name", { placeholder: "release-notes", maxlength: 64 }), h("p", { class: "note" }, name ? "In a message: /" + name : "\u00a0"),
+      field("description", "When to use it", { placeholder: "Writes release notes. Use it before a release", maxlength: 1024 }),
+      field("text", "What the agent does", { rows: 7, placeholder: "Read the commits since the last tag. Group them by what changed for the user…" }), wrong(d.error)],
+    actions: [button("Cancel", () => VR.closeDialog()), button(d.busy ? "Adding" : "Add the skill", async () => {
+      put({ busy: true });
+      try { await VR.newSkill({ name, description: d.description, text: d.text }); VR.closeDialog("skill"); } catch (e) { if (S.dialog && S.dialog.kind === "skill") put({ busy: false, error: e.message }); }
+    }, true, d.busy || !name || !(d.description || "").trim() || !(d.text || "").trim())] };
+  };
+
   // An action failed because something isn't connected: connect it, then go on with then.
   VR.connects = (e, then) => {
     if (e.needs === "aws") { VR.closeDialog(); VR.openConnect({ then, again: true }); return true; }

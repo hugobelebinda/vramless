@@ -34,11 +34,20 @@ A new AWS account has no GPU quota. The setup says so and links to AWS's request
 - The box at the top right shows the task's branch, what it changed since it started, its pull request and its subagents. Press one to open it.
 - The changes, the pull request and a terminal open next to the task. In the changes, press a line to write a comment on it for the agent.
 - Type `@` to name a file. Paste or drop a picture, such as a screenshot: Qwen4 and Muse Glimmer read them, and so do some frontier models. The app says so when the model you chose can't.
+- Type `/` to ask for a skill (see below).
 - **Undo** next to one of your messages takes the task and its files back to before it. What a command did outside the folder stays done.
 - When a plan is ready, **Start building** hands it to Build.
 - Under each answer is the model that gave it. The ring under the message box shows how full the model's context is; press it to shorten the conversation.
 
 With GitHub connected you can start a task from an issue, open a pull request and merge it.
+
+## Skills
+
+A skill is a page of instructions, such as how your project writes release notes. The agent reads one when a task calls for it. To ask for one yourself, type `/` in a message.
+
+**Skills** in the sidebar lists the ones you have. The skills you made for Claude Code, Codex or opencode are there already. **New skill** writes one, and **Add a folder** copies one you downloaded, or all those of a repository. Both go to `~/.agents/skills` and work in every project. A project's own skills are in its `.claude/skills`, `.opencode/skills` or `.agents/skills`.
+
+An agent follows what a skill says, so read one from the internet before you add it.
 
 ## Your GPU
 
