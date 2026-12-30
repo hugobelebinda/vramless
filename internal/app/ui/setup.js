@@ -119,7 +119,7 @@
   const running = () => S.gpu && ["starting", "ready"].includes(S.gpu.state);
   const moved = () => S.setup.gpu !== S.choice.gpu || S.setup.model !== S.choice.model || S.setup.region !== S.choice.region;
   async function finish(gpu, start) {
-    const before = S.setup, first = !before.deployed, c = { ...S.choice, gpu, start: !!start };
+    const first = !S.setup.deployed, c = { ...S.choice, gpu, start: !!start };
     if (!gpu && c.fallback === "off") c.fallback = S.setup.default_frontier;
     if (!gpu) c.hybrid = "off";
     VR.set({ saving: start ? "start" : "save", setupError: null });
@@ -131,7 +131,6 @@
       return VR.set({ setupError: e.message });
     }
     S.saving = false;
-    await VR.planAsSaved(before);
     VR.refreshGpu();
     if (first) VR.openNew(); else VR.go("settings");
     if (!start) VR.toast(gpu && first ? "Saved. Start your GPU when you need it" : "Saved");

@@ -209,6 +209,7 @@
     if (FULL.includes(view)) morph(app, h("div", { id: "app" }, v.body));
     else {
       const folder = ["task", "new", "github"].includes(view) && (view === "task" ? VR.dirOf(S.tasks[S.open]) : S.project);
+      const shell = folder && ((view === "task" && VR.projectOf(S, S.tasks[S.open])) || folder); // the project's, not the task's copy
       const side = VR.sidebar();
       if (!S.side) side.style.display = "none"; // still there, so that the rest keeps its place
       morph(app, h("div", { id: "app" }, side,
@@ -221,7 +222,7 @@
             folder && VR.iconBtn("panel-bottom", `Terminal (${VR.keyName("J")})`, () => VR.toggleTerm(), S.term),
             v.toggle),
           h("div", { class: "mid" }, v.body, v.panel),
-          folder && S.term && VR.terminal(folder))));
+          folder && S.term && VR.terminal(shell))));
       VR.placeTerminal();
     }
     app.querySelectorAll("[data-draw]").forEach(el => VR.drawChart(el));

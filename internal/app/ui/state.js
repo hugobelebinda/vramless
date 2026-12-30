@@ -356,7 +356,8 @@ VR.hashWord = (text, caret) => { const m = text.slice(0, caret).match(/(^|[\s(])
 // The word being typed that asks for a list.
 VR.wordAt = (text, caret) => VR.atWord(text, caret) || VR.slashWord(text, caret) || VR.hashWord(text, caret);
 // Green is open, gray a draft, purple closed, merged or not.
-VR.prKind = p => p.state !== "open" ? "closed" : p.draft ? "draft" : "open";
+VR.prKind = p => p.state !== "open" ? "closed" : p.draft ? "draft" : "open"; // its color
+VR.prIcon = p => ({ merged: "git-merge", closed: "git-closed" })[p.state] || (p.draft ? "git-draft" : "git-pull");
 VR.prSays = p => `Pull request #${p.n}, ${p.state === "open" && p.draft ? "draft" : p.state}`;
 VR.findPulls = (list, query) => {
   const q = query.toLowerCase(), order = { open: 0, draft: 1, closed: 2 };
@@ -557,9 +558,13 @@ VR.withEffort = (models, m, effort) => m && { providerID: m.providerID, id: m.id
 // Build and Plan have a model each. The one that plans where build builds: the one chosen for
 // Plan, else the frontier model of the hybrid mode in the GPU's place, else the same.
 const same = (a, b) => !!a && !!b && a.providerID === b.providerID && a.id === b.id;
+// A choice for Plan holds for the hybrid mode it was made under (plan_at, and a task's own "planner"):
+// another choice of who plans, in the settings or in a terminal, goes before it.
+VR.hybridNow = state => (state.setup && state.setup.hybrid) || "off";
+const plannedNow = (state, t) => (ours(t).planner || "off") === VR.hybridNow(state);
 VR.planModel = (state, build) => {
-  const s = state.setup, has = m => m && state.models.some(x => same(x, m)), f = s && s.gpu && VR.frontierOf(s, s.hybrid);
-  if (has(state.prefs.plan)) return { providerID: state.prefs.plan.providerID, id: state.prefs.plan.id };
+  const s = state.setup, has = m => m && state.models.some(x => same(x, m)), f = s && s.gpu && VR.frontierOf(s, s.hybrid), plan = state.prefs.plan;
+  if (has(plan) && (state.prefs.plan_at || "off") === VR.hybridNow(state)) return { providerID: plan.providerID, id: plan.id };
   const hybrid = f && VR.ownModel(s, build) && { providerID: "vramless", id: f.served };
   return has(hybrid) ? hybrid : build; // an older opencode doesn't get it: then the GPU's model plans
 };
@@ -568,9 +573,15 @@ VR.newModelFor = (state, agent) => { const m = VR.startModel(state); return agen
 // have. A task that never had another model for Plan keeps its own.
 VR.switchModel = (state, t, agent) => {
   const now = t.model || state.defaultModel, had = (t.models || {})[agent], build = VR.startModel(state);
-  if (had) return had;
+  if (had && (agent !== "plan" || plannedNow(state, t))) return had;
   if (agent === "plan") return VR.planModel(state, now);
   return build && same(now, VR.planModel(state, build)) ? build : now;
+};
+// The model a task in Plan moves to, because the hybrid mode was changed since it got its own; null: none.
+VR.replan = (state, t) => {
+  if (t.agent !== "plan" || t.running || !t.model || !state.setup || !state.models.length || plannedNow(state, t)) return null;
+  const s = state.setup, planner = served(s.frontier, t.model), build = (t.models || {}).build || (planner && s.gpu && VR.startModel(state)) || t.model, m = VR.planModel(state, build);
+  return same(m, t.model) ? null : m;
 };
 
 // Who really answered, {name, logo, why}, or null when that isn't known. opencode only knows which model
@@ -589,6 +600,13 @@ VR.whoAnswered = (state, t, m) => {
   if (r && r.backend === "gpu") return own ? { name: own.family, logo: own.brand, why: "On your GPU" } : { name: "Your GPU", logo: null, why: x.id };
   const f = r ? VR.frontierOf(s, r.model) || { id: r.model, name: r.model || x.id } : own ? null : served(s && s.frontier, x);
   return f ? { name: f.name, logo: VR.frontierBrand(f), why: r && BECAUSE[r.reason] ? `Answered because ${BECAUSE[r.reason]}` : "Frontier model" } : null;
+};
+// Whose logo a task has in the sidebar: the model that answered last, else the one that is chosen.
+VR.lastModel = (state, t) => {
+  const m = t.msgs.findLast(m => m.kind === "assistant" && m.model), who = m && VR.whoAnswered(state, t, m);
+  if (who && who.logo) return who;
+  const a = VR.answers(state, t.model || (m && m.model));
+  return a.logo ? { name: a.text, logo: a.logo } : null;
 };
 // Those of several messages, each once, in order.
 VR.whoAll = (state, t, msgs) => msgs.map(m => VR.whoAnswered(state, t, m)).filter(Boolean).filter((w, i, all) => all.findIndex(o => o.name === w.name) === i);

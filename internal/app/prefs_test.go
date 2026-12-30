@@ -47,7 +47,7 @@ func TestPrefsRoundTrip(t *testing.T) {
 	dirB := t.TempDir()
 	s := testServer(t, serverConfig{})
 
-	body := fmt.Sprintf(`{"projects":[%q,%q],"model":{"providerID":"anthropic","id":"claude"},"plan":{"providerID":"vramless","id":"vramless/ergo"},"access":"ask","quiet":true,"limit":5,"limit_stop":true}`, dirA, dirB)
+	body := fmt.Sprintf(`{"projects":[%q,%q],"model":{"providerID":"anthropic","id":"claude"},"plan":{"providerID":"vramless","id":"vramless/ergo"},"plan_at":"ergo","access":"ask","quiet":true,"limit":5,"limit_stop":true}`, dirA, dirB)
 	w := prefsReq(t, s, "PUT", body)
 	if w.Code != http.StatusOK {
 		t.Fatalf("PUT answered %d: %s", w.Code, w.Body.String())
@@ -55,7 +55,7 @@ func TestPrefsRoundTrip(t *testing.T) {
 	// PUT answers the saved preferences.
 	var saved Prefs
 	decodeJSON(t, w.Body.String(), &saved)
-	if saved.Access != "ask" || saved.Model == nil || saved.Model.ProviderID != "anthropic" || saved.Model.ID != "claude" || saved.Plan == nil || saved.Plan.ID != "vramless/ergo" {
+	if saved.Access != "ask" || saved.Model == nil || saved.Model.ProviderID != "anthropic" || saved.Model.ID != "claude" || saved.Plan == nil || saved.Plan.ID != "vramless/ergo" || saved.PlanAt != "ergo" {
 		t.Errorf("saved = %v", saved)
 	}
 

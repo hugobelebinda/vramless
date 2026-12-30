@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"net"
 	"os"
 	"path/filepath"
@@ -10,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/aws/smithy-go"
 
 	"github.com/momoElbn/vramless/internal/app"
 	"github.com/momoElbn/vramless/internal/config"
@@ -412,5 +415,83 @@ func TestAppSaveReachesOpencodeWhileTheGPUIsOff(t *testing.T) {
 	}
 	if plans() {
 		t.Error("the end of the start left the settings of before")
+	}
+}
+
+// A profile chosen in the app is the one that counts, also in a terminal that
+// holds keys; going back to the environment's own brings them back.
+func TestAppProfileGoesBeforeKeysOfTheEnvironment(t *testing.T) {
+	for _, name := range awsKeyVars {
+		t.Setenv(name, "")
+		_ = os.Unsetenv(name)
+	}
+	t.Setenv("AWS_PROFILE", "work")
+	t.Setenv("AWS_ACCESS_KEY_ID", "an-old-one")
+	t.Setenv("AWS_SESSION_TOKEN", "too")
+	use := useProfile()
+	use("vramless")
+	for _, name := range awsKeyVars {
+		if _, ok := os.LookupEnv(name); ok {
+			t.Errorf("%s is still set", name)
+		}
+	}
+	if got := os.Getenv("AWS_PROFILE"); got != "vramless" {
+		t.Errorf("AWS_PROFILE = %q", got)
+	}
+	use("")
+	if os.Getenv("AWS_PROFILE") != "work" || os.Getenv("AWS_ACCESS_KEY_ID") != "an-old-one" || os.Getenv("AWS_SESSION_TOKEN") != "too" {
+		t.Error("the environment isn't as it was")
+	}
+	if _, ok := os.LookupEnv("AWS_SECRET_ACCESS_KEY"); ok {
+		t.Error("a variable that wasn't set is now")
+	}
+}
+
+// A key that AWS no longer takes: the window says which one it is, and the log
+// says it once, not at every look.
+func TestAppSaysWhichKeysAWSRefuses(t *testing.T) {
+	h := newHarness(t)
+	g, _ := newTestGPU(t, h)
+	h.mustUp("--model", "dev-tiny", "--yes", "--no-code")
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("AWS_CONFIG_FILE", "")
+	t.Setenv("AWS_SHARED_CREDENTIALS_FILE", filepath.Join(home, "credentials"))
+	t.Setenv("AWS_PROFILE", "")
+	t.Setenv("AWS_ACCESS_KEY", "")
+	t.Setenv("AWS_ACCESS_KEY_ID", "an-old-one")
+	var log strings.Builder
+	before := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&log, nil)))
+	defer slog.SetDefault(before)
+	refuse := func(id string) {
+		err := &smithy.GenericAPIError{Code: "InvalidClientTokenId", Message: "The security token is invalid, request " + id}
+		h.cloud.Errors["GetCallerIdentity"], h.cloud.Errors["DescribeAutoScalingGroups"] = err, err
+	}
+	refuse("1")
+	if st := g.Status(t.Context()); !st.SignIn || !strings.Contains(st.Problem, "keys set in this terminal") {
+		t.Errorf("keys in the environment: %+v", st)
+	}
+	t.Setenv("AWS_ACCESS_KEY_ID", "")
+	if err := os.WriteFile(filepath.Join(home, "credentials"), []byte("[default]\naws_access_key_id = an-old-one\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	refuse("2")
+	if st := g.Status(t.Context()); !st.SignIn || !strings.Contains(st.Problem, `profile "default"`) {
+		t.Errorf("keys of a profile: %+v", st)
+	}
+	if n := strings.Count(log.String(), "credentials don't work"); n != 1 {
+		t.Errorf("the log says it %d times:\n%s", n, log.String())
+	}
+	delete(h.cloud.Errors, "GetCallerIdentity")
+	delete(h.cloud.Errors, "DescribeAutoScalingGroups")
+	if st := g.Status(t.Context()); st.SignIn {
+		t.Errorf("they work again: %+v", st)
+	}
+	refuse("3")
+	g.Status(t.Context())
+	if n := strings.Count(log.String(), "credentials don't work"); n != 2 {
+		t.Errorf("after they worked again the log has it %d times, want 2", n)
 	}
 }

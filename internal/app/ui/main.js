@@ -186,6 +186,7 @@
     try { await loadMessages(t); } catch (e) { return fail(e); }
     VR.set({});
     await Promise.all([loadModels(folder), loadChanges(folder), loadAsks(folder), loadGits([folder]), loadAnswered(t)]);
+    await replan(t).catch(() => {}); // tried again before a message is sent
     VR.set({});
   };
 
@@ -301,6 +302,7 @@
       }
       say("Working");
       if (issue) own.issue = issue.url;
+      if (agent === "plan" && VR.hybridNow(S) !== "off") own.planner = VR.hybridNow(S);
       // An issue's text is someone else's: a task that starts from one asks before it runs a command.
       const access = issue && S.prefs.access === "full" ? "commands" : S.prefs.access;
       const body = { location: { directory }, agent, model, permissions: VR.rulesOf(access), metadata: { vramless: own } };
@@ -362,6 +364,7 @@
     if (VR.isSettled(S, t)) VR.settle(t, false); // it goes on
     try {
       await comeBack(t);
+      await replan(t);
       const m = t.model;
       if (m && m.variant && knownModel(m) && !withEffort(m, m.variant).variant) await useModel(t, withEffort(m)); // chosen when the model had it
       await prompt(t.id, dirOf(t), text, more);
@@ -542,6 +545,18 @@
     try { await api.branch(dir, t.title || (first && first.text) || "work"); await loadGits([dir]); } catch { /* git is in the middle of something: the pull request makes one */ }
   };
   VR.stopTask = async t => { try { await api.ocPost(`/session/${t.id}/interrupt`); } catch (e) { fail(e); } };
+  // The task's planner was chosen under the hybrid mode there is now.
+  const planned = async t => {
+    const own = (t.metadata || {}).vramless || {}, planner = VR.hybridNow(S);
+    if (!S.setup || (own.planner || "off") === planner) return;
+    t.metadata = { ...t.metadata, vramless: { ...own, planner } };
+    await api.ocPatch("/session/" + t.id, { metadata: t.metadata });
+  };
+  // Another choice of who plans reaches the tasks that are in Plan already.
+  const replan = async t => {
+    const model = VR.replan(S, t);
+    if (model) { await useModel(t, withEffort(model, t.model.variant || S.prefs.effort)); await planned(t); }
+  };
   const useModel = async (t, model) => { await api.ocPost(`/session/${t.id}/model`, { model }); t.model = model; };
   VR.setAgent = async (t, agent) => {
     if (!t) return VR.set({ newAgent: agent });
@@ -551,13 +566,16 @@
       t.agent = agent;
       t.models = { ...t.models, [from]: now };
       if (model && !(now && now.providerID === model.providerID && now.id === model.id)) await useModel(t, model.variant ? model : withEffort(model, (now && now.variant) || S.prefs.effort));
+      if (agent === "plan") await planned(t);
     } catch (e) { return fail(e); }
     VR.set({});
   };
   VR.setModel = async (t, model) => {
     try {
+      const plan = (t ? t.agent : S.newAgent) === "plan";
       if (t) await useModel(t, withEffort(model, (t.model && t.model.variant) || S.prefs.effort));
-      await savePrefs((t ? t.agent : S.newAgent) === "plan" ? { plan: model } : { model }); // remembered for new tasks, for this mode
+      if (t && plan) await planned(t);
+      await savePrefs(plan ? { plan: model, plan_at: VR.hybridNow(S) } : { model }); // remembered for new tasks, for this mode
     } catch (e) { return fail(e); }
     VR.set({});
   };
@@ -607,11 +625,9 @@
   VR.saveSetup = async patch => {
     const before = S.setup;
     VR.set({ setup: { ...before, ...patch } }); // at once; the server's answer follows
-    try { S.setup = await api.saveSetup({ ...VR.changeOf(S.setup), start: false }); await VR.planAsSaved(before); VR.toast("Saved"); } catch (e) { S.setup = before; VR.connects(e, () => VR.saveSetup(patch)) || VR.toast(e.message); }
+    try { S.setup = await api.saveSetup({ ...VR.changeOf(S.setup), start: false }); VR.toast("Saved"); } catch (e) { S.setup = before; VR.connects(e, () => VR.saveSetup(patch)) || VR.toast(e.message); }
     VR.set({});
   };
-  // Another choice of who plans, in the settings, goes before one made in a task's menu.
-  VR.planAsSaved = async before => { if (S.prefs.plan && before && before.hybrid !== S.setup.hybrid) await savePrefs({ plan: null }).catch(() => {}); };
   VR.setProfile = async name => {
     try { await savePrefs({ profile: name }); } catch (e) { return fail(e); }
     VR.set({ account: null, scores: null });

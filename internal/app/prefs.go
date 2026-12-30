@@ -43,11 +43,14 @@ type Prefs struct {
 	Projects []string  `json:"projects"`
 	Model    *ModelRef `json:"model"`
 	Plan     *ModelRef `json:"plan"` // the one chosen for Plan; nil: the hybrid mode's, else Model
-	Access   string    `json:"access"`
-	Effort   string    `json:"effort"`  // the model's own word for it, such as medium
-	InPlace  bool      `json:"inplace"` // new tasks work in the project's folder, not in a copy
-	Profile  string    `json:"profile"` // the AWS profile; empty is the environment's
-	Quiet    bool      `json:"quiet"`   // no notifications
+	// PlanAt is the hybrid mode Plan was chosen under: another one, set since,
+	// goes before it.
+	PlanAt  string `json:"plan_at"`
+	Access  string `json:"access"`
+	Effort  string `json:"effort"`  // the model's own word for it, such as medium
+	InPlace bool   `json:"inplace"` // new tasks work in the project's folder, not in a copy
+	Profile string `json:"profile"` // the AWS profile; empty is the environment's
+	Quiet   bool   `json:"quiet"`   // no notifications
 	// Limit is what a day (UTC) may cost, in USD; 0: no limit. The window
 	// watches it: LimitStop turns the GPU off then, else it only says so.
 	Limit     float64 `json:"limit"`
@@ -130,7 +133,7 @@ var errBroken = errors.New("broken preferences")
 // was saved before may be gone since (an unplugged drive): it stays, or nothing
 // else could be saved.
 func validatePrefs(p Prefs, before []string) (Prefs, error) {
-	out := Prefs{Projects: []string{}, Model: p.Model, Plan: p.Plan, Access: p.Access, Effort: p.Effort, InPlace: p.InPlace, Profile: p.Profile, Quiet: p.Quiet, Limit: p.Limit, LimitStop: p.LimitStop}
+	out := Prefs{Projects: []string{}, Model: p.Model, Plan: p.Plan, PlanAt: p.PlanAt, Access: p.Access, Effort: p.Effort, InPlace: p.InPlace, Profile: p.Profile, Quiet: p.Quiet, Limit: p.Limit, LimitStop: p.LimitStop}
 	if p.Limit < 0 || p.Limit > maxLimit {
 		return Prefs{}, fmt.Errorf("a daily limit is between $0 and $%d", maxLimit)
 	}
@@ -139,6 +142,9 @@ func validatePrefs(p Prefs, before []string) (Prefs, error) {
 	}
 	if !validEffort.MatchString(out.Effort) {
 		return Prefs{}, fmt.Errorf("effort %q is not a word", p.Effort)
+	}
+	if len(p.PlanAt) > 128 {
+		return Prefs{}, errors.New("plan_at is not a frontier model")
 	}
 	if !validProfile.MatchString(p.Profile) {
 		return Prefs{}, errors.New("that isn't the name of an AWS profile")

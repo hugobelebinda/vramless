@@ -121,7 +121,7 @@
       branch && h("div", { class: "line", title: `${branch}, ` + (VR.within(VR.dirOf(t), S.info && S.info.copies) ? "in this task's own copy of the project" : "in the project's folder") }, I("git-branch", 14), h("span", { class: "grow cut" }, branch)),
       n > 0 && h("button", { class: "line", title: "Show the changes", onclick: () => VR.set({ panel: "changes" }) }, I("file", 14), h("span", { class: "grow cut" }, n === 1 ? "1 file" : n + " files"), VR.delta(...total(S.changes))),
       p && h("button", { class: "line", title: `${p.title}: ${p.draft && p.state === "open" ? "draft" : p.state}` + (failed ? `, ${failed} failed` : checks.length && !wait ? ", all checks passed" : checks.length ? ", checks running" : ""), onclick: () => VR.set({ panel: "pr", confirm: null }) },
-        h("span", { class: "pr " + VR.prKind(p) }, I("git-pull", 14)), h("span", { class: "grow cut" }, p.title), h("span", { class: "faint num" }, "#" + p.n),
+        h("span", { class: "pr " + VR.prKind(p) }, I(VR.prIcon(p), 14)), h("span", { class: "grow cut" }, p.title), h("span", { class: "faint num" }, "#" + p.n),
         checks.length > 0 && h("span", { class: failed ? "bad" : wait ? "faint" : "good" }, I(failed ? "x" : wait ? "clock" : "check", 13))),
       agents.length > 0 && h("div", { class: "agents" },
         h("div", { class: "line top" }, I("agents", 14), h("span", { class: "grow" }, "Subagents"), h("span", { class: "faint num" }, busy ? `${busy} working` : agents.length)),
@@ -166,7 +166,7 @@
     if (!at || at.key !== key || !(at.list.length || at.none)) return null;
     if (at.none && at.none !== "skills") return h("div", { class: "files" }, h("p", { class: "none" }, at.none === "wait" ? [h("span", { class: "spin" }), "Looking"] : at.none));
     if (at.kind === "pull") return h("div", { class: "files many", role: "listbox", "aria-label": "Pull requests", "data-scroll": "pulls" }, at.list.map((p, i) => h("button", { role: "option", tabindex: -1, "aria-selected": String(i === at.on), "aria-label": `${VR.prSays(p)}: ${p.title}`, class: i === at.on ? "on" : "", title: `${VR.prSays(p)}\n${p.title}\n${p.branch}`, onclick: () => VR.pickFile(key, p) },
-      h("span", { class: "pr " + VR.prKind(p) }, I("git-pull", 14)), h("span", { class: "num faint" }, "#" + p.n), h("span", { class: "title cut" }, p.title))));
+      h("span", { class: "pr " + VR.prKind(p) }, I(VR.prIcon(p), 14)), h("span", { class: "num faint" }, "#" + p.n), h("span", { class: "title cut" }, p.title))));
     if (at.kind === "skill") return h("div", { class: "files many", role: "listbox", "aria-label": "Skills" }, at.none ? h("button", { onclick: () => VR.openSkills() }, I("plus", 14), h("span", { class: "grow" }, "No skills yet. Add one"))
       : at.list.map((s, i) => h("button", { role: "option", tabindex: -1, "aria-selected": String(i === at.on), class: i === at.on ? "on" : "", title: s.description, onclick: () => VR.pickFile(key, s) }, I("skill", 14), h("span", { class: "cut" }, s.id), h("span", { class: "grow cut faint" }, s.description))));
     return h("div", { class: "files", role: "listbox", "aria-label": "Files" }, at.list.map((f, i) => { const parts = f.path.replace(/[\\/]+$/, "").split(/[\\/]/), name = parts.pop(); return h("button", { role: "option", tabindex: -1, "aria-selected": String(i === at.on), class: i === at.on ? "on" : "", title: f.path, onclick: () => VR.pickFile(key, f) }, I(f.type === "directory" ? "folder" : "file", 14), h("span", { class: "cut" }, name), h("span", { class: "grow cut faint" }, parts.join("/"))); }));

@@ -183,8 +183,11 @@ test("Build and Plan have a model each, and the one shown is the one that answer
   same(both(at("ergo", { model: gpuModel })), ["qwen4-35b", "vramless/ergo"], "the hybrid mode's model plans");
   same(both(at("ergo", { model: ergo })), ["vramless/ergo", "vramless/ergo"], "a frontier model chosen for Build builds");
   same(both(at("ergo", { model: other })), ["m", "m"], "only the GPU's model has another one plan");
-  same(both(at("ergo", { model: gpuModel, plan: other })), ["qwen4-35b", "m"], "one chosen for Plan plans");
-  same(both(at("ergo", { model: gpuModel, plan: { providerID: "gone", id: "x" } })), ["qwen4-35b", "vramless/ergo"]);
+  same(both(at("ergo", { model: gpuModel, plan: other, plan_at: "ergo" })), ["qwen4-35b", "m"], "one chosen for Plan plans");
+  same(both(at("off", { model: gpuModel, plan: other })), ["qwen4-35b", "m"]);
+  same(both(at("ergo", { model: gpuModel, plan: gpuModel })), ["qwen4-35b", "vramless/ergo"], "one chosen before the hybrid mode was turned on doesn't");
+  same(both(at("off", { model: gpuModel, plan: ergo, plan_at: "ergo" })), ["qwen4-35b", "qwen4-35b"], "nor one chosen before it was turned off");
+  same(both(at("ergo", { model: gpuModel, plan: { providerID: "gone", id: "x" }, plan_at: "ergo" })), ["qwen4-35b", "vramless/ergo"]);
   same(both(at("ergo", { model: gpuModel }, { models: [gpuModel] })), ["qwen4-35b", "qwen4-35b"], "opencode doesn't have the hybrid mode's model");
   // In a task: what it had in the mode it goes back to, and a model that nothing replaced stays.
   const s = at("ergo", { model: gpuModel }), to = (t, agent) => VR.switchModel(s, t, agent).id;
@@ -193,6 +196,35 @@ test("Build and Plan have a model each, and the one shown is the one that answer
   assert.equal(to({ model: ergo, models: { build: other } }, "build"), "m");
   assert.equal(to({ model: other }, "plan"), "m");
   assert.equal(to({ model: other }, "build"), "m");
+});
+
+test("a change of who plans reaches the tasks that are in Plan already", () => {
+  const ergo = { providerID: "vramless", id: "vramless/ergo" }, other = { providerID: "local", id: "m" }, models = [gpuModel, ergo, { ...other, name: "Mine" }];
+  const at = (hybrid, more) => { const s = stateWith({ setup: { ...setup, hybrid }, models, ...more }); s.prefs.model = gpuModel; return s; };
+  const to = (s, t) => { const m = VR.replan(s, { agent: "plan", model: gpuModel, ...t }); return m && m.id; }, under = planner => ({ metadata: { vramless: { planner } } });
+  assert.equal(to(at("ergo")), "vramless/ergo", "hybrid mode was turned on after the task began");
+  assert.equal(to(at("ergo"), under("ergo")), null, "the GPU's model was chosen for Plan with hybrid mode on");
+  assert.equal(to(at("off"), { ...under("ergo"), model: ergo }), "qwen4-35b", "hybrid mode was turned off");
+  assert.equal(to(at("off")), null);
+  assert.equal(to(at("ergo"), { agent: "build" }), null);
+  assert.equal(to(at("ergo"), { running: true }), null, "not in the middle of an answer");
+  assert.equal(to(at("ergo", { models: [gpuModel] })), null, "opencode doesn't have it yet");
+  assert.equal(to(at("ergo"), { model: other }), null, "only the GPU's model has another one plan");
+  // The model it had in Plan before the change doesn't come back.
+  const back = t => VR.switchModel(at("ergo"), { model: gpuModel, models: { plan: gpuModel }, ...t }, "plan").id;
+  assert.equal(back({}), "vramless/ergo");
+  assert.equal(back(under("ergo")), "qwen4-35b");
+});
+
+test("a task's row has the logo of the model that answered last", () => {
+  const ergo = { providerID: "vramless", id: "vramless/ergo" }, s = stateWith({ setup: { ...setup, hybrid: "ergo" }, models: [gpuModel, ergo] });
+  const said = model => ({ kind: "assistant", model, time: {} }), logo = t => (VR.lastModel(s, { msgs: [], ...t }) || {}).logo;
+  assert.equal(logo({ model: gpuModel }), "qwen", "its messages aren't read yet");
+  assert.equal(logo({ model: gpuModel, msgs: [said(gpuModel), said(ergo), { kind: "user" }] }), "amazon");
+  assert.equal(logo({ model: ergo, msgs: [said(gpuModel)] }), "amazon", "who answered isn't known");
+  assert.equal(logo({ model: { providerID: "local", id: "mine" } }), undefined);
+  assert.equal(logo({}), undefined);
+  same([{ state: "open" }, { state: "open", draft: true }, { state: "merged" }, { state: "closed" }].map(VR.prIcon), ["git-pull", "git-draft", "git-merge", "git-closed"]);
 });
 
 test("a task belongs to its project's folder or to a copy of it", () => {

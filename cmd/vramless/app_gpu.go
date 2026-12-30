@@ -55,6 +55,7 @@ type stackGPU struct {
 	mu         sync.Mutex
 	starting   bool    // a Start is under way, from its check to its up's end
 	running    process // that up; nil before it runs and once a Stop took it
+	signInLog  string  // why the credentials don't work, as last logged
 	failure    string  // why the last up failed, until the next Start or Stop
 	stopping   bool
 	restarting bool // stopping, to start again with other settings
@@ -141,6 +142,9 @@ func (g *stackGPU) Status(ctx context.Context) app.GPUStatus {
 		return unknown(err)
 	}
 	polled, err := src.Poll(ctx)
+	if err == nil {
+		g.logSignIn(nil)
+	}
 	if errors.Is(err, awsx.ErrNotFound) {
 		g.notDeployed(r, &st)
 		return st

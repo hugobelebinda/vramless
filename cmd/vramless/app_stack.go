@@ -722,17 +722,31 @@ func (g *stackGPU) Account(ctx context.Context) (app.Account, error) {
 	return v, nil
 }
 
+// awsKeyVars are the credentials an environment can hold. AWS's SDKs and
+// Terraform take them before any profile.
+var awsKeyVars = []string{"AWS_ACCESS_KEY_ID", "AWS_ACCESS_KEY", "AWS_SECRET_ACCESS_KEY", "AWS_SECRET_KEY", "AWS_SESSION_TOKEN", "AWS_WEB_IDENTITY_TOKEN_FILE"}
+
 // useProfile makes every AWS call and every command the app runs use the
-// profile; empty goes back to the environment the app was started with.
-func useProfile(original string, wasSet bool) func(string) {
-	return func(name string) {
-		switch {
-		case name != "":
-			_ = os.Setenv("AWS_PROFILE", name)
-		case wasSet:
-			_ = os.Setenv("AWS_PROFILE", original)
-		default:
-			_ = os.Unsetenv("AWS_PROFILE")
+// profile, also where the environment holds keys; empty goes back to the
+// environment the app was started with.
+func useProfile() func(string) {
+	original := map[string]string{}
+	for _, name := range append([]string{"AWS_PROFILE"}, awsKeyVars...) {
+		if v, ok := os.LookupEnv(name); ok {
+			original[name] = v
+		}
+	}
+	return func(profile string) {
+		if profile != "" {
+			_ = os.Setenv("AWS_PROFILE", profile)
+			for _, name := range awsKeyVars {
+				_ = os.Unsetenv(name)
+			}
+			return
+		}
+		_ = os.Unsetenv("AWS_PROFILE")
+		for name, v := range original {
+			_ = os.Setenv(name, v)
 		}
 	}
 }

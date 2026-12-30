@@ -548,6 +548,8 @@ Why Vramless is built the way it is: each decision, the reason, and what was tur
 
 **Limits on purpose.** There is no field for an access key: a key that never expires, typed into an app, is the thing to avoid. A sign-in never replaces a profile that gets its credentials another way; it then goes to a profile of Vramless's own.
 
+**The app's profile goes before keys in the environment** (2026-12-30). AWS's SDKs take `AWS_ACCESS_KEY_ID` before any profile, so an old key exported in a terminal kept the app signed out whatever the person did in it. Once they sign in or choose a profile in the app, the app and the commands it runs leave those variables out, and the next start uses that profile too. The window says which keys AWS refuses, and the log says it once.
+
 **Turned down.** Asking for the AWS CLI first: one more download, for its sign-in alone. A CloudFormation link that makes a role for Vramless: there is no Vramless account that could use it.
 
 **Known limits.** The console sign-in needs what AWS's policy `SignInLocalDevelopmentAccess` allows, which an administrator's access includes. Sign-ins end after some hours, and the window asks for a new one.
@@ -631,7 +633,7 @@ Why Vramless is built the way it is: each decision, the reason, and what was tur
 
 **Decision** (2026-12-29).
 
-- **A check button** on each task in the sidebar and at the top of the open one settles it. Settled tasks are in a section at the bottom of the sidebar, closed at first. The arrow takes one up again, and so does writing to it. A task is one line in the sidebar; its branch and changes are in its tooltip (2026-12-30).
+- **A check button** on each task in the sidebar and at the top of the open one settles it. Settled tasks are in a section at the bottom of the sidebar, closed at first. The arrow takes one up again, and so does writing to it. A task is one line in the sidebar; its branch and changes are in its tooltip. At the right are its pull request, with an icon and a color for open, draft, merged and closed, and the logo of the model that answered last (2026-12-30).
 - **A merged pull request settles its task**, unless the person took it up again. This replaces the "merged" line under each project.
 - **A task that works or asks something is never settled**: it stays in sight.
 - **opencode keeps them**, as archived sessions. Nothing is deleted: the conversation, the copy and the branch stay.
@@ -674,7 +676,7 @@ Why Vramless is built the way it is: each decision, the reason, and what was tur
 
 **Decision** (2026-12-29).
 
-- **Each mode has its own model.** What the person chooses in Plan is for Plan, and in Build for Build, in a task and for new tasks (`plan` next to `model` in the preferences). Without a choice, the frontier model of the hybrid mode plans in the GPU's place, and without hybrid mode the same model does both. A change of the hybrid mode in the settings goes before an older choice for Plan.
+- **Each mode has its own model.** What the person chooses in Plan is for Plan, and in Build for Build, in a task and for new tasks (`plan` next to `model` in the preferences). Without a choice, the frontier model of the hybrid mode plans in the GPU's place, and without hybrid mode the same model does both. A change of the hybrid mode goes before an older choice for Plan, wherever it was made, and reaches the tasks that are in Plan already: each choice keeps the hybrid setting it was made under (`plan_at` in the preferences, `planner` in a task's metadata, 2026-12-30).
 - **The message box names the chosen model**, and next to it who answers for now while the GPU isn't ready.
 - **Settings saved while the GPU is off reach opencode and the gateway at once**, not only at the next Start: opencode's config is written and both start again, opencode once no task is working. Settings saved during a start are applied when it ends.
 - **The effort is chosen under the message box only.** The settings no longer have it.

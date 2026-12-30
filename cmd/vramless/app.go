@@ -126,8 +126,7 @@ func runApp(ctx context.Context, out, errOut io.Writer, load catalogLoader, env 
 		// person without credentials waits for one's answer.
 		_ = os.Setenv(envNoIMDS, "true")
 	}
-	original, wasSet := os.LookupEnv("AWS_PROFILE")
-	profile := useProfile(original, wasSet)
+	profile := useProfile()
 	if saved := app.SavedProfile(dir); saved != "" {
 		profile(saved)
 	}
@@ -215,6 +214,9 @@ func gpuEnviron(ctx context.Context, env cloudEnv, load catalogLoader, flag stri
 		return plain, ""
 	}
 	warn := func(err error) ([]string, string) {
+		if why := refused(err); why != "" {
+			return plain, "The app opens without your GPU's model: " + why + ". Sign in from the card at the bottom left."
+		}
 		return plain, fmt.Sprintf("The app opens without your GPU's model: %v", err)
 	}
 	kctx, cancel := context.WithTimeout(ctx, 10*time.Second)

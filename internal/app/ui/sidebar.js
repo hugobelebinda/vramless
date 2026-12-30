@@ -4,15 +4,17 @@
   const SHOW = [{ id: "all", name: "All tasks" }, { id: "needs-you", name: "Needs you" }, { id: "running", name: "Working" }];
 
   VR.titleOf = t => t.title || "New task";
-  VR.prMark = p => p && h("span", { class: "pr " + VR.prKind(p), title: VR.prSays(p) }, I("git-pull", 12), "#" + p.n);
+  VR.prMark = p => p && h("span", { class: "pr " + VR.prKind(p), title: VR.prSays(p) }, I(VR.prIcon(p), 12), "#" + p.n);
 
-  // A task is one line: its title, its pull request, and how it stands. The rest is said by pointing at it.
+  // A task is one line: its title, how it stands, its pull request and the model that answered last. The rest is
+  // said by pointing at it.
   function row(t) {
-    const on = S.view === "task" && S.open === t.id, status = VR.statusOf(t), branch = VR.branchOf(S, t), pr = VR.pullOf(S, t), live = VR.liveCommand(t), d = VR.deltaOf(S, t);
-    const idle = status === "idle", about = [VR.titleOf(t), branch || VR.shortPath(VR.dirOf(t), S.info && S.info.home), d.a + d.d > 0 && `+${d.a} −${d.d}`, live && "Running " + live].filter(Boolean).join("\n");
+    const on = S.view === "task" && S.open === t.id, status = VR.statusOf(t), branch = VR.branchOf(S, t), pr = VR.pullOf(S, t), live = VR.liveCommand(t), d = VR.deltaOf(S, t), who = VR.lastModel(S, t);
+    const idle = status === "idle", about = [VR.titleOf(t), branch || VR.shortPath(VR.dirOf(t), S.info && S.info.home), d.a + d.d > 0 && `+${d.a} −${d.d}`, who && who.name, live && "Running " + live].filter(Boolean).join("\n");
     return h("div", { class: "task-row" + (idle ? " can" : "") }, h("button", { class: "task" + (on ? " on" : "") + (status === "needs-you" ? " unread" : ""), title: about, onclick: () => VR.openTask(t.id) },
-      h("span", { class: "t cut" }, VR.titleOf(t)), pr && VR.prMark(pr),
-      status === "needs-you" ? h("span", { class: "ask-tag" }, "Approve") : status === "running" ? h("span", { class: "spin" }) : h("span", { class: "when" }, VR.ago(t.updated))),
+      h("span", { class: "t cut" }, VR.titleOf(t)),
+      status === "needs-you" ? h("span", { class: "ask-tag" }, "Approve") : status === "running" ? h("span", { class: "spin" }) : h("span", { class: "when" }, VR.ago(t.updated)),
+      pr && VR.prMark(pr), h("span", { class: "mk" }, who && VR.modelLogo(who.logo, 14))),
       idle && h("button", { class: "settle", "aria-label": "Settle " + VR.titleOf(t), title: "Settle: done with it for now", onclick: () => VR.settle(t, true) }, I("check", 14)));
   }
 

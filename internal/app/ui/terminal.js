@@ -1,4 +1,4 @@
-// The terminal: a shell of opencode in the folder on screen, drawn by xterm.js (vendor/xterm).
+// The terminal: a shell of opencode in the project's folder, drawn by xterm.js (vendor/xterm).
 (() => {
   const S = VR.state, h = VR.h, I = VR.icon, api = VR.api;
   const shells = new Map(); // folder -> {term, fit, el, ws, id}

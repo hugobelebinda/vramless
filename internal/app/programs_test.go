@@ -260,6 +260,10 @@ func TestAWSSignInRoutes(t *testing.T) {
 	if w := ask(t, s, http.MethodPost, "/api/app/aws/role", `{"account":"1","role":"Admin"}`); w.Code != http.StatusNoContent {
 		t.Errorf("the account: %d", w.Code)
 	}
+	// The next start of the app uses the profile the sign-in went to.
+	if w := ask(t, s, http.MethodGet, "/api/app/aws", ""); !strings.Contains(w.Body.String(), `"done"`) || SavedProfile(s.prefs.dir) != "vramless" {
+		t.Errorf("signed in: %s, and the profile kept is %q", w.Body, SavedProfile(s.prefs.dir))
+	}
 	if w := ask(t, s, http.MethodDelete, "/api/app/aws", ""); !strings.Contains(w.Body.String(), `"idle"`) {
 		t.Errorf("cancel: %s", w.Body)
 	}

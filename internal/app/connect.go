@@ -47,10 +47,24 @@ func (s *server) awsHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	st := s.signIn.Status()
 	if st.State == "done" {
+		s.keepProfile(st.Profile)
 		s.gpus.invalidate()
 	}
 	st.URL = ""
 	writeJSON(w, http.StatusOK, st)
+}
+
+// keepProfile remembers the profile a sign-in went to: the next start of the
+// app uses it too, whatever its environment holds.
+func (s *server) keepProfile(name string) {
+	p, err := s.prefs.load()
+	if err != nil || name == "" || p.Profile == name {
+		return // a broken file is never overwritten here
+	}
+	p.Profile = name
+	if err := s.prefs.set(p); err != nil {
+		s.log.Warn("the AWS profile isn't remembered", slog.String("error", err.Error()))
+	}
 }
 
 // awsPageHandler opens the sign-in's page once more.

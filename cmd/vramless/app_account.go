@@ -8,6 +8,9 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
+
+	"github.com/aws/smithy-go"
 
 	"github.com/momoElbn/vramless/internal/app"
 	"github.com/momoElbn/vramless/internal/awslogin"
@@ -55,14 +58,59 @@ func (g *stackGPU) signedOut(ctx context.Context) error {
 		_, err = awsx.Account(ctx, clients.STS)
 	}
 	var offline *net.OpError
-	if err == nil || ctx.Err() != nil || errors.As(err, &offline) {
+	if err != nil && (ctx.Err() != nil || errors.As(err, &offline)) {
 		return nil
 	}
-	slog.Warn("the AWS credentials don't work", slog.String("error", err.Error()))
+	g.logSignIn(err)
+	if err == nil {
+		return nil
+	}
+	if why := refused(err); why != "" {
+		return app.Needs{What: "aws", Text: why}
+	}
 	if awsFiles().Style(awsProfile()) == awslogin.StyleNone {
 		return app.Needs{What: "aws", Text: "Connect your AWS account first"}
 	}
 	return app.Needs{What: "aws", Text: "Your AWS sign-in has ended"}
+}
+
+// logSignIn writes why the credentials don't work to the log, once until that
+// changes: the window asks every few seconds. nil: they work.
+func (g *stackGPU) logSignIn(err error) {
+	now := ""
+	if err != nil {
+		now = err.Error()
+		var api smithy.APIError
+		if errors.As(err, &api) {
+			now = api.ErrorCode() // the text has the request's own ID
+		}
+	}
+	g.mu.Lock()
+	before := g.signInLog
+	g.signInLog = now
+	g.mu.Unlock()
+	if now != "" && now != before {
+		slog.Warn("the AWS credentials don't work", slog.String("error", err.Error()))
+	}
+}
+
+// refused says which access keys AWS no longer takes, or "" when err is
+// something else. A temporary sign-in that has ended can't be told from a
+// deleted key by the answer, but by where the credentials come from.
+func refused(err error) string {
+	var api smithy.APIError
+	if !errors.As(err, &api) || !slices.Contains([]string{
+		"InvalidClientTokenId", "UnrecognizedClientException", "SignatureDoesNotMatch", "InvalidSignatureException", "ExpiredToken", "ExpiredTokenException",
+	}, api.ErrorCode()) {
+		return ""
+	}
+	if os.Getenv("AWS_ACCESS_KEY_ID") != "" || os.Getenv("AWS_ACCESS_KEY") != "" {
+		return "AWS refuses the keys set in this terminal (AWS_ACCESS_KEY_ID)"
+	}
+	if name := awsProfile(); awsFiles().Style(name) == awslogin.StyleOther {
+		return fmt.Sprintf("AWS refuses the keys of your profile %q", name)
+	}
+	return "Your AWS sign-in has ended"
 }
 
 // orSignIn returns what to do about err: signing in, when that is why.
