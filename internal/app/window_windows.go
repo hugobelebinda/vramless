@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"runtime"
 	"sync"
+	"sync/atomic"
 	"unsafe"
 
 	"github.com/jchv/go-webview2"
@@ -15,7 +16,7 @@ import (
 
 // openWindow shows the window on the calling goroutine and returns when
 // the person closes it (nil), or when ctx is done (ctx.Err()).
-func openWindow(ctx context.Context, profileDir, url string) error {
+func (w *Window) openWindow(ctx context.Context, profileDir, url string) error {
 	if err := ctx.Err(); err != nil {
 		return err // the app is already ending: nothing to show
 	}
@@ -44,6 +45,8 @@ func openWindow(ctx context.Context, profileDir, url string) error {
 	}
 
 	hwnd := windows.Handle(uintptr(wv.Window()))
+	w.hwnd.Store(uintptr(hwnd))
+	defer w.hwnd.Store(0)
 	setDarkTitleBar(hwnd)
 	setWindowIcon(hwnd)
 
@@ -96,12 +99,27 @@ func openWindow(ctx context.Context, profileDir, url string) error {
 
 // Window is the desktop app's window: a native window of its own, drawn by
 // WebView2 in this process, never a browser (D41).
-type Window struct{ o WindowOptions }
+type Window struct {
+	o    WindowOptions
+	hwnd atomic.Uintptr // 0 while there is no window
+}
 
 // Open shows the window at url and returns when the person closes it (nil),
 // or when ctx is done (ctx.Err()).
 func (w *Window) Open(ctx context.Context, url string) error {
-	return openWindow(ctx, w.o.ProfileDir, url)
+	return w.openWindow(ctx, w.o.ProfileDir, url)
+}
+
+// Front brings the window to the front.
+func (w *Window) Front() {
+	hwnd := w.hwnd.Load()
+	if hwnd == 0 {
+		return
+	}
+	if small, _, _ := procIsIconic.Call(hwnd); small != 0 {
+		_, _, _ = procShowWindow.Call(hwnd, 9) // SW_RESTORE
+	}
+	_, _, _ = procSetForegroundWindow.Call(hwnd)
 }
 
 // PickFolder opens Windows' folder dialog and returns the folder, or "" when
@@ -112,6 +130,10 @@ func (w *Window) PickFolder(ctx context.Context) (string, error) { return pickFo
 func (w *Window) Fail(string) {}
 
 var (
+	procIsIconic            = user32.NewProc("IsIconic")
+	procShowWindow          = user32.NewProc("ShowWindow")
+	procSetForegroundWindow = user32.NewProc("SetForegroundWindow")
+
 	procSetWindowPos      = user32.NewProc("SetWindowPos")
 	procMonitorFromWindow = user32.NewProc("MonitorFromWindow")
 	procGetMonitorInfo    = user32.NewProc("GetMonitorInfoW")

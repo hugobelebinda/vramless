@@ -106,6 +106,13 @@ type Options struct {
 	// longer; nil when it can't.
 	AtLogin func(ctx context.Context, on bool) error
 
+	// Tray shows the icon that says that others may use this computer, until ctx
+	// is done; nil where there is none. Its menu opens the window: Front brings
+	// this process's to the front, and OpenApp starts another process for one.
+	Tray    func(ctx context.Context, m TrayMenu) error
+	Front   func()
+	OpenApp func() error
+
 	onlyHere bool // the tests': the host's address is 127.0.0.1
 }
 
@@ -168,7 +175,7 @@ func Run(ctx context.Context, o Options) error {
 			fmt.Fprintln(o.Out, "Vramless runs already, and lets your other computers in.")
 			return nil
 		default:
-			return there.join(ctx, o.Open)
+			return there.join(ctx, o.Open, o.Front)
 		}
 	}
 
@@ -236,6 +243,8 @@ func Run(ctx context.Context, o Options) error {
 		Host:       host,
 		Hosting:    hosting,
 		AtLogin:    o.AtLogin,
+		Front:      o.Front,
+		OpenApp:    o.OpenApp,
 		PickFolder: o.PickFolder,
 		OpenURL:    o.OpenURL,
 		UseProfile: o.UseProfile,
@@ -279,6 +288,14 @@ func Run(ctx context.Context, o Options) error {
 	}
 	letting := make(chan struct{})
 	go func() { defer close(letting); host.Run(life) }()
+	handler.windowless.Store(o.Headless)
+	trayed := make(chan struct{})
+	go func() {
+		defer close(trayed)
+		if o.Tray != nil {
+			handler.keepTray(life, o.Tray, 30*time.Second)
+		}
+	}()
 
 	// Other computers, or another window of this one, keep the server.
 	goOn := func() {
@@ -315,6 +332,7 @@ func Run(ctx context.Context, o Options) error {
 	}
 	end()
 	<-letting
+	<-trayed // on macOS a new version opens only once the icon's program has ended
 	shutdown(srv)
 	if cerr := opencode.Close(); err == nil {
 		err = cerr

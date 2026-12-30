@@ -7,6 +7,7 @@ import (
 	"io"
 	"log/slog"
 	"os"
+	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"strings"
@@ -205,11 +206,34 @@ func runServer(ctx context.Context, out, errOut io.Writer, load catalogLoader, e
 		Out:        out,
 	}
 	if host == nil {
-		o.Open, o.PickFolder = win.Open, win.PickFolder
+		o.Open, o.PickFolder, o.Front = win.Open, win.PickFolder, win.Front
 	} else {
 		o.Headless, o.LetIn = true, host.letIn
+		win, _ = appWindow(env, false) // for the tray icon; a server has no window program
+	}
+	if win != nil {
+		o.Tray, o.OpenApp = win.Tray, openAppWindow(env)
 	}
 	return run(ctx, o)
+}
+
+// openAppWindow opens the app's window in a process of its own, as the Start menu and
+// the Dock do.
+func openAppWindow(env cloudEnv) func() error {
+	return func() error {
+		exe, err := env.executable()
+		if err != nil {
+			return fmt.Errorf("find the vramless binary: %w", err)
+		}
+		cmd := exec.Command(exe, "app", "--background") //nolint:noctx // it lives as long as its window
+		cmd.Env = app.DesktopEnv(context.Background())
+		hideChild(cmd)
+		if err := cmd.Start(); err != nil {
+			return fmt.Errorf("open the window: %w", err)
+		}
+		go func() { _ = cmd.Wait() }()
+		return nil
+	}
 }
 
 const envNoIMDS = "AWS_EC2_METADATA_DISABLED"

@@ -1,6 +1,7 @@
 package app
 
 import (
+	"bufio"
 	"context"
 	"crypto/hmac"
 	"crypto/rand"
@@ -15,6 +16,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -141,7 +143,7 @@ func (r *Running) Code(ctx context.Context) (remote.HostState, error) {
 
 // join shows the running server in a window of this process until the person
 // closes it, or the server ends.
-func (r *Running) join(ctx context.Context, open func(context.Context, string) error) error {
+func (r *Running) join(ctx context.Context, open func(context.Context, string) error, front func()) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	resp, err := r.call(ctx, http.MethodGet, "/api/app/window?pid="+strconv.Itoa(os.Getpid())+"&parent="+strconv.Itoa(os.Getppid())) //nolint:bodyclose // closed below
@@ -154,7 +156,11 @@ func (r *Running) join(ctx context.Context, open func(context.Context, string) e
 	}
 	ended := make(chan struct{})
 	go func() {
-		_, _ = io.Copy(io.Discard, resp.Body) // until the server ends
+		for lines := bufio.NewScanner(resp.Body); lines.Scan(); { // until the server ends
+			if lines.Text() == "front" && front != nil {
+				front()
+			}
+		}
 		close(ended)
 		cancel()
 	}()
@@ -188,38 +194,57 @@ func (r *Running) end(ctx context.Context) bool {
 
 // joined are the windows that other processes show of this server.
 type joined struct {
-	mu   sync.Mutex
-	pids map[*http.Request][2]int
+	mu  sync.Mutex
+	all []*joinedWindow // the newest last
 }
 
-func (o *joined) add(r *http.Request) func() {
+type joinedWindow struct {
+	pids  [2]int        // its process, and that one's parent
+	front chan struct{} // come to the front
+}
+
+func (o *joined) add(r *http.Request) *joinedWindow {
 	n := func(name string) int { v, _ := strconv.Atoi(r.URL.Query().Get(name)); return v }
+	w := &joinedWindow{pids: [2]int{n("pid"), n("parent")}, front: make(chan struct{}, 1)}
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	if o.pids == nil {
-		o.pids = map[*http.Request][2]int{}
+	o.all = append(o.all, w)
+	return w
+}
+
+func (o *joined) drop(w *joinedWindow) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.all = slices.DeleteFunc(o.all, func(x *joinedWindow) bool { return x == w })
+}
+
+// bringUp has the newest window come to the front, if there is one.
+func (o *joined) bringUp() bool {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if len(o.all) == 0 {
+		return false
 	}
-	o.pids[r] = [2]int{n("pid"), n("parent")}
-	return func() {
-		o.mu.Lock()
-		defer o.mu.Unlock()
-		delete(o.pids, r)
+	select {
+	case o.all[len(o.all)-1].front <- struct{}{}:
+	default: // it is about to
 	}
+	return true
 }
 
 func (o *joined) count() int {
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	return len(o.pids)
+	return len(o.all)
 }
 
-// all are the processes of the windows, which a new version waits for.
-func (o *joined) all() []int {
+// processes are those of the windows, which a new version waits for.
+func (o *joined) processes() []int {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	var out []int
-	for _, p := range o.pids {
-		out = append(out, p[0], p[1])
+	for _, w := range o.all {
+		out = append(out, w.pids[0], w.pids[1])
 	}
 	return out
 }
@@ -227,14 +252,22 @@ func (o *joined) all() []int {
 // windowHandler stays open as long as another process shows this server in its
 // window: GET /api/app/window.
 func (s *server) windowHandler(w http.ResponseWriter, r *http.Request) {
-	defer s.windows.add(r)()
+	me := s.windows.add(r)
+	defer s.windows.drop(me)
 	w.WriteHeader(http.StatusOK)
 	if err := http.NewResponseController(w).Flush(); err != nil {
 		return
 	}
-	select {
-	case <-r.Context().Done():
-	case <-s.life.Done():
+	for {
+		select {
+		case <-me.front:
+			_, _ = io.WriteString(w, "front\n")
+			_ = http.NewResponseController(w).Flush()
+		case <-r.Context().Done():
+			return
+		case <-s.life.Done():
+			return
+		}
 	}
 }
 

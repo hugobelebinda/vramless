@@ -34,6 +34,15 @@ import (
 //	alert(text string)              a dialog with one button; returns when it is closed
 //	pickFolder(title string) string the folder dialog; "" when cancelled
 //	quit()                          ends loop
+//	toFront()                       brings the window to the front
+//	setTray(text string)            shows the tray icon, or changes what it says; the menu's choices go to chosen
+
+// tray makes this program the tray icon's (D74), with no window: it is set
+// before start.
+var tray bool
+
+// chosen tells the app what was clicked. main sets it.
+var chosen = func(do string) {}
 
 func init() {
 	runtime.LockOSThread() // the window belongs to the main thread
@@ -47,8 +56,16 @@ func main() {
 }
 
 func run(args []string) error {
+	tray = len(args) == 1 && args[0] == "--tray"
 	if err := start(); err != nil {
 		return err
+	}
+	if tray {
+		conn := window.NewConn(os.Stdin, os.Stdout)
+		chosen = func(do string) { _ = conn.Send(window.Message{Do: do}) } // it fails when the app has ended, and so does this program
+		go follow(conn, "")
+		loop()
+		return nil
 	}
 	if len(args) == 1 && args[0] == "--pipe" {
 		go follow(window.NewConn(os.Stdin, os.Stdout), "")
@@ -95,6 +112,10 @@ func follow(conn *window.Conn, silent string) {
 				folder := pickFolder(m.Pick)
 				_ = conn.Send(window.Message{Folder: &folder}) // the app ended: nobody asks any more
 			})
+		case m.Front:
+			post(toFront)
+		case m.Tray != "":
+			post(func() { setTray(m.Tray) })
 		case m.Error != "":
 			silent = ""
 			post(func() { alert(m.Error); quit() })

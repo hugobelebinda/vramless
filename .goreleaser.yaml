@@ -158,10 +158,10 @@ nfpms:
     overrides:
       deb:
         dependencies: [libwebkit2gtk-4.1-0]
-        recommends: [git]
+        recommends: [git, libayatana-appindicator3-1]
       rpm:
         dependencies: [webkit2gtk4.1]
-        recommends: [git]
+        recommends: [git, libayatana-appindicator-gtk3]
 
 # scoop bucket add vramless https://github.com/momoElbn/scoop-bucket
 # scoop install vramless

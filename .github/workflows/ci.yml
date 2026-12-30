@@ -45,6 +45,10 @@ jobs:
         with:
           go-version-file: go.mod
       - run: go test -race ./...
+      - name: The tray icon
+        run: go test -count=1 -v -run TestTrayIcon ./internal/app
+        env:
+          VRAMLESS_WINDOW_TEST: "1"
       - name: The CLI starts
         run: |
           go build -o vramless.exe ./cmd/vramless
@@ -74,7 +78,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-0 xvfb xauth imagemagick
+          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-0 libayatana-appindicator3-1 xvfb xauth imagemagick
       - name: opencode
         run: |
           mkdir opencode
@@ -95,6 +99,7 @@ jobs:
         run: ${{ matrix.screen }} go test -count=1 -v ./cmd/vramless-window
         env:
           VRAMLESS_WINDOW_TEST: "1"
+          VRAMLESS_TRAY_SHOT: ${{ github.workspace }}/app-tray-${{ runner.os }}.png
       - name: The app opens and closes
         if: ${{ !cancelled() }}
         run: ${{ matrix.screen }} scripts/app-smoke.sh "$PWD/app-${{ runner.os }}.png"
