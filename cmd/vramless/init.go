@@ -173,8 +173,8 @@ func inAWS(ctx context.Context, env cloudEnv, clients *awsx.Clients, account, re
 	return false, nil
 }
 
-// quotaCheck is the name of the Spot quota check, which a GPU model needs and a
-// CPU one doesn't.
+// quotaCheck is in the name of both Spot quota checks: the GPUs' and, for the CPU
+// model, the Standard instances'.
 const quotaCheck = "Spot vCPU quota"
 
 func runInit(ctx context.Context, in io.Reader, out io.Writer, load catalogLoader, env cloudEnv, o initOptions) error {
@@ -272,6 +272,10 @@ func runInit(ctx context.Context, in io.Reader, out io.Writer, load catalogLoade
 	if !ok || !probeModel.Enabled() {
 		probeModel = firstCPU(deployable)
 	}
+	// The CPU model needs the Standard Spot quota, not the GPUs'. When init is
+	// going to ask for the tier, every answer is a GPU.
+	asksTier := o.model == "" && len(deployable) > 1
+	needsGPU := asksTier || probeModel.Tier != catalog.TierTrial
 	clients, err := env.awsClients(ctx, stack.Region)
 	if err != nil {
 		return err
@@ -285,20 +289,20 @@ func runInit(ctx context.Context, in io.Reader, out io.Writer, load catalogLoade
 		checks = []awsx.Check{cred}
 	} else {
 		account, checks = awsx.Preflight(ctx, clients, awsx.Requirements{
-			InstanceTypes: probeModel.InstanceTypes, GPU: len(probeModel.InstanceTypes) > 0,
+			InstanceTypes: probeModel.InstanceTypes, GPU: needsGPU,
 		})
 	}
 	checks = append(checks, opencodeCheck(ctx, env.opencodeEnv))
 	checking.Hide()
 
-	// Only the GPU quota may fail and leave init going: a CPU model still
-	// works without it.
+	// Only a Spot quota may fail and leave init going: AWS may raise it before
+	// `vramless up`, and a CPU model works without the GPUs'.
 	gpuNotReady := false
 	var blocking []awsx.Check
 	for _, c := range checks {
 		if c.Failed() {
 			if strings.Contains(c.Name, quotaCheck) {
-				gpuNotReady = true
+				gpuNotReady = needsGPU
 				continue
 			}
 			blocking = append(blocking, c)

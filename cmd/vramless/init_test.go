@@ -313,6 +313,39 @@ func TestInitKeepsTheStacksModelWhileTheGPUQuotaIsPending(t *testing.T) {
 	contains(t, h.configFile(), "model: qwen4-35b")
 }
 
+// dev-tiny runs on a CPU instance, which counts against another quota than the
+// GPUs do.
+func TestInitChecksTheQuotaTheModelNeeds(t *testing.T) {
+	const standard, gpu = "Spot vCPU quota (Standard instances)", "Spot vCPU quota (G and VT instances)"
+	for name, tc := range map[string]struct {
+		config    string
+		args      []string
+		want, not string
+	}{
+		"the CPU model": {args: []string{"--model", "dev-tiny"}, want: standard, not: gpu},
+		"a GPU model":   {args: []string{"--model", "qwen4-35b-premium-1m"}, want: gpu, not: standard},
+		// The question is which GPU tier, whatever the stack runs today.
+		"the tier question on a CPU stack": {config: "stacks: {dev: {model: dev-tiny}}\n", args: []string{"--yes"}, want: gpu, not: standard},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newHarness(t)
+			h.load = models.Load
+			h.cloud.Quotas["L-3819A6DF"] = 0
+			if tc.config != "" {
+				writeConfig(t, h.home, tc.config)
+			}
+			out, err := h.init("", append(tc.args, "--fallback", "off", "--idle-timeout", "15m")...)
+			if err != nil {
+				t.Fatalf("init: %v\n%s", err, out)
+			}
+			contains(t, out, tc.want)
+			if strings.Contains(out, tc.not) {
+				t.Errorf("init checked %q:\n%s", tc.not, out)
+			}
+		})
+	}
+}
+
 // The catalog as shipped: the Qwen4 models are pinned, and with the GPU quota
 // the default is qwen4-35b.
 func TestInitWithTheShippedCatalog(t *testing.T) {
