@@ -536,7 +536,8 @@ type GPUBoot struct {
 	Copied  int64  `json:"copied,omitempty"`  // bytes, in copy and files
 	Total   int64  `json:"total,omitempty"`   // 0 when the size isn't known
 	Seconds int    `json:"seconds,omitempty"` // how long boot, files or load has lasted
-	Refused string `json:"refused,omitempty"` // in gpu, why AWS gives none yet: capacity or quota
+	Refused string `json:"refused,omitempty"` // in gpu, why AWS gives none yet: capacity, quota, or last: the one before is still turning off
+	Crashes int    `json:"crashes,omitempty"` // how often the model's engine has failed; it is started again each time
 }
 type Stack interface {                     // implemented in cmd/vramless; the types are in internal/app/stack.go
 	Setup(ctx context.Context) (Setup, error)               // reads files only

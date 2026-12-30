@@ -208,7 +208,8 @@ func priceTokens(p Prices, by map[string]*tokens) *float64 {
 type Group struct {
 	// Key is the session ID, the day (UTC, YYYY-MM-DD) or the model.
 	Key string `json:"key"`
-	// First and Last are the first and last request's time.
+	// First and Last are the first and last request's time; on a day without
+	// one, when the GPU's time on it starts.
 	First time.Time `json:"first"`
 	Last  time.Time `json:"last"`
 	// lastEnd is when the group's last request ended.
@@ -297,7 +298,10 @@ func Summarize(stack string, since, until time.Time, by By, prices Prices, reqs 
 		}
 		g.add(r)
 	}
-	if by == ByModel {
+	if by == ByDay {
+		rep.addRunningDays(index, ups)
+	}
+	if by == ByModel || by == ByDay {
 		slices.SortFunc(rep.Groups, func(a, b Group) int { return strings.Compare(a.Key, b.Key) })
 	}
 	for i := range rep.Groups {
@@ -334,6 +338,28 @@ func Summarize(stack string, since, until time.Time, by By, prices Prices, reqs 
 		rep.TotalCostUSD = &t
 	}
 	return rep
+}
+
+// addRunningDays adds the days without a request on which the GPU ran: they
+// cost something too.
+func (rep *Report) addRunningDays(index map[string]int, ups []Uptime) {
+	for _, u := range ups {
+		start, end := u.Start.UTC(), u.End.UTC()
+		if u.End.IsZero() || end.After(rep.Until) {
+			end = rep.Until
+		}
+		if start.Before(rep.Since) {
+			start = rep.Since
+		}
+		for at := start; at.Before(end); at = at.Truncate(24 * time.Hour).Add(24 * time.Hour) {
+			key := at.Format(time.DateOnly)
+			if _, ok := index[key]; ok {
+				continue
+			}
+			index[key] = len(rep.Groups)
+			rep.Groups = append(rep.Groups, Group{Key: key, First: at, Last: at})
+		}
+	}
 }
 
 // attributeGPU gives each session or day its share of the GPU's time.

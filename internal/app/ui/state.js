@@ -84,8 +84,8 @@ VR.bootBar = b => {
   const parts = b.first ? FIRST : PARTS, steps = Object.keys(parts), part = parts[b.step] || [0, 0];
   const done = b.total ? Math.min(1, b.copied / b.total) : PACE[b.step] ? 1 - Math.exp(-(b.seconds || 0) / PACE[b.step]) : 0;
   const gb = n => (n / 1e9).toFixed(1), size = b.total ? `, ${gb(b.copied || 0)} of ${gb(b.total)} GB` : "";
-  const text = { aws: "Preparing your AWS account", copy: "Copying the model" + size, boot: "Booting the machine", files: (b.total ? "Downloading the model" : "Downloading the software") + size, load: "Loading the model",
-    gpu: b.refused === "quota" ? "Over your AWS quota, still asking" : b.refused ? "No GPU free at AWS, still asking" : "Waiting for a GPU" }[b.step] || "Starting";
+  const text = { aws: "Preparing your AWS account", copy: "Copying the model" + size, boot: "Booting the machine", files: (b.total ? "Downloading the model" : "Downloading the software") + size, load: b.crashes ? "The model crashed, trying again" : "Loading the model",
+    gpu: b.refused === "last" ? "Waiting for your last GPU to turn off" : b.refused === "quota" ? "AWS quota in use, asking again soon" : b.refused ? "No GPU free at AWS, still asking" : "Waiting for a GPU" }[b.step] || "Starting";
   return { fill: part[0] + (part[1] - part[0]) * done, step: steps.indexOf(b.step) + 1, of: steps.length, text };
 };
 // The bar after a new answer: within a step or a later one it never goes back. A machine that AWS took away does.

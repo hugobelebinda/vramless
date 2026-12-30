@@ -1,6 +1,7 @@
 package main
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -38,6 +39,7 @@ func TestBootStep(t *testing.T) {
 		"the image is pulled":          {st: warming("g6.xlarge", 90, &agent.Health{Boot: agent.Boot{Agent: ago(30), Weights: ago(29)}}), want: app.GPUBoot{Step: "files", Seconds: 30}},
 		"the model is copied":          {st: warming("g6.xlarge", 90, &agent.Health{Boot: agent.Boot{Agent: ago(30), Image: ago(3)}, Copy: bytes}), want: app.GPUBoot{Step: "files", Seconds: 30, Copied: 5, Total: 20}},
 		"the model is loaded":          {st: warming("g6.xlarge", 90, &agent.Health{Boot: agent.Boot{Agent: ago(60), Image: ago(20), Weights: ago(7)}}), want: app.GPUBoot{Step: "load", Seconds: 7}},
+		"the engine crashed":           {st: warming("g6.xlarge", 90, &agent.Health{Boot: agent.Boot{Agent: ago(60), Image: ago(20), Weights: ago(7)}, EngineExits: &agent.EngineExits{Count: 2}}), want: app.GPUBoot{Step: "load", Seconds: 7, Crashes: 2}},
 	} {
 		if got := bootStep(c.st, []string{"c7i.large", "c7a.large"}, c.own, c.copied, now); *got != c.want {
 			t.Errorf("%s: %+v, want %+v", name, *got, c.want)
@@ -52,9 +54,30 @@ func TestRefusal(t *testing.T) {
 		"Could not launch Spot Instances. UnfulfillableCapacity - Unable to fulfill capacity due to your request configuration.": "capacity",
 		"Could not launch Spot Instances. MaxSpotInstanceCountExceeded - Max spot instance count exceeded.":                      "quota",
 	} {
-		if got := refusal(msg); got != want {
+		if got := refusal(msg, []awsx.Instance{{State: "Pending"}}); got != want {
 			t.Errorf("%q: %q, want %q", msg, got, want)
 		}
+	}
+}
+
+func TestRefusalWhileTheLastOneTurnsOff(t *testing.T) {
+	t.Parallel()
+	old := []awsx.Instance{{State: "Terminating"}}
+	if got := refusal("MaxSpotInstanceCountExceeded", old); got != "last" {
+		t.Errorf("refused: %q", got)
+	}
+	if got := refusal("", old); got != "" {
+		t.Errorf("not refused: %q", got)
+	}
+}
+
+func TestCrashing(t *testing.T) {
+	t.Parallel()
+	if got := crashing(&app.GPUBoot{Step: "load", Crashes: engineExitLimit - 1}); got != "" {
+		t.Errorf("it may still work: %q", got)
+	}
+	if got := crashing(&app.GPUBoot{Step: "load", Crashes: engineExitLimit}); !strings.Contains(got, "crashed 3 times") {
+		t.Errorf("a crash loop: %q", got)
 	}
 }
 

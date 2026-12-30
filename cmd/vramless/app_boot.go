@@ -1,12 +1,14 @@
 package main
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/momoElbn/vramless/internal/agent"
 	"github.com/momoElbn/vramless/internal/app"
+	"github.com/momoElbn/vramless/internal/awsx"
 	"github.com/momoElbn/vramless/internal/catalog"
 	"github.com/momoElbn/vramless/internal/wake"
 	"github.com/momoElbn/vramless/internal/wake/asg"
@@ -45,6 +47,9 @@ func bootStep(st asg.Status, cpu []string, own, copied bool, now time.Time) *app
 		return b
 	}
 	h := st.Instances[i].Health
+	if h.EngineExits != nil {
+		b.Crashes = h.EngineExits.Count
+	}
 	if h.Boot.Image != nil && h.Boot.Weights != nil && h.Mirror == nil && h.Copy == nil {
 		b.Step, b.Seconds = "load", min(since(*h.Boot.Image), since(*h.Boot.Weights))
 		return b
@@ -56,6 +61,15 @@ func bootStep(st asg.Status, cpu []string, own, copied bool, now time.Time) *app
 	setBytes(b, h.Mirror)
 	setBytes(b, h.Copy)
 	return b
+}
+
+// crashing is what the card says once the engine has failed as often as makes
+// `up` give up: it is no slow load, and AWS bills the machine.
+func crashing(b *app.GPUBoot) string {
+	if b.Crashes < engineExitLimit {
+		return ""
+	}
+	return fmt.Sprintf("The model crashed %d times while loading. Stop the GPU, so that AWS doesn't bill it for nothing. The command vramless logs says why.", b.Crashes)
 }
 
 func setBytes(b *app.GPUBoot, p *agent.Progress) {
@@ -90,8 +104,12 @@ func cpuTypes(load catalogLoader, model string) []string {
 }
 
 // refusal is why AWS starts no instance, from the group's last failure:
-// "quota", or "capacity", which AWS usually has again later.
-func refusal(msg string) string {
+// "last" while the one before is on its way out, since it counts in the quota
+// until it is gone; "quota"; or "capacity", which AWS usually has again later.
+func refusal(msg string, instances []awsx.Instance) string {
+	if msg != "" && slices.ContainsFunc(instances, func(i awsx.Instance) bool { return !i.Live() }) {
+		return "last"
+	}
 	for _, s := range []string{"MaxSpotInstanceCountExceeded", "Max spot instance count exceeded", "VcpuLimitExceeded", "vCPU limit"} {
 		if strings.Contains(msg, s) {
 			return "quota"

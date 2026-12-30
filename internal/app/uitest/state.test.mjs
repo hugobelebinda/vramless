@@ -345,5 +345,7 @@ test("a start of the GPU is a bar: its steps, its bytes, and never backwards", (
   assert.equal(first.map(b => b.step + "/" + b.of).join(" "), "1/5 2/6 3/6 6/6");
   assert.equal(first[1].fill, .25);
   assert.equal(first[2].text, "No GPU free at AWS, still asking");
+  assert.equal(VR.bootBar({ step: "gpu", refused: "last" }).text, "Waiting for your last GPU to turn off");
+  assert.equal(VR.bootBar({ step: "load", crashes: 1 }).text, "The model crashed, trying again");
   assert.ok(VR.bootFill(plain.at(-1), { step: "gpu" }).fill < .1, "AWS took the machine away");
 });

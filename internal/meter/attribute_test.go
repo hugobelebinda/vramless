@@ -2,6 +2,7 @@ package meter
 
 import (
 	"math"
+	"slices"
 	"testing"
 	"time"
 )
@@ -94,6 +95,34 @@ func TestGPUAttributionClipsAndKeepsUnpricedHours(t *testing.T) {
 
 // --by day gives each UTC day the instances' running time on it, requests or
 // not, and --by model has no share to give.
+// A day the GPU ran without a request is a day of its own, in order.
+func TestGPUByDayWithoutRequests(t *testing.T) {
+	midnight := time.Date(2026, 12, 20, 0, 0, 0, 0, time.UTC)
+	reqs := []Request{{TS: midnight.Add(50 * time.Hour), Stack: "dev", Model: "m", Backend: BackendGPU, Status: 200}}
+	ups := []Uptime{
+		{InstanceID: "i-1", Start: midnight.Add(-5 * time.Hour), End: midnight.Add(time.Hour), SpotPrice: 1}, // from before the span
+		{InstanceID: "i-2", Start: midnight.Add(47 * time.Hour), SpotPrice: 2},                               // still on, over two midnights
+	}
+	rep := Summarize("dev", midnight, midnight.Add(73*time.Hour), ByDay, testPrices, reqs, ups)
+	got := map[string]float64{}
+	var keys []string
+	total := 0.0
+	for _, g := range rep.Groups {
+		keys = append(keys, g.Key)
+		if g.GPU == nil || g.FrontierCostUSD != nil && *g.FrontierCostUSD != 0 {
+			t.Fatalf("%s: %+v", g.Key, g)
+		}
+		got[g.Key] = g.GPU.CostUSD
+		total += g.GPU.CostUSD
+	}
+	if want := []string{"2026-12-20", "2026-12-21", "2026-12-22", "2026-12-23"}; !slices.Equal(keys, want) {
+		t.Fatalf("days %v, want %v", keys, want)
+	}
+	if got["2026-12-20"] != 1 || got["2026-12-21"] != 2 || got["2026-12-22"] != 48 || got["2026-12-23"] != 2 || total != rep.GPU.CostUSD {
+		t.Errorf("costs %v, total %v of %v", got, total, rep.GPU.CostUSD)
+	}
+}
+
 func TestGPUByDayAndByModel(t *testing.T) {
 	midnight := time.Date(2026, 12, 11, 0, 0, 0, 0, time.UTC)
 	reqs := []Request{

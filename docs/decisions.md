@@ -596,7 +596,8 @@ Why Vramless is built the way it is: each decision, the reason, and what was tur
 
 - **The card says where the start is**: AWS is prepared, the model is copied to the person's account (the first start only), a GPU is waited for, the machine boots, the model is downloaded to it, the model is loaded. Each step has its part of one bar, with its name and number.
 - **From what is measured.** The steps come from the Auto Scaling group and the agent's `/healthz`; the copies fill the bar by their bytes. Booting and loading report nothing in between, so there the bar moves with time, ever slower, at paces taken from the boots in `bench/results`, and only the next step ends its part.
-- **No minutes left.** How long AWS takes to have a Spot GPU isn't known, so the card says that it is waiting, and whether capacity or the quota is the reason.
+- **No minutes left.** How long AWS takes to have a Spot GPU isn't known, so the card says that it is waiting, and why: no capacity, the quota, or the last GPU, which counts in the quota until it is gone.
+- **A crash is said.** When the model's engine fails, the card says that it is tried again, and after three times that it doesn't work and should be stopped.
 - **It goes back only when the start does**: when AWS takes the machine away and another one is asked for.
 
 **Why.** A light that moved the same way for the whole start didn't tell a working start from a stuck one.
