@@ -132,9 +132,10 @@ VR.hasOther = S => !!S.prefs.local || (S.accounts || []).some(a => a.using.lengt
 const without = state => !!(state.prefs && state.prefs.no_gpu), gone = (state, m) => without(state) && !!m && m.providerID === "vramless";
 VR.withoutGpu = models => models.filter(m => m.providerID !== "vramless");
 
+const AGY = "antigravity"; // the provider of a Google account's models, which Antigravity runs
 // Vramless serves models of its own once there is a setup: its GPU's, or a frontier model's.
 VR.expectsOwn = setup => !!setup && !!setup.configured;
-VR.modelsWhole = (setup, models) => models.some(m => m.providerID === "vramless" || (!VR.expectsOwn(setup) && m.providerID !== "opencode"));
+VR.modelsWhole = (setup, models) => models.some(m => m.providerID === "vramless" || (!VR.expectsOwn(setup) && m.providerID !== "opencode" && m.providerID !== AGY)); // Antigravity's don't wait for opencode
 
 // opencode's permissions, as three choices (mockup/data.js); the rules go to the session.
 VR.ACCESS = [
@@ -553,7 +554,7 @@ VR.bedrockOf = (setup, m) => (m && m.providerID === BEDROCK && setup && (setup.b
 VR.ACCOUNTS = [
   { id: "claude", name: "Claude", maker: "Anthropic", plan: "Claude plan", has: ["claude-agent", "anthropic"], keys: "https://platform.claude.com/settings/keys" },
   { id: "openai", name: "OpenAI", maker: "OpenAI", plan: "ChatGPT plan", has: ["openai"], keys: "https://platform.openai.com/api-keys" },
-  { id: "google", name: "Google", maker: "Google", main: true, has: ["google"], logo: "gemini", keys: "https://aistudio.google.com/apikey" },
+  { id: "google", name: "Google", maker: "Google", plan: "Google account", has: [AGY, "google"], logo: "gemini", keys: "https://aistudio.google.com/apikey" },
   { id: "copilot", name: "GitHub Copilot", maker: "GitHub", plan: "GitHub Copilot plan", has: ["github-copilot"] },
   { id: "xai", name: "xAI", maker: "xAI", has: ["xai"], keys: "https://console.x.ai" },
   { id: "mistral", name: "Mistral", maker: "Mistral", has: ["mistral"], keys: "https://console.mistral.ai/api-keys" },
@@ -565,20 +566,20 @@ const LOCAL = "vramless-local"; // the person's own model server (D68)
 VR.paidBy = (state, m) => {
   const a = VR.accountOf(m), now = a && (state.accounts || []).find(x => x.id === a.id), using = (now && now.using) || [];
   if (!a) return null;
-  const plan = m.providerID === "claude-agent" || m.providerID === "github-copilot" || (a.id === "openai" && using.includes("plan"));
+  const plan = m.providerID === AGY || m.providerID === "claude-agent" || m.providerID === "github-copilot" || (a.id === "openai" && using.includes("plan"));
   return plan ? `Your ${a.plan}` : "Your API key";
 };
 // The models of an account to show first: the newest of each line, without the variants of one. OpenAI
-// alone lists 81. {main, more}: more is how many there are besides.
+// alone lists 81, while Antigravity's own list is short and shown whole. {main, more}: more is how many there are besides.
 const VARIANT = /\b(fast|flex|ultrafast|healthcare|cyber|latest|pro|preview|customtools|robotics|research|realtime|audio|gemma|\d{4})\b/i;
 VR.mainModels = (models, chosen) => {
   const at = m => (m.time && m.time.released) || Infinity, lines = new Set(), name = m => m.name || m.id; // Claude Code names its newest first, without a date
-  const usable = models.filter(m => !(m.capabilities && m.capabilities.tools === false) && !(m.status && m.status !== "active") && !VARIANT.test(name(m).replace(/[-_]/g, " ")));
+  const theirs = models.filter(m => m.providerID === AGY), usable = models.filter(m => !theirs.includes(m) && !(m.capabilities && m.capabilities.tools === false) && !(m.status && m.status !== "active") && !VARIANT.test(name(m).replace(/[-_]/g, " ")));
   const main = usable.slice().sort((a, b) => at(b) === at(a) ? 0 : at(b) - at(a)).filter(m => {
     const line = m.providerID + " " + name(m).toLowerCase().replace(/[\d.]+/g, "").replace(/[\s-]+/g, " ").trim();
     return !lines.has(line) && lines.add(line);
   }).slice(0, 6);
-  const list = main.length ? main : models.slice(0, 6), mine = chosen && models.find(m => m.providerID === chosen.providerID && m.id === chosen.id);
+  const list = theirs.length || main.length ? [...theirs, ...main] : models.slice(0, 6), mine = chosen && models.find(m => m.providerID === chosen.providerID && m.id === chosen.id);
   if (mine && !list.includes(mine)) list.push(mine);
   return { main: list, more: models.length - list.length };
 };
@@ -602,6 +603,11 @@ VR.startModel = state => {
   const m = find(state.prefs.model, all) || first.find(x => x && x.providerID !== "opencode");
   return m ? { providerID: m.providerID, id: m.id } : null;
 };
+// Antigravity runs the tasks of a Google account, opencode all others (D76): a task stays with the one it
+// began with. fellows is the state with only the models that agent has.
+VR.byAgy = t => !!t && String(t.id).startsWith("agy_");
+VR.agyModel = m => !!m && m.providerID === AGY;
+const fellows = (state, agy) => ({ ...state, models: state.models.filter(m => VR.agyModel(m) === agy), defaultModel: VR.agyModel(state.defaultModel) === agy ? state.defaultModel : null });
 // A model's brand has a logo in logos/. Amazon is last: its Bedrock ids name other brands' models too.
 VR.BRANDS = { qwen: ["Qwen", /qwen/i], muse: ["Muse", /muse/i], claude: ["Claude", /claude|haiku|sonnet|opus|anthropic/i], deepseek: ["DeepSeek", /deepseek/i],
   minimax: ["MiniMax", /minimax/i], kimi: ["Kimi", /kimi|moonshot/i], gemini: ["Gemini", /gemini|gemma/i], openai: ["OpenAI", /\bgpt|openai|codex/i], xai: ["Grok", /grok/i], mistral: ["Mistral", /mistral|devstral/i],
@@ -610,13 +616,13 @@ VR.brand = id => Object.keys(VR.BRANDS).find(b => VR.BRANDS[b][1].test(id || "")
 VR.frontierBrand = f => f ? VR.brand(f.id + " " + f.name) : null;
 // {text, logo, why, own, now}: own says that the person's GPU has to answer, now who answers in its place.
 VR.answers = (state, m) => {
-  if (gone(state, m)) m = VR.startModel(state); // the task moves to it with its next message
+  if (gone(state, m)) m = VR.startModel(fellows(state, false)); // the task moves to it with its next message
   const s = state.setup, gpu = state.gpu || {}, own = VR.ownModel(s, m), known = m && state.models.find(x => x.providerID === m.providerID && x.id === m.id);
   if (!m) return { text: state.models.length ? "Choose a model" : "…", logo: null, why: "Choose who answers" };
   if (!own) {
     const f = s && (served(s.frontier, m) || (m.providerID === "vramless" && VR.frontierOf(s, s.fallback)));
     const b = VR.bedrockOf(s, m);
-    return { text: f ? f.name : b ? b.name : (known && known.name) || m.id, logo: f ? VR.frontierBrand(f) : VR.brand(m.id), why: "Answers now" };
+    return { text: f ? f.name : b ? b.name : (known && known.name) || m.id, logo: f ? VR.frontierBrand(f) : VR.brand(m.id) || VR.brand(known && known.name), why: "Answers now" };
   }
   const mine = { text: own.family, logo: own.brand, own: true }, f = VR.frontierOf(s, s.fallback);
   if (gpu.state === "ready") return { ...mine, why: "Answers now" };
@@ -658,14 +664,15 @@ VR.planModel = (state, build) => {
 VR.newModelFor = (state, agent) => { const m = VR.startModel(state); return agent === "plan" ? VR.planModel(state, m) : m; };
 // The model a task goes on with in another mode: the one it had there, else what a new task would
 // have. A task that never had another model for Plan keeps its own.
-VR.switchModel = (state, t, agent) => {
-  const now = t.model || state.defaultModel, had = (t.models || {})[agent], build = VR.startModel(state);
+VR.switchModel = (all, t, agent) => {
+  const state = fellows(all, VR.byAgy(t)), now = t.model || state.defaultModel, had = (t.models || {})[agent], first = VR.startModel(all), build = VR.agyModel(first) === VR.byAgy(t) ? first : null;
   if (had && !gone(state, had) && (agent !== "plan" || plannedNow(state, t))) return had;
   if (agent === "plan") return VR.planModel(state, now);
   return build && same(now, VR.planModel(state, build)) ? build : now;
 };
 // The model a task in Plan moves to, because the hybrid mode was changed since it got its own; null: none.
-VR.replan = (state, t) => {
+VR.replan = (all, t) => {
+  const state = fellows(all, VR.byAgy(t));
   if (gone(state, t.model)) return t.running ? null : VR.newModelFor(state, t.agent); // their GPU doesn't answer any more
   if (t.agent !== "plan" || t.running || !t.model || !state.setup || !state.models.length || plannedNow(state, t)) return null;
   const s = state.setup, planner = served(s.frontier, t.model), build = (t.models || {}).build || (planner && s.gpu && VR.startModel(state)) || t.model, m = VR.planModel(state, build);
@@ -680,7 +687,7 @@ VR.whoAnswered = (state, t, m) => {
   if (!x) return null;
   if (x.providerID !== "vramless") {
     const b = VR.bedrockOf(s, x), known = state.models.find(k => same(k, x));
-    return { name: b ? b.name : (known && known.name) || x.id, logo: VR.brand(x.id), why: x.providerID === BEDROCK ? "On Amazon Bedrock" : x.providerID === "opencode" ? "Hosted by opencode" : x.providerID === LOCAL ? "On your computer" : VR.accountOf(x) ? VR.paidBy(state, x) : "Through " + x.providerID };
+    return { name: b ? b.name : (known && known.name) || x.id, logo: VR.brand(x.id) || VR.brand(known && known.name), why: x.providerID === BEDROCK ? "On Amazon Bedrock" : x.providerID === "opencode" ? "Hosted by opencode" : x.providerID === LOCAL ? "On your computer" : VR.accountOf(x) ? VR.paidBy(state, x) : "Through " + x.providerID };
   }
   const own = VR.ownModel(s, x), { created = 0, completed = 0 } = m.time || {};
   // A message starts with its request, and ends after its commands: the request nearest to its start is its own.
@@ -793,6 +800,7 @@ VR.toolTitle = (dir, t) => {
     const files = t.state && t.state.metadata && t.state.metadata.files;
     return { verb: running ? "Editing" : failed ? "Didn't edit" : created(t) || (files && files.length && files.every(f => f.status === "added")) ? "Added" : "Edited", what: path };
   }
+  if (t.name === "delete") return { verb: running ? "Deleting" : failed ? "Didn't delete" : "Deleted", what: path };
   if (SEARCH.includes(t.name)) return { verb: "Searched for", what: input.pattern || input.query || input.glob || "" };
   if (SHELL.includes(t.name)) return { verb: running ? "Running" : failed ? "Didn't run" : "Ran", what: input.command || "" };
   if (t.name === "webfetch") return { verb: failed ? "Couldn't open" : "Opened", what: input.url || "" };

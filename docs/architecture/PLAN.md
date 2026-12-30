@@ -31,6 +31,7 @@ As of 2026-12-30, the latest release is **v0.6.0**, the desktop app. Live checks
 | 11G | The models you already have: accounts, your own hardware, helpers | Yes | All of them, and Anthropic's answer before a release |
 | 11H | The app on another computer | Yes | All of them |
 | 11I | Without a GPU, from the first screen or later | Yes | All of them |
+| 11J | A Google account, through Antigravity | Yes | All of them |
 | 12 | Team mode | Yes | None |
 | 12A | Tier picker | Yes | None |
 | 12B | More models | In part | Mistral 5 Nano on Team |
@@ -39,7 +40,7 @@ As of 2026-12-30, the latest release is **v0.6.0**, the desktop app. Live checks
 | 13B | Benchmarks of scale mode (after v1.0.0) | No | |
 | 14–17 | Faster cold starts, observability, evals, launch | No | |
 
-**Next:** v0.6.x, for what the first people who install it run into. Then Phase 11G (v0.7.0), and Phases 11H and 11I (v0.8.0), so that the app also works with accounts and hardware the person already has. After that v1.0.0, which means that the app is solid for one person or a small team (D65). The rest of its work is in [its milestone](https://github.com/momoElbn/vramless/milestone/1), one issue per phase. The open live checks have [issues](https://github.com/momoElbn/vramless/issues) too, for anyone with the machine or the account they need.
+**Next:** v0.6.x, for what the first people who install it run into. Then Phase 11G (v0.7.0), and Phases 11H, 11I and 11J (v0.8.0), so that the app also works with accounts and hardware the person already has. After that v1.0.0, which means that the app is solid for one person or a small team (D65). The rest of its work is in [its milestone](https://github.com/momoElbn/vramless/milestone/1), one issue per phase. The open live checks have [issues](https://github.com/momoElbn/vramless/issues) too, for anyone with the machine or the account they need.
 
 ---
 
@@ -581,7 +582,7 @@ type Upgrade interface {                   // internal/upgrade; nil when this co
 - `~/.vramless/app-stack` names the stack the app is on, when it was opened without `--stack` and `VRAMLESS_STACK` (D66).
 - `GET /api/app/programs` → `[{"name": "opencode"|"gh"|"git", "state": "missing"|"installing"|"starting"|"ready"|"failed", "version", "done", "total", "error"}]`; `POST {"name","do": "install"|"start"}` → 202.
 - `/api/app/aws`: `POST {"how": "console"|"create"|"company"|"again", "address"}` starts a sign-in, `GET` says where it is (`{"state": "idle"|"browser"|"choose"|"done"|"failed", "roles", "profile", "error"}`), `DELETE` drops it. `POST /api/app/aws/role {"account","role"}` answers `choose`, and `POST /api/app/aws/page` opens the page once more. The page's address is never sent to the window.
-- `GET /api/app/accounts` → `[{"id","name","ways": ["login","key"],"using": ["plan"|"key"|"env"],"needs","has"}]` (D67), the services a person can connect: `claude`, `openai`, `google`, `copilot`, `xai`, `mistral`, `deepseek`. `using` is empty when it isn't connected, `needs` is `claude` when Claude Code is missing, and `has` names the opencode providers of its models. `/api/app/accounts/connect`: `POST {"id","how": "login"|"key","key"}`, `GET` and `DELETE` → `{"id","state": "idle"|"installing"|"working"|"browser"|"done"|"failed","code","error","done","total"}`, where `installing` is Claude Code on its way, in bytes (D72); `POST /api/app/accounts/page` opens the sign-in's page again; `POST /api/app/accounts/disconnect {"id"}` → 204. They call opencode's `/api/integration` and `/api/credential` from Go, and the window can reach neither: `GET /api/credential` returns the secrets themselves.
+- `GET /api/app/accounts` → `[{"id","name","ways": ["login","key"],"using": ["plan"|"key"|"env"],"needs","has"}]` (D67), the services a person can connect: `claude`, `openai`, `google`, `copilot`, `xai`, `mistral`, `deepseek`. `using` is empty when it isn't connected, `needs` is `claude` or `antigravity` when that program is missing, and `has` names the providers of its models (`antigravity` for a Google account's). `/api/app/accounts/connect`: `POST {"id","how": "login"|"key","key"}`, `GET` and `DELETE` → `{"id","state": "idle"|"installing"|"working"|"browser"|"done"|"failed","code","error","done","total"}`, where `installing` is Claude Code or Antigravity on its way, in bytes (D72, D76); `POST /api/app/accounts/page` opens the sign-in's page again; `POST /api/app/accounts/disconnect {"id"}` → 204. They call opencode's `/api/integration` and `/api/credential` from Go, and the window can reach neither: `GET /api/credential` returns the secrets themselves.
 - `GET /api/app/local[?url=]` → `[{"url","models": [{"id","name","context","images"}]}]` (D68): the OpenAI-compatible servers on the usual ports of this computer, or the one at `url`; 502 says what is wrong with it. The choice is `local` in the prefs, and opencode gets it as the provider `vramless-local`.
 - `/api/app/github/connect`: `POST`, `GET` and `DELETE` in the same way, with the one-time `code` to type at GitHub; it installs `gh` first when there is none. `POST /api/app/openrouter` connects OpenRouter, whose key goes to SSM.
 - `POST /api/app/setup/remove {"weights": bool}` → 202: `vramless down --remove`, or `--purge` with the weights. `POST /api/app/command` installs the `vramless` command. `GET /api/app/update` → `{"version","url","install","state","done","total","problem"}` when GitHub has a newer release, asked at most every 12 hours; `install` says that the app can put it in its own place, and `state` is `downloading`, `installing`, `installed` or `failed`. `POST` → 202 does that, and `POST {"restart": true}` → 204 then closes this version and opens the new one (D60).
@@ -596,6 +597,9 @@ type Upgrade interface {                   // internal/upgrade; nil when this co
 - `POST /api/app/skills` → `{"names"}`: `{"name","description","text"}` writes a new skill in `~/.agents/skills`, `{"folder"}` copies the skill of a folder there, or those under it or under its `skills`; a name that is taken is a 409. `{"show": "<path of a SKILL.md>"}` → 204 opens the file manager at it. The list itself is opencode's (`GET /api/oc/skill`) (D64).
 - `git` and `gh` run only in the person's projects and in the copies the app made, without a shell.
 - `/api/oc/<path>` → opencode's `/api/<path>`, with opencode's password added and the cookie removed. Only what the interface uses is let through (a list of methods and paths in the package); anything else gets 404. `GET /api/oc/event` is a stream (SSE) and isn't buffered.
+- **Antigravity's tasks** (`internal/antigravity`, D76) have the same calls under `/api/oc/`, and never reach opencode. An id that starts with `agy_` is one of them, and so is a new session whose model has the provider `antigravity`. `GET /api/oc/session`, `/session/active`, `/permission/request` and `/model` answer with both agents' lists, and `/event` with both agents' events, in opencode's shapes. Two fields are new in a permission request: `scope: "task"` when "always" holds for that task only, and `choices: [{"id","name"}]` with `action: "question"`, whose reply has the id of a choice as its `decision`. A model of the other agent, `revert` and `compact` get 409.
+- `~/.vramless/antigravity/` (owner only) has a file for each of these tasks, `agy_<id>.json`, with its messages, and `account.json`: whether the account is connected, and its models. No sign-in is in it.
+- `agy` runs as `agy acp`, which speaks the Agent Client Protocol: JSON-RPC, a line each, over its standard input and output (`internal/acp`). It starts when it is first needed, says that its client is `vramless`, and ends with the app.
 - opencode gets a random `OPENCODE_SERVER_PASSWORD`, and the environment `vramless up` would give it (the API key and the model) when the stack is deployed. Neither is ever logged, written or sent to the window. When the first start of the GPU makes them, opencode restarts with them once no task is working.
 - A session the app makes carries `metadata.vramless` = `{"issue","pr","active"}`; `active` keeps a task whose pull request is merged out of the settled ones. A settled task is an archived session of opencode. opencode names its session in `X-Opencode-Session`, which the gateway counts usage by, so a task's cost is a `cost --by session` group.
 
@@ -1524,7 +1528,7 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
   | Claude | Anthropic's own program, which the app installs when it is missing (D72): `claude auth login`, then opencode's `claude-agent` | The person's Claude plan |
   | OpenAI | opencode's "Sign in with ChatGPT", in the browser | The person's ChatGPT plan |
   | GitHub Copilot | opencode's device code, typed at GitHub | The person's Copilot plan |
-  | Google | An API key from Google AI Studio | Billed per token |
+  | Google | An API key from Google AI Studio (Phase 11J adds the account itself) | Billed per token |
 
   An API key for Claude and OpenAI works the same way as Google's, and xAI, Mistral and DeepSeek take a key under "Another service". An account that opencode has already is there from the start.
 - **Your own hardware** (D68). The first run's Models step and the settings have "Find it". It looks for an OpenAI-compatible server on the usual ports of this computer (llama.cpp, Strata, LM Studio, Ollama, vLLM), or takes an address, and lists its models from `/v1/models`. It asks what the server doesn't say: the context, and whether the model reads pictures. It needs no AWS account. A server that wants a key isn't supported yet.
@@ -1624,6 +1628,44 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
 - [ ] "Delete it from AWS" in the same dialog: `make cloud-leaks` lists nothing afterwards.
 
 **Cost cap:** $1 on AWS.
+
+---
+
+### Phase 11J — A Google account, through Antigravity
+
+**Status:** built (D76). The live checks are open.
+
+**Goal:** a person with a Google account uses its Gemini plan in the app, as others use their Claude or ChatGPT plan, instead of paying for an API key.
+
+**Why it is separate:** Google allows it only through Antigravity, its own agent (D67). The other accounts go through opencode, so this is a second agent behind the same window.
+
+**Needs:** Phase 11G.
+
+**Changes**
+- **Settings, AI accounts, Google, "Connect".** The app installs Antigravity when it is missing, from Google and checked against Google's list. Antigravity then opens its own sign-in on Google's page. An API key still works as before, and both can be connected.
+- **The dialog says** that Google may use what is sent to improve its products and that people there may read it, with a link to Google's terms.
+- **The model menu** lists the account's models under "Google", with "Your Google account" as what pays.
+- **A task of theirs** looks like any other: the conversation, the changed files, the commands to approve, Build and Plan, the effort, skills, pictures, a copy of its own and a pull request.
+- **A task stays with its agent.** In a task the menu has only the models of the agent that runs it, and says that others need a new task.
+- **What it asks.** The task's permissions answer for the person where they can. "Always allow" is for that exact command in that task, and never changes Antigravity's own settings. A question with choices shows them.
+- **Contract.** [The app's API](#contracts): Antigravity's tasks are beside opencode's.
+
+**Not in this version:** in Antigravity's tasks undo, "Compact" and helpers; and what is left of the account's limits.
+
+**Done when**
+- [x] Tests, with a pretend `agy`: connect with and without the program, an old one, a refused sign-in, disconnect; the sign-in's page is not in the log.
+- [x] Tests: a task with text, edits, commands, approvals, a question, a message while it works, stop, an error, and the same conversation after the app was closed.
+- [x] Tests: both agents' tasks, models, approvals and events arrive in one list and one stream, and no call for one reaches the other.
+- [x] In a browser, with the real server and a pretend `agy`: connect, a task from the first message to the last, and the menus.
+- [x] The real Antigravity 1.6.6, not signed in: it is installed, starts, says that it needs a sign-in, and ends with the app.
+- [x] `make lint test` passes.
+
+**🟠 Live checks**
+- [ ] Connect a real Google account from the settings, on a computer without Antigravity.
+- [ ] A real task: an edit, a command to approve, and a second message after the app was closed and opened.
+- [ ] Disconnect: the models leave the menu, and `agy` in a terminal is still signed in.
+
+**Cost cap:** $0 on AWS.
 
 ---
 

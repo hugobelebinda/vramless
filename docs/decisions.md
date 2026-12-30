@@ -793,7 +793,7 @@ Why Vramless is built the way it is: each decision, the reason, and what was tur
 
 **What each service allows,** read the same day:
 - **Claude.** Anthropic lets a person sign in to the unmodified Claude Code with their own plan. It doesn't let another product offer a claude.ai login "unless previously approved". opencode runs the real Claude Code, and its authors say that Anthropic gave them permission; Anthropic hasn't said so in public, and nothing says that it covers an app built on opencode. D72 says what the app does about that.
-- **Gemini.** Google forbids using Gemini CLI's sign-in from other software, and that sign-in no longer takes the free, Pro and Ultra plans. opencode offers a Google AI Ultra plan as a pilot, whose prompts Google may read and train on, or an API key. The pilot is for [seven listed apps](https://aistudio.google.com/docs/google-ai-plan-in-other-apps), opencode among them and Vramless not, and ends on 2027-01-09. Google's way for any other app is to run Antigravity, unmodified, over the Agent Client Protocol: its [terms](https://antigravity.google/terms) allow "wrapping it with a third-party user interface", and forbid using its sign-in outside of it. opencode can't do that, so it would be an agent of its own in the app. Until then the app takes only a key: a person who uses the plan in an app that isn't listed can lose it.
+- **Gemini.** Google forbids using Gemini CLI's sign-in from other software, and that sign-in no longer takes the free, Pro and Ultra plans. opencode offers a Google AI Ultra plan as a pilot, whose prompts Google may read and train on, or an API key. The pilot is for [seven listed apps](https://aistudio.google.com/docs/google-ai-plan-in-other-apps), opencode among them and Vramless not, and ends on 2027-01-09. Google's way for any other app is to run Antigravity, unmodified, over the Agent Client Protocol: its [terms](https://antigravity.google/terms) allow "wrapping it with a third-party user interface", and forbid using its sign-in outside of it. opencode can't do that, so it would be an agent of its own in the app. D76 does so. Until then the app took only a key: a person who uses the plan in an app that isn't listed can lose it.
 - **ChatGPT and GitHub Copilot** have a sign-in in opencode for the person's plan.
 
 **Known limit.** Claude through opencode uses opencode's tools and permissions. It reads `AGENTS.md` and opencode's skills, not `CLAUDE.md`, hooks, MCP servers or memory of Claude Code.
@@ -890,6 +890,23 @@ Why Vramless is built the way it is: each decision, the reason, and what was tur
 - **The frontier models of the stack go too.** They answer through its gateway, with its key. A frontier model alone is the stack without a GPU (Phase 10D). The same dialog offers it.
 
 **Turned down.** Setting `gpu: "off"` in the stack: it is another product, frontier models billed by AWS, and going back would mean setting the GPU up again. Hiding AWS until someone looks for it: a GPU of one's own is still what Vramless does that others don't.
+
+## D76: A Google account works through Antigravity, beside opencode
+
+**Decision.** (2026-12-30) To use a Google account's plan, the app installs Google's Antigravity, lets it sign the person in, and runs it for the tasks on its models. The other tasks stay opencode's. The window is the same for both. This is the agent of its own that D67 left for later, for the one service that allows nothing else.
+
+**Why.** People have a Gemini plan and don't want to pay for an API key on top. opencode can't use that plan for an app that isn't on Google's list. Google's [terms](https://antigravity.google/terms) for Antigravity (clause 6) allow "wrapping it with a third-party user interface" over the Agent Client Protocol. They forbid using its sign-in outside of it, and using it as a bare model behind another agent. So it has to be the whole agent of a task, not a model in opencode.
+
+- **Vramless never sees the sign-in.** `agy login` opens Google's page and keeps the result. The app asks `agy login --status` for yes or no, and reads none of its files. It says that it is `vramless`, and doesn't pass as another program.
+- **The install is Google's,** as Claude Code's is Anthropic's (D72): the steps of its `install.sh`, checked against Google's own list of sums, into the person's home. It keeps itself up to date.
+- **It speaks as opencode does.** The app's server turns Antigravity's messages into opencode's calls and events, so the window has one way to show a task. A task's id says whose it is.
+- **A task stays with the agent it began with.** Each agent keeps the conversation in its own form. Moving one would lose what it read and did, without saying so.
+- **The app's permissions decide first,** and "always" is kept by Vramless for that exact command in that task. The app never picks Antigravity's own "always allow", which would change what it may do outside the app too. What the person allowed in Antigravity's own settings isn't asked here either.
+- **What Google does with the code is said before the sign-in.** Its terms let it use what is sent to improve its products, and people there may read it. That is unlike Bedrock and a GPU of one's own, so the dialog and the docs say it.
+
+**Known limits.** Antigravity's protocol has no undo and no way to shorten a conversation, so these tasks have neither. Helpers (D69) are opencode's. How much of the plan is left isn't shown. Antigravity has been run without an account only: a real one is a live check.
+
+**Turned down.** Passing Antigravity's models on to opencode through a local endpoint: it would keep one agent, and the terms forbid it. Doing the same for Claude Code, Codex and Copilot now: their plans work through opencode, with one set of tools and permissions. The protocol's client is there if that changes. A separate window or tab for Antigravity: people look for their task, not for the agent under it.
 
 ---
 

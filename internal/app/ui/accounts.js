@@ -21,6 +21,8 @@
   const nowOf = id => (S.accounts || []).find(a => a.id === id) || null;
 
   // ---- the accounts
+  // The makers' own programs, which keep the sign-in of a plan.
+  const PROGRAMS = { claude: { name: "Claude Code", needs: "claude", runs: "Vramless uses it through opencode" }, google: { name: "Antigravity", needs: "antigravity", runs: "It runs your tasks with Google's models" } };
   const status = (a, now) => {
     const how = now.using.map(u => ({ plan: `Your ${a.plan}`, key: "Your API key", env: "A key in your environment" })[u]);
     return how.length ? `${how.join(" and ")}. Your code goes to ${a.maker}` : a.plan ? `With your ${a.plan}` + (now.ways.includes("key") ? " or an API key" : "") : "With an API key";
@@ -37,7 +39,7 @@
       return ["missing", "failed"].includes(p.state) ? h("div", { class: "kv" }, h("div", { class: "grow" }, "Accounts need opencode", h("div", { class: "sub" }, "It signs in to them, and runs your tasks")), h("button", { class: "btn", onclick: () => VR.openDialog("opencode") }, "Install"))
         : h("div", { class: "kv" }, h("span", { class: "row faint" }, spinner(), S.accountsError || "Asking opencode"));
     }
-    const main = a => !!a.plan || a.main, on = a => (nowOf(a.id) || { using: [] }).using.length > 0, more = VR.ACCOUNTS.filter(a => !main(a) && !on(a));
+    const main = a => !!a.plan, on = a => (nowOf(a.id) || { using: [] }).using.length > 0, more = VR.ACCOUNTS.filter(a => !main(a) && !on(a));
     return [VR.ACCOUNTS.filter(a => main(a) || on(a)).map(accountRow),
       more.length > 0 && h("div", { class: "kv" }, h("div", { class: "grow" }, "Another service", h("div", { class: "sub" }, "With an API key")),
         VR.menu({ key: "account-more", label: "Another service", text: "Choose", value: null, options: more.map(a => ({ id: a.id, name: a.name, logo: a.id })), pick: VR.connectAccount }))];
@@ -57,7 +59,7 @@
       if (!(await VR.awaitModels(a.has)) && S.project) VR.toast(`${a.name}'s models aren't here yet. Open the app again if they stay away.`);
       return VR.set({});
     }
-    if (now.state === "failed") VR.loadAccounts(); // Claude Code may be installed by now
+    if (now.state === "failed") VR.loadAccounts(); // its program may be installed by now
     VR.set({});
     if (["installing", "working", "browser"].includes(now.state)) timer = setTimeout(poll, 700);
   };
@@ -73,12 +75,12 @@
   };
   dialogs.account = d => {
     const a = VR.ACCOUNTS.find(x => x.id === d.id), now = nowOf(d.id) || { ways: [], needs: "" }, at = S.accountLogin, cancel = button("Cancel", () => VR.closeDialog());
-    const icon = VR.modelLogo(a.logo || a.id, 28);
+    const icon = VR.modelLogo(a.logo || a.id, 28), own = PROGRAMS[a.id];
     if (at.state === "browser") return { icon, title: at.code ? `Enter this code at ${a.maker}` : "Finish in your browser", body: [
       at.code ? h("button", { class: "code", title: "Copy the code", onclick: () => navigator.clipboard.writeText(at.code).then(() => VR.toast("Copied"), () => {}) }, at.code)
         : say(`Sign in on ${a.maker}'s page. This window goes on by itself.`),
       h("p", { class: "note row" }, spinner(), `Waiting for ${a.maker}`)], actions: [cancel, h("button", { class: "btn", onclick: () => api.accountPage().catch(e => VR.toast(e.message)) }, "Open the page again")] };
-    if (at.state === "installing") return { icon, title: "Installing Claude Code", body: [say("Then you sign in on Anthropic's page."), VR.progress(at), h("p", { class: "note num" }, VR.soFar(at) || " ")], actions: cancel };
+    if (at.state === "installing") return { icon, title: `Installing ${own.name}`, body: [say(`Then you sign in on ${a.maker}'s page.`), VR.progress(at), h("p", { class: "note num" }, VR.soFar(at) || " ")], actions: cancel };
     if (at.state === "working") return { icon, title: `Connecting ${a.name}`, body: h("p", { class: "note row" }, spinner(), "One moment"), actions: cancel };
     const error = d.error || (at.state === "failed" ? at.error : null), canada = S.setup && S.setup.canada && note("These models don't stay in Canada, whatever your GPU's setting is.");
     const other = d.how === "key" ? now.ways.includes("login") && [`Use your ${a.plan} instead`, "login"] : now.ways.includes("key") && ["Use an API key instead", "key"];
@@ -90,14 +92,15 @@
         h("p", { class: "or" }, h("button", { class: "link", onclick: () => VR.openPage(a.keys) }, `Get a key from ${a.maker}`)), canada, wrong(error), swap],
       actions: [cancel, button("Connect", go, true, !d.key.trim())] };
     }
-    if (a.id === "claude" && now.needs === "claude") return { icon, title: "Connect Claude", body: [say("Vramless installs Claude Code, Anthropic's own program. Then you sign in on Anthropic's page, and what you do counts towards your plan."), note("You can use Claude Code in a terminal too. It keeps itself up to date."), canada, wrong(error), swap],
+    const theirs = a.id === "google" && h("p", { class: "note" }, "Google may use what you send to improve its products, and people there may read it. ", h("button", { class: "link", onclick: () => VR.openPage("https://antigravity.google/terms") }, "Google's terms"));
+    if (own && now.needs === own.needs) return { icon, title: `Connect ${a.name}`, body: [say(`Vramless installs ${own.name}, ${a.maker}'s own program. Then you sign in on ${a.maker}'s page, and what you do counts towards your plan.`), theirs || note(`You can use ${own.name} in a terminal too. It keeps itself up to date.`), canada, wrong(error), swap],
       actions: [cancel, button(at.state === "failed" ? "Try again" : "Install and sign in", () => connect({ id: a.id, how: "login" }), true)] };
-    return { icon, title: `Connect ${a.name}`, body: [say(a.id === "claude" ? "You sign in with Claude Code, on Anthropic's page. Vramless uses it through opencode, and what you do counts towards your plan." : `You sign in on ${a.maker}'s page, and what you do counts towards your plan.`), canada, wrong(error), swap],
+    return { icon, title: `Connect ${a.name}`, body: [say(own ? `You sign in with ${own.name}, on ${a.maker}'s page. ${own.runs}, and what you do counts towards your plan.` : `You sign in on ${a.maker}'s page, and what you do counts towards your plan.`), theirs, canada, wrong(error), swap],
     actions: [cancel, button(at.state === "failed" ? "Try again" : "Sign in", () => connect({ id: a.id, how: "login" }), true)] };
   };
   dialogs.dropAccount = d => {
-    const a = VR.ACCOUNTS.find(x => x.id === d.id);
-    return { icon: VR.modelLogo(a.logo || a.id, 28), title: `Disconnect ${a.name}?`, body: [say("Its models leave the menu, here and in opencode on this computer." + (a.id === "claude" ? " Claude Code itself stays signed in." : "")), wrong(d.error)],
+    const a = VR.ACCOUNTS.find(x => x.id === d.id), plan = (nowOf(d.id) || { using: [] }).using.includes("plan");
+    return { icon: VR.modelLogo(a.logo || a.id, 28), title: `Disconnect ${a.name}?`, body: [say((a.id === "google" && plan ? "Its models leave the menu." : "Its models leave the menu, here and in opencode on this computer.") + (PROGRAMS[a.id] && plan ? ` ${PROGRAMS[a.id].name} itself stays signed in.` : "")), wrong(d.error)],
       actions: [button("Cancel", () => VR.closeDialog()), button("Disconnect", async () => {
         put({ busy: true, error: null });
         try { await api.accountDrop(a.id); } catch (e) { return put({ busy: false, error: e.message }); }

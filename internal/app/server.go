@@ -17,6 +17,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/momoElbn/vramless/internal/antigravity"
 	"github.com/momoElbn/vramless/internal/remote"
 )
 
@@ -58,6 +59,7 @@ type serverConfig struct {
 	AtLogin    func(ctx context.Context, on bool) error // starts `vramless host` at each sign-in; nil when it can't
 	Front      func()
 	OpenApp    func() error
+	Agy        *antigravity.Agent                                                              // nil: one of its own
 	Life       context.Context                                                                 //nolint:containedctx // the window's life, for what outlives a request
 	Run        runFunc                                                                         // nil: runProgram
 	Follow     func(ctx context.Context, line func(string), name string, args ...string) error // nil: followProgram
@@ -115,6 +117,8 @@ type server struct {
 	front      func()       // brings this process's window to the front
 	openApp    func() error // opens a window in a process of its own
 	opening    sync.Mutex
+	agy        *antigravity.Agent
+	freshening sync.Mutex // one look at Antigravity's models at a time
 }
 
 func newServer(c serverConfig) *server {
@@ -161,6 +165,11 @@ func newServer(c serverConfig) *server {
 		atLogin:    c.AtLogin,
 		front:      c.Front,
 		openApp:    c.OpenApp,
+		agy:        c.Agy,
+	}
+	s.proxy.rp.ModifyResponse = s.addAgy
+	if s.agy == nil {
+		s.agy = antigravity.New(antigravity.Options{Dir: filepath.Join(s.dir, "antigravity"), Version: s.version, Prepare: ownConsole, Log: s.log})
 	}
 	if s.life == nil {
 		s.life = context.Background()
@@ -487,7 +496,8 @@ func (s *server) prefsHandler(w http.ResponseWriter, r *http.Request) {
 // serveOc proxies /api/oc/<path> to opencode. The path is checked against
 // the allow list first; anything else is 404.
 func (s *server) serveOc(w http.ResponseWriter, r *http.Request) {
-	if _, ok := ocAllowed(r); !ok {
+	path, ok := ocAllowed(r)
+	if !ok {
 		http.NotFound(w, r)
 		return
 	}
@@ -497,7 +507,13 @@ func (s *server) serveOc(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, ocPromptBodyLimit)
-	s.proxy.serve(w, r)
+	switch {
+	case s.serveAgy(w, r, path):
+	case path == "event":
+		s.serveEvents(w, r)
+	default:
+		s.proxy.serve(w, r)
+	}
 }
 
 func methodIs(r *http.Request, methods ...string) bool {

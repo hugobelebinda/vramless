@@ -63,7 +63,7 @@ button.who { max-width: 420px; } button.who:hover, button.who[aria-expanded="tru
 .setup .form.narrow { max-width: 540px; padding-top: 9vh; }
 .btn.big { height: 38px; width: 100%; margin-top: 24px; font-size: var(--md); }
 .form .wait { margin: 24px 0 20px; } .form.narrow > .err { margin-top: 16px; max-width: none; }
-.dock > .ask .btn { flex: none; }
+.dock > .ask .btn { flex: none; } .ask > .row.wrap { flex-wrap: wrap; justify-content: flex-end; }
 .update { display: flex; align-items: center; gap: 8px; flex: none; height: 32px; margin: 0 8px 6px; padding: 0 12px; border-radius: var(--r); font-size: var(--sm); color: var(--muted); }
 .update:hover { background: var(--hover); color: var(--ink); }
 .layer .mlogo { margin-top: 2px; }

@@ -16,11 +16,13 @@ import (
 	"sync"
 	"time"
 
+	"github.com/momoElbn/vramless/internal/antigravity"
 	"github.com/momoElbn/vramless/internal/private"
 )
 
 // ---- the person's accounts with other AI services (D67). opencode signs in to
-// them and keeps the sign-in or the key; for Claude, Claude Code does. This file
+// them and keeps the sign-in or the key; for Claude, Claude Code does, and for a
+// Google account Antigravity, whose tasks don't run in opencode (D76). This file
 // only asks for it, and never says or writes what the secret is.
 
 // account is a service the app can connect.
@@ -43,7 +45,7 @@ const claudeAgent = "claude-agent" // opencode's integration that runs Claude Co
 var accounts = []account{
 	{id: "claude", name: "Claude", login: &ocLogin{integration: claudeAgent, methods: []string{"claude-login"}}, key: "anthropic"},
 	{id: "openai", name: "OpenAI", login: &ocLogin{integration: "openai", methods: []string{"chatgpt-token-sharing", "chatgpt-browser"}}, key: "openai"},
-	{id: "google", name: "Google", key: "google"}, // no plan: Google's trial is for listed apps (D67)
+	{id: "google", name: "Google", login: &ocLogin{integration: antigravity.Provider}, key: "google"},
 	{id: "copilot", name: "GitHub Copilot", login: &ocLogin{integration: "github-copilot", methods: []string{"device"}, answer: map[string]string{"deploymentType": "github.com"}, code: true}},
 	{id: "xai", name: "xAI", key: "xai"},
 	{id: "mistral", name: "Mistral", key: "mistral"},
@@ -58,7 +60,7 @@ func accountByID(id string) (account, bool) {
 	return accounts[i], true
 }
 
-// integrations are opencode's names for the account.
+// integrations are the providers the account's models have.
 func (a account) integrations() []string {
 	var out []string
 	if a.login != nil {
@@ -70,13 +72,18 @@ func (a account) integrations() []string {
 	return out
 }
 
+// antigravity reports whether Google's program signs in to it.
+func (a account) antigravity() bool {
+	return a.login != nil && a.login.integration == antigravity.Provider
+}
+
 // AIAccount is what the interface shows of one.
 type AIAccount struct {
 	ID    string   `json:"id"`
 	Name  string   `json:"name"`
 	Ways  []string `json:"ways"`          // login, key: how it can be connected
 	Using []string `json:"using"`         // plan, key, env: how it is connected; empty when it isn't
-	Needs string   `json:"needs"`         // claude: Claude Code has to be installed for its login
+	Needs string   `json:"needs"`         // claude, antigravity: the program that has to be installed for its login
 	Has   []string `json:"has,omitempty"` // the providers opencode lists its models under
 }
 
@@ -113,6 +120,13 @@ func (s *server) accountsHandler(w http.ResponseWriter, r *http.Request) {
 		}
 		if a.id == "claude" && !s.has(r.Context(), "claude") {
 			v.Needs = "claude"
+		}
+		if a.antigravity() {
+			if s.agy.Connected() {
+				v.Using = append(v.Using, "plan")
+			} else if !s.has(r.Context(), antigravity.Program) {
+				v.Needs = antigravity.Provider
+			}
 		}
 		for _, in := range all {
 			if !slices.Contains(v.Has, in.ID) {
@@ -221,6 +235,8 @@ func (s *server) accountConnectHandler(w http.ResponseWriter, r *http.Request) {
 			switch {
 			case in.How == "key":
 				err = s.connectKey(ctx, a, in.Key)
+			case a.antigravity():
+				err = s.connectAntigravity(ctx, turn)
 			case a.login.integration == claudeAgent:
 				err = s.connectClaude(ctx, turn, a)
 			default:
@@ -253,7 +269,7 @@ func (s *server) accountPageHandler(w http.ResponseWriter, r *http.Request) {
 }
 
 // accountDropHandler makes opencode forget the account's sign-ins and keys. What
-// Claude Code or the environment holds isn't opencode's, and stays.
+// Claude Code, Antigravity or the environment holds isn't opencode's, and stays.
 func (s *server) accountDropHandler(w http.ResponseWriter, r *http.Request) {
 	var in struct{ ID string }
 	if !readJSON(w, r, &in) {
@@ -265,6 +281,13 @@ func (s *server) accountDropHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	for _, id := range a.integrations() {
+		if id == antigravity.Provider {
+			if err := s.agy.Disconnect(); err != nil {
+				writeError(w, http.StatusInternalServerError, err)
+				return
+			}
+			continue
+		}
 		now, err := s.integration(r.Context(), id)
 		if err != nil {
 			writeError(w, http.StatusBadGateway, err)

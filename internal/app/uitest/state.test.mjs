@@ -476,6 +476,34 @@ test("without their GPU the person's other models answer, also in the tasks that
   assert.ok(VR.hasOther(s) && !VR.hasOther({ ...s, accounts: null }) && VR.hasOther({ accounts: null, prefs: { local } }));
 });
 
+test("a Google account's tasks stay with Antigravity, and opencode's with opencode", () => {
+  const m = (providerID, id, name) => ({ providerID, id, name: name || id, enabled: true }), gem = m("antigravity", "g-pro", "Gemini 3 Pro"), flash = m("antigravity", "g-flash", "Gemini 3 Flash"), keyed = m("google", "gemini-3-flash"), qwen = m("vramless", "qwen4-35b"), claude = m("claude-agent", "opus", "Claude Opus 5.6");
+  const setup = { configured: true, gpu: true, hybrid: "off", fallback: "off", models: [{ id: "qwen4-35b", served: "qwen4-35b", family: "Qwen4" }], frontier: [], bedrock: [] };
+  const state = (models, more) => ({ setup, models, defaultModel: qwen, accounts: [{ id: "google", using: ["plan"] }], prefs: { model: null, plan: null, local: null, no_gpu: false, ...more } });
+  const all = [qwen, claude, gem, flash], a = { id: "agy_1", agent: "build", model: gem, metadata: {} }, o = { id: "ses_1", agent: "build", model: claude, metadata: {} };
+  assert.ok(VR.byAgy(a) && !VR.byAgy(o) && !VR.byAgy(null));
+  assert.equal(VR.accountOf(gem).id, "google");
+  assert.equal(VR.paidBy(state(all), gem), "Your Google account");
+  assert.equal(VR.paidBy(state([keyed]), keyed), "Your API key");
+  same(VR.mainModels([keyed, gem, flash]).main.map(x => x.id), ["g-pro", "g-flash", "gemini-3-flash"], "Antigravity's list is shown whole, before the key's");
+  assert.equal(VR.startModel(state(all)).id, "qwen4-35b", "an account answers only when there is nothing else, or by choice");
+  assert.equal(VR.startModel(state(all, { model: gem })).id, "g-pro");
+  // A choice for the other agent's tasks doesn't reach this one.
+  assert.equal(VR.switchModel(state(all, { plan: claude }), a, "plan").id, "g-pro");
+  assert.equal(VR.switchModel(state(all, { plan: flash }), a, "plan").id, "g-flash");
+  assert.equal(VR.switchModel(state(all, { plan: gem }), o, "plan").id, "opus");
+  assert.equal(VR.switchModel(state(all, { model: gem, plan: claude }), { ...o, agent: "plan" }, "build").id, "opus", "it doesn't start the GPU either");
+  // Without their GPU a task that had its model never moves to Antigravity.
+  const old = { ...o, model: qwen }, off = models => state(models, { no_gpu: true });
+  assert.equal(VR.replan(off([gem]), old), null);
+  assert.equal(VR.answers(off([gem]), qwen).text, "Choose a model");
+  assert.equal(VR.replan(off([gem, claude]), old).id, "opus");
+  assert.equal(VR.replan(off([gem, claude]), a), null);
+  assert.ok(!VR.modelsWhole({ configured: false }, [gem]) && VR.modelsWhole({ configured: false }, [gem, claude]), "opencode's own list is still waited for");
+  assert.equal(VR.answers(state([m("antigravity", "MODEL_7", "Gemini 3 Pro")]), { providerID: "antigravity", id: "MODEL_7" }).logo, "gemini");
+  same(VR.toolTitle("/shop", { name: "delete", state: { status: "completed", input: { path: "/shop/a.js" } } }), { verb: "Deleted", what: "a.js" });
+});
+
 test("a task is settled by hand or by its merge, until it is taken up again", () => {
   const dir = "C:\\v\\worktrees\\shop-aa\\fix", t = { location: { directory: dir }, metadata: {}, msgs: [], asks: [], archived: 0 };
   const s = stateWith({ projects: ["C:\\code\\shop"], gits: { "C:\\code\\shop": { copies: "C:\\v\\worktrees\\shop-aa" }, [dir]: { branch: "fix/total", copy: true } }, github: { prs: [{ n: 7, folder: "C:\\code\\shop", branch: "fix/total", state: "open" }] } });
