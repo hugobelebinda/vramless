@@ -1,10 +1,12 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"net/http"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -261,5 +263,34 @@ func TestNothingStartsTheGatewayOnceTheAppCloses(t *testing.T) {
 	}
 	if g.keepGateway(t.Context(), false) == nil || g.up() == nil || fs.count() != 0 || h.env.services(h.home).Installed("dev") {
 		t.Errorf("after the end: ran %d, gateway %v", fs.count(), h.env.services(h.home).Installed("dev"))
+	}
+}
+
+// The gateway follows the stack to the region it was set up in when the config
+// is gone: it reads the config too, whose default is another region.
+func TestTheGatewayKnowsTheRegionWithoutTheConfig(t *testing.T) {
+	h := newHarness(t)
+	h.mustUp("--model", "dev-tiny", "--yes", "--no-code")
+	unit := ".config/systemd/user/vramless-gateway-dev.service"
+	if strings.Contains(h.files()[unit], "VRAMLESS_REGION") {
+		t.Error("the service has a region though the config says it")
+	}
+	vars := filepath.Join(tf.StackDir(h.home, "dev"), "stack.tfvars.json")
+	data, err := os.ReadFile(vars)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(vars, bytes.ReplaceAll(data, []byte(testRegion), []byte("us-east-1")), 0o600); err != nil { //nolint:gosec // G703: the test's own directory
+		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Join(h.home, ".vramless", "config.yaml")); err != nil {
+		t.Fatal(err)
+	}
+	g, _ := newTestGPU(t, h)
+	if err := g.keepGateway(t.Context(), true); err != nil {
+		t.Fatal(err)
+	}
+	if got := h.files()[unit]; !strings.Contains(got, "VRAMLESS_REGION=us-east-1") {
+		t.Errorf("the gateway looks for the stack in the default region:\n%s", got)
 	}
 }
