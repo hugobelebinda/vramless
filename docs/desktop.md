@@ -13,7 +13,7 @@ The app is where most people use Vramless: your projects, your coding tasks and 
 3. **Your GPU.** Pick a GPU and a region. Each has a score from 1 to 10, how likely AWS is to have one for you now, and its price an hour. If your data must stay in Canada, turn on **Keep my data in Canada**.
 4. **Start.** This is where AWS starts billing. The GPU takes a while to be ready, longer the first time because the model is copied to your account. A frontier model answers in the meantime.
 
-A new AWS account has no GPU quota. The setup says so and links to AWS's request, which takes minutes to days.
+A new AWS account has no GPU quota. The setup says so and links to AWS's request, which takes minutes to days. What needs more than your quota in a region is grey.
 
 ## Projects and tasks
 

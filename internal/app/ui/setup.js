@@ -6,16 +6,17 @@
   const money = n => n ? "$" + n.toFixed(2) : "";
   const modelOf = c => S.setup.models.find(m => m.id === c.model);
   const choose = patch => VR.set({ choice: { ...S.choice, ...patch }, setupError: null });
-  // A row shows the chosen model's GPUs, or those of its tier's first model.
-  const rowModel = tier => modelOf(S.choice).tier === tier ? modelOf(S.choice) : S.setup.models.find(m => m.tier === tier);
-  const pick = (tier, region) => choose({ region, model: rowModel(tier).id });
+  // A cell stands for the chosen model, or its tier's first one, that the region's quota allows.
+  const fit = (tier, region) => VR.fitModel(S.setup.models, S.scores, modelOf(S.choice), tier, region);
+  const short = (m, region) => VR.quotaShort(S.scores, m, region);
+  const pick = (tier, region) => choose({ region, model: fit(tier, region).id });
   // In AWS a GPU stays in its region: another one means deleting it first.
   const closed = region => (S.choice.canada && region !== "ca-central-1") || (S.setup.deployed && region !== S.setup.region);
   const city = id => (S.setup.regions.find(r => r.id === id) || { city: id }).city;
 
   function canada(on) {
     const f = VR.frontierOf(S.setup, S.choice.fallback);
-    if (on) return choose({ canada: true, region: "ca-central-1", provider: "bedrock", ...(f && f.canada ? {} : { fallback: "off", hybrid: "off" }) });
+    if (on) return choose({ canada: true, region: "ca-central-1", model: fit(modelOf(S.choice).tier, "ca-central-1").id, provider: "bedrock", ...(f && f.canada ? {} : { fallback: "off", hybrid: "off" }) });
     choose({ canada: false, ...(S.choice.fallback === "off" ? { fallback: S.setup.default_frontier } : {}) });
   }
 
@@ -25,21 +26,33 @@
       const d = { ArrowDown: [1, 0], ArrowUp: [-1, 0], ArrowRight: [0, 1], ArrowLeft: [0, -1] }[e.key];
       if (!d || !e.target.dataset.at) return;
       e.preventDefault();
-      const [r, c] = e.target.dataset.at.split("-").map(Number);
-      const next = e.currentTarget.querySelector(`[data-at="${r + d[0]}-${c + d[1]}"]:not(:disabled)`);
+      let [r, c] = e.target.dataset.at.split("-").map(Number), next;
+      do next = e.currentTarget.querySelector(`[data-at="${r += d[0]}-${c += d[1]}"]`); while (next && next.disabled); // over those that can't be chosen
       if (next) { next.focus(); next.click(); }
     };
+    const can = (t, r) => !closed(r.id) && !short(fit(t.id, r.id), r.id), all = S.setup.tiers.flatMap(t => S.setup.regions.map(r => ({ t, r })));
+    const chosen = x => x.t.id === now && x.r.id === S.choice.region, usable = all.filter(x => can(x.t, x.r)), tab = usable.find(chosen) || usable[0];
     return h("div", { class: "grid", role: "radiogroup", "aria-label": "GPU and region", onkeydown: move },
       h("div", { class: "grid-row heads" }, h("span", {}), S.setup.regions.map(r => h("span", { class: closed(r.id) ? "dim" : "" }, r.city, h("small", {}, r.id)))),
       S.setup.tiers.map((t, i) => h("div", { class: "grid-row" },
         h("div", { class: "what" }, h("b", {}, t.name), h("small", {}, `${t.gpu} ${t.vram}`)),
         S.setup.regions.map((r, j) => {
-          const m = rowModel(t.id), p = VR.place(S.scores, m, r.id), on = t.id === now && r.id === S.choice.region;
+          const on = chosen({ t, r }), m = on ? modelOf(S.choice) : fit(t.id, r.id), p = VR.place(S.scores, m, r.id), over = !closed(r.id) && short(fit(t.id, r.id), r.id);
           const each = m.types.map(x => { const s = S.scores && (S.scores.types[x] || {})[r.id]; return s && s.score ? `${x}: ${s.score} out of 10` + (s.price ? `, up to ${money(s.price)} an hour` : "") : `${x}: no score yet`; });
-          return h("button", { class: "cell" + (on ? " on" : ""), role: "radio", "aria-checked": String(on), "data-at": `${i}-${j}`, tabindex: on ? 0 : -1,
-            disabled: closed(r.id), title: each.join("\n"), "aria-label": `${t.name} in ${r.city}` + (p && p.score ? `, score ${p.score} out of 10` + (p.price ? `, up to ${money(p.price)} an hour` : "") : ", no score yet"), onclick: () => pick(t.id, r.id) },
-            p && p.score ? h("span", { class: "score" + (p.score < LOW ? " low" : "") }, h("i", {}), p.score) : h("span", { class: "score none" }, "–"), h("small", {}, (p && money(p.price)) || " "));
+          return h("button", { class: "cell" + (on ? " on" : ""), role: "radio", "aria-checked": String(on), "data-at": `${i}-${j}`, tabindex: tab && tab.t === t && tab.r === r ? 0 : -1,
+            disabled: !can(t, r), title: over ? `Needs ${over.need} vCPUs. Your AWS quota in ${r.city} is ${over.have}` : each.join("\n"), "aria-label": `${t.name} in ${r.city}` + (p && p.score ? `, score ${p.score} out of 10` + (p.price ? `, up to ${money(p.price)} an hour` : "") : ", no score yet") + (over ? ", over your AWS quota" : ""), onclick: () => pick(t.id, r.id) },
+            p && p.score ? h("span", { class: "score" + (p.score < LOW ? " low" : "") }, h("i", {}), p.score) : h("span", { class: "score none" }, "–"), h("small", {}, over ? "Over quota" : (p && money(p.price)) || " "));
         }))));
+  }
+
+  // Why something is grey, and what to do about it. A copy of the scores can be older than AWS's answer.
+  function quotaNote() {
+    if (!S.scores) return null;
+    const c = S.choice, open = S.setup.regions.filter(r => !closed(r.id)), at = open.find(r => r.id === c.region);
+    const over = r => S.setup.tiers.some(t => short(fit(t.id, r.id), r.id)), models = r => S.setup.models.some(m => m.tier === modelOf(c).tier && short(m, r.id));
+    const r = at && (over(at) || models(at)) ? at : open.find(over), q = r && S.scores.quotas[r.id];
+    return q && h("p", { class: "note", style: "margin-top:4px" }, "What is grey needs more than your AWS quota allows. ",
+      h("button", { class: "link", onclick: () => VR.openPage(q.url) }, (q.asked ? "See your request for " : "Ask AWS for more in ") + r.city), " \u00a0 ", h("button", { class: "link", onclick: () => VR.loadScores(true) }, "Check again"));
   }
 
   // One menu for the frontier model, used here and in the settings. s is a setup or a choice.
@@ -64,19 +77,19 @@
     if (S.saving) return h("div", { class: "faint" }, S.setup.configured ? "Saving" : "Checking your AWS account");
     if (S.scoresError) return h("div", { class: "faint" }, S.scoresError, " ", h("button", { class: "link", onclick: () => VR.loadScores(true) }, "Try again"));
     if (!S.scores) return h("div", { class: "faint" }, "Asking AWS where the GPUs are");
-    const short = VR.quotaShort(S.scores, m, c.region);
-    if (short) {
+    const over = short(m, c.region);
+    if (over) {
       // The same model with less context can fit on a smaller GPU.
-      const fits = S.setup.models.filter(x => x.tier === m.tier && !VR.quotaShort(S.scores, x, c.region)), other = fits.find(x => x.family === m.family) || fits[0];
-      return h("div", { class: "err" }, `Your AWS quota in ${city(c.region)} is ${short.have} vCPUs and this GPU needs ${short.need}. `,
-        other && [h("button", { class: "link", onclick: () => choose({ model: other.id }) }, `Use ${other.family}, ${other.context}`), " \u00a0 "],
-        h("button", { class: "link", onclick: () => VR.openPage(short.url) }, short.asked ? `See your request for ${short.asked}` : "Ask AWS for more"));
+      const other = fit(m.tier, c.region);
+      return h("div", { class: "err" }, `Your AWS quota in ${city(c.region)} is ${over.have} vCPUs and this GPU needs ${over.need}. `,
+        other !== m && [h("button", { class: "link", onclick: () => choose({ model: other.id }) }, `Use ${other.family}, ${other.context}`), " \u00a0 "],
+        h("button", { class: "link", onclick: () => VR.openPage(over.url) }, over.asked ? `See your request for ${over.asked}` : "Ask AWS for more"));
     }
     if (!now || !now.score) return h("div", { class: "faint" }, "AWS gives no score for it yet");
     if (now.score >= LOW) return h("div", { class: "faint" }, now.type + (now.price ? `, up to ${money(now.price)} an hour` : ""));
     const fixed = c.canada || S.setup.deployed;
-    const other = VR.bestPlace(fixed ? S.setup.tiers.map(t => ({ tier: t.id, region: c.region, name: t.name, ...VR.place(S.scores, rowModel(t.id), c.region) }))
-      : S.setup.regions.map(r => ({ tier: m.tier, region: r.id, name: r.city, ...VR.place(S.scores, m, r.id) })));
+    const at = (tier, region, name) => { const x = fit(tier, region); return !short(x, region) && { tier, region, name, ...VR.place(S.scores, x, region) }; };
+    const other = VR.bestPlace(fixed ? S.setup.tiers.map(t => at(t.id, c.region, t.name)) : S.setup.regions.map(r => at(m.tier, r.id, r.city)));
     return h("div", { class: "faint" }, "AWS probably has none now. ", other && other.score >= LOW && h("button", { class: "link", onclick: () => pick(other.tier, other.region) }, `Use ${other.name}`));
   }
 
@@ -98,9 +111,9 @@
   // The first time, the region is the one where AWS has the GPU now.
   VR.suggestRegion = () => {
     if (S.view !== "setup" || S.touched || !S.scores || S.setup.deployed) return;
-    const m = modelOf(S.choice), best = VR.bestPlace(S.setup.regions.map(r => ({ region: r.id, ...VR.place(S.scores, m, r.id) })));
+    const tier = modelOf(S.choice).tier, best = VR.bestPlace(S.setup.regions.map(r => { const m = fit(tier, r.id); return !short(m, r.id) && { region: r.id, model: m.id, ...VR.place(S.scores, m, r.id) }; }));
     S.touched = true;
-    if (best && !S.choice.canada) choose({ region: best.region });
+    if (best && !S.choice.canada) choose({ region: best.region, model: best.model });
   };
   VR.closeSetup = () => { if (!S.saving) VR.go(["task", "github", "usage", "settings"].includes(S.back) ? S.back : "new", { choice: null, setupError: null }); };
   const running = () => S.gpu && ["starting", "ready"].includes(S.gpu.state);
@@ -114,7 +127,7 @@
     catch (e) {
       VR.set({ saving: false });
       if (VR.connects(e, () => finish(gpu))) return;
-      if (e.needs === "quota") { await VR.loadScores(true); if (S.view !== "setup" || VR.quotaShort(S.scores, modelOf(S.choice), S.choice.region)) return; } // the hint says it, with what to do
+      if (e.needs === "quota") { await VR.loadScores(true); if (S.view !== "setup" || short(modelOf(S.choice), S.choice.region)) return; } // the hint says it, with what to do
       return VR.set({ setupError: e.message });
     }
     S.saving = false;
@@ -134,14 +147,16 @@
         h("p", { class: "lead" }, "The score, from 1 to 10, is how likely AWS is to have one for you now."),
         grid(),
         h("p", { class: "note" }, "Highest Spot price an hour in each region" + (at ? `, at ${at}.` : ".") + (first ? " It runs in your AWS account, and AWS bills it while it's on." : ` Your GPU stays in ${city(s.region)}.`)),
+        quotaNote(),
         h("div", { class: "list" },
           row("Keep my data in Canada", "For compliance: only Montreal, and no model outside Canada", VR.switch("Keep my data in Canada", c.canada, () => !(s.deployed && s.region !== "ca-central-1") ? canada(!c.canada) : VR.toast(`Your GPU is in ${city(s.region)}`))),
           row("Model", benchOf(m), VR.menu({ key: "model-set", label: "Model", value: c.model, pick: v => choose({ model: v }),
-            options: s.models.filter(x => x.tier === m.tier).map(x => ({ id: x.id, name: `${x.family}, ${x.context} context`, logo: x.brand, sub: x.score == null ? null : `Scores ${x.score.toFixed(1)} on ${s.bench}` })) })),
+            options: s.models.filter(x => x.tier === m.tier).map(x => { const over = short(x, c.region); return { id: x.id, name: `${x.family}, ${x.context} context`, logo: x.brand, disabled: !!over,
+              sub: over ? `Needs ${over.need} vCPUs. Your quota in ${city(c.region)} is ${over.have}` : x.score == null ? null : `Scores ${x.score.toFixed(1)} on ${s.bench}` }; }) })),
           row("While the GPU starts", VR.frontierNote(c), VR.frontierMenu(c, choose))))),
       h("div", { class: "bottom" }, h("div", { class: "row" },
         h("div", { class: "grow sum" }, h("b", {}, `${t.name} in ${city(c.region)}`), hint()),
         first ? noGpu && h("button", { class: "btn plain", disabled: S.saving, onclick: () => finish(false) }, "No GPU") : h("button", { class: "btn plain", disabled: S.saving, onclick: VR.closeSetup }, "Cancel"),
-        h("button", { class: "btn primary", disabled: S.saving, onclick: () => finish(true) }, S.saving && h("span", { class: "spin" }), first ? "Start" : running() && moved() ? "Save and restart" : "Save")))) };
+        h("button", { class: "btn primary", disabled: S.saving || (first || moved()) && !!short(m, c.region), onclick: () => finish(true) }, S.saving && h("span", { class: "spin" }), first ? "Start" : running() && moved() ? "Save and restart" : "Save")))) };
   };
 })();

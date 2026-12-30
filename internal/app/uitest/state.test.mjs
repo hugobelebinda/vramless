@@ -216,6 +216,19 @@ test("a quota is short for the model's own GPU, not for its tier's smallest", ()
   assert.equal(VR.quotaShort({ ...scores, vcpus: {} }, big, "r"), null);
 });
 
+test("a tier's model is one that the region's quota allows", () => {
+  const model = (id, family, tier, type) => ({ id, family, tier, types: [type] });
+  const models = [model("q1", "Qwen", "premium", "big"), model("q5", "Qwen", "premium", "small"), model("m1", "Muse", "premium", "big"), model("m5", "Muse", "premium", "small"), model("t", "Qwen", "team", "big")];
+  const scores = { quotas: { low: { vcpus: 8 }, high: { vcpus: 16 }, none: { vcpus: 0 } }, vcpus: { big: 16, small: 8 } };
+  const fit = (now, tier, region) => VR.fitModel(models, scores, models.find(m => m.id === now), tier, region).id;
+  assert.equal(fit("m1", "premium", "high"), "m1");
+  assert.equal(fit("m1", "premium", "low"), "m5", "the same family first");
+  assert.equal(fit("t", "premium", "low"), "q5");
+  assert.equal(fit("t", "premium", "high"), "q1");
+  assert.equal(fit("m1", "premium", "none"), "m1", "none is allowed");
+  assert.equal(fit("m1", "team", "low"), "t");
+});
+
 test("a place is the best scored type, then the cheapest", () => {
   const scores = { types: { g6: { r: { score: 9, price: 2 } }, gr6: { r: { score: 9, price: 1 } } } };
   assert.equal(VR.place(scores, setup.models[0], "r").type, "gr6");

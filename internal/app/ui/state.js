@@ -352,6 +352,13 @@ VR.quotaShort = (scores, m, region) => {
   const q = scores && scores.quotas[region], needs = m && scores ? m.types.map(t => (scores.vcpus || {})[t]).filter(Boolean) : [], need = Math.min(...needs);
   return q && q.vcpus != null && needs.length && q.vcpus < need ? { have: q.vcpus, need, asked: q.asked, url: q.url } : null;
 };
+// The tier's model for a region: the current one when its quota allows it, else
+// one it allows, the same family first. Without any, one that is short.
+VR.fitModel = (models, scores, now, tier, region) => {
+  const all = models.filter(m => m.tier === tier), fits = all.filter(m => !VR.quotaShort(scores, m, region)), mine = all.find(m => m.id === now.id);
+  if (mine) return fits.find(m => m === mine) || fits.find(m => m.family === mine.family) || fits[0] || mine;
+  return fits[0] || all[0];
+};
 VR.bestPlace = list => list.filter(x => x && x.score).sort(better)[0] || null;
 // "Budget in Oregon", as the setup says it.
 VR.placeName = s => {

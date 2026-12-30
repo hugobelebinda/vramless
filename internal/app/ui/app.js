@@ -66,9 +66,9 @@
     const m = shown, opening = !layer.firstChild;
     if (!m) { S.menu = null; return layer.replaceChildren(); }
     const el = h("div", { class: "layer", role: "menu", "aria-label": m.label, onkeydown: e => {
-      const all = [...layer.firstChild.querySelectorAll("button")], d = { ArrowDown: 1, ArrowUp: -1 }[e.key];
+      const all = [...layer.firstChild.querySelectorAll("button:not(:disabled)")], d = { ArrowDown: 1, ArrowUp: -1 }[e.key];
       if (d && all.length) { e.preventDefault(); all[(all.indexOf(document.activeElement) + d + all.length) % all.length].focus(); }
-    } }, m.options.map(o => h("button", { role: "menuitemradio", "aria-checked": String(o.id === m.value), onclick: () => { closeMenu(); m.pick(o.id); } },
+    } }, m.options.map(o => h("button", { role: "menuitemradio", "aria-checked": String(o.id === m.value), disabled: o.disabled, onclick: () => { closeMenu(); m.pick(o.id); } },
       I("check", 14), h("span", { class: "grow" }, o.name, o.sub && h("small", {}, o.sub)), VR.modelLogo(o.logo || "", 16))),
       !m.options.length && h("p", { class: "note" }, "Nothing to choose from."), m.note && h("p", { class: "note" }, m.note));
     m.options.forEach((o, i) => { if (o.id !== m.value) el.children[i].firstChild.classList.add("no"); });
@@ -77,7 +77,7 @@
     const under = at.bottom + 4 + box.height < innerHeight - 8;
     now.style.top = Math.max(8, under ? at.bottom + 4 : at.top - 4 - box.height) + "px";
     now.style.left = Math.max(8, Math.min(m.bare || m.iconOnly ? at.left : at.right - box.width, innerWidth - 8 - box.width)) + "px";
-    if (opening) (now.querySelector("[aria-checked=true]") || now.querySelector("button"))?.focus({ preventScroll: true });
+    if (opening) (now.querySelector("[aria-checked=true]:not(:disabled)") || now.querySelector("button:not(:disabled)"))?.focus({ preventScroll: true });
   }
   document.addEventListener("mousedown", e => { if (S.menu && !e.target.closest(".layer, [aria-haspopup]")) VR.set({ menu: null }); });
 
