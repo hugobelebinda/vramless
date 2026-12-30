@@ -31,8 +31,8 @@
 .flow > div, .dock { max-width: var(--col); margin: 0 auto; padding: 0 24px; width: 100%; }
 .flow > div { padding-top: 20px; padding-bottom: 28px; font-size: var(--text); line-height: 1.6; display: flex; flex-direction: column; gap: 16px; }
 /* the person on the right, the agent on the left */
-.you { align-self: flex-end; max-width: min(78%, 620px); padding: 8px 14px; border-radius: 16px 16px 4px 16px; color: #e3ecfb; background: rgba(146,186,255,.18); border: 1px solid rgba(166,200,255,.28); box-shadow: 0 0 28px rgba(96,152,255,.24); }
-.flow > div > :not(.you) { margin-right: 9%; }
+.you { max-width: min(78%, 620px); padding: 8px 14px; border-radius: 16px 16px 4px 16px; color: #e3ecfb; background: rgba(146,186,255,.18); border: 1px solid rgba(166,200,255,.28); box-shadow: 0 0 28px rgba(96,152,255,.24); }
+.flow > div > * { margin-right: 9%; }
 .tools { display: flex; flex-direction: column; margin-top: -4px; margin-bottom: -4px; }
 .tool { display: flex; align-items: center; gap: 9px; min-height: 28px; font-size: var(--md); color: #d4d4d4; border-radius: var(--r); width: 100%; text-align: left; }
 .tool > svg { color: var(--muted); flex: none; }
@@ -88,9 +88,9 @@ button.tool:hover .name, button.tool[aria-expanded="true"] .name { color: #fff; 
 .file + .diff { border-bottom: 1px solid var(--line); }
 .delta { display: inline-flex; gap: 6px; font-size: var(--sm); flex: none; font-variant-numeric: tabular-nums; }
 .diff { font: 12px/20px var(--mono); color: #b4b4b4; padding: 2px 0 10px; }
-.diff div { display: grid; grid-template-columns: 40px 16px 1fr; }
-.diff div > span { color: var(--faint); text-align: right; user-select: none; }
-.diff div > span + span { text-align: center; }
+.diff > div:not(.remark) { display: grid; grid-template-columns: 40px 16px 1fr; }
+.diff > div > span { color: var(--faint); text-align: right; user-select: none; }
+.diff > div > span + span { text-align: center; }
 .diff code { font: inherit; white-space: pre-wrap; overflow-wrap: anywhere; padding-right: 12px; }
 .diff .p, .diff .m { color: var(--ink); }
 .diff .p { background: var(--add); } .diff .m { background: var(--del); }

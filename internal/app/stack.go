@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
-	"strings"
 	"time"
 )
 
@@ -303,16 +302,16 @@ func (s *server) folderHandler(w http.ResponseWriter, r *http.Request) {
 	answer(w, map[string]string{"folder": folder}, err)
 }
 
-// openHandler opens a page of GitHub or the AWS console in the browser, and
-// nothing else.
+// openHandler opens a web page in the browser: GitHub, the AWS console, or a
+// link the person clicked in an answer. A page only: never a file or a program.
 func (s *server) openHandler(w http.ResponseWriter, r *http.Request) {
 	var in struct{ URL string }
 	if !readJSON(w, r, &in) {
 		return
 	}
 	u, err := url.Parse(in.URL)
-	if err != nil || u.Scheme != "https" || u.User != nil || (u.Host != "github.com" && u.Host != "console.aws.amazon.com" && !strings.HasSuffix(u.Host, ".console.aws.amazon.com")) {
-		writeError(w, http.StatusBadRequest, errors.New("only GitHub and the AWS console open from here"))
+	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.User != nil || u.Hostname() == "" {
+		writeError(w, http.StatusBadRequest, errors.New("only web pages open from here"))
 		return
 	}
 	if s.openURL == nil {

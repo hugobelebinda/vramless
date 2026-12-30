@@ -59,6 +59,7 @@
     t.permissions = s.permissions || [];
     t.metadata = s.metadata || t.metadata || {};
     t.cost = s.cost || 0;
+    t.revert = s.revert || null;
     t.updated = (s.time && s.time.updated) || t.updated || 0;
     t.archived = (s.time && s.time.archived) || 0;
     return t;
@@ -128,7 +129,8 @@
   };
 
   const mapMsg = m => {
-    if (m.type === "user") return { kind: "user", id: m.id, text: m.text || "" };
+    if (m.type === "user") return VR.userMsg(m.id, m);
+    if (m.type === "compaction") return { kind: "compaction", id: m.id, status: m.status, summary: m.summary || "", error: m.error || null, content: [] };
     if (m.type !== "assistant") return null; // idle and anything unknown: ignored
     const count = { reasoning: 0, text: 0 };
     const content = (m.content || []).map(p => {
@@ -137,7 +139,7 @@
         state: { status: p.state.status, input: p.state.input, content: p.state.content || [], metadata: p.state.metadata || null, error: p.state.error } };
       return null;
     }).filter(Boolean);
-    return { kind: "assistant", id: m.id, content, error: m.error || null };
+    return { kind: "assistant", id: m.id, content, error: m.error || null, agent: m.agent, model: m.model || null, tokens: m.tokens || null, time: m.time || {} };
   };
   const loadMessages = async t => {
     const list = (await api.oc(`/session/${t.id}/message`, "?limit=200&order=desc")).data; // newest first
@@ -225,8 +227,8 @@
     return true;
   };
   // The task is on the screen at once, and says what it waits for.
-  VR.sendNewTask = async (text, folder, issue) => {
-    const mine = { id: "sending", folder, step: "Working", msgs: [{ kind: "user", id: "sending", text }], asks: [], running: true, location: { directory: folder } };
+  VR.sendNewTask = async (text, folder, issue, more = {}) => {
+    const mine = { id: "sending", folder, step: "Working", msgs: [{ kind: "user", id: "sending", text, pics: more.pics }], asks: [], running: true, location: { directory: folder } };
     const say = step => { if (mine.step !== step) { mine.step = step; VR.set({}); } };
     VR.set({ sending: mine, newError: null });
     let copy = null;
@@ -259,14 +261,14 @@
       const s = (await api.ocPost("/session", body)).data;
       try {
         if (copy) await api.ocPost(`/session/${s.id}/synthetic`, { text: VR.branchNote(copy.from), description: "Starts from " + copy.from, resume: false });
-        await api.ocPost(`/session/${s.id}/prompt`, { text });
+        await prompt(s.id, directory, text, more);
       } catch (e) { api.ocDelete("/session/" + s.id).catch(() => {}); throw e; } // no empty task is left behind
       const t = takeSession(s);
       t.running = true;
       if (!t.msgs.length) t.msgs = mine.msgs; // until opencode's own are read
       wake(model);
       if (S.sending !== mine) return VR.set({}); // the person went on to something else
-      if (S.drafts.next) { S.drafts[s.id] = S.drafts.next; S.drafts.next = ""; }
+      for (const what of [S.drafts, S.pics, S.picked]) if (what.next) { what[s.id] = what.next; delete what.next; }
       await VR.openTask(s.id);
     } catch (e) {
       spare = copy || spare;
@@ -284,16 +286,97 @@
     } catch (e) { VR.toast(e.message); }
     VR.set({ busy: null });
   };
-  VR.sendPrompt = async (t, text) => {
+  // A message with what goes with it: the files it mentions, and the pictures.
+  const prompt = async (id, dir, text, { pics = [], paths = [] } = {}) => {
+    const files = [...paths.map(m => ({ uri: VR.fileURL(dir, m.path), name: m.path, mention: { start: m.start, end: m.end, text: m.text } })), ...pics.map(p => ({ uri: p.uri, name: p.name }))];
+    try { return await api.ocPost(`/session/${id}/prompt`, files.length ? { text, files } : { text }); }
+    // A mentioned file that isn't in the task's own copy yet: its name goes alone.
+    catch (e) { if (e.status === 400 && paths.length) return prompt(id, dir, text, { pics }); throw e; }
+  };
+  VR.sendPrompt = async (t, text, more) => {
     t.error = null;
+    if (t.revert) { t.msgs = VR.shownMsgs(t); t.revert = null; } // the message takes the place of what was undone
     if (VR.isSettled(S, t)) VR.settle(t, false); // it goes on
     try {
       const m = t.model;
       if (m && m.variant && knownModel(m) && !withEffort(m, m.variant).variant) await useModel(t, withEffort(m)); // chosen when the model had it
-      await api.ocPost(`/session/${t.id}/prompt`, { text });
-    } catch (e) { fail(e); throw e; }
+      await prompt(t.id, dirOf(t), text, more);
+    } catch (e) { fail(e); refreshTask(t); throw e; }
     wake(t.model || S.defaultModel);
   };
+  // The plan is good: Build takes over.
+  VR.startBuilding = async t => {
+    await VR.setAgent(t, "build");
+    if (t.agent === "build") await VR.sendPrompt(t, "The plan is good. Go ahead and build it.").catch(() => {});
+  };
+  // Takes back a message and all that came after it, the changed files too. The text goes back into the box.
+  VR.undo = async (t, m) => {
+    try { t.revert = (await api.ocPost(`/session/${t.id}/revert/stage`, { messageID: m.id, files: true })).data; } catch (e) { return fail(e); }
+    if (!(S.drafts[t.id] || "").trim()) {
+      S.drafts[t.id] = m.text; S.pics[t.id] = m.pics || [];
+      S.picked[t.id] = Object.fromEntries((m.files || []).map(f => [f, true]));
+    }
+    VR.set({});
+    document.querySelector(`[data-key="box-${CSS.escape(t.id)}"]`)?.focus();
+    loadGits([dirOf(t)]); loadChanges(dirOf(t));
+  };
+  VR.redo = async t => {
+    const m = t.msgs[VR.shownMsgs(t).length];
+    try { await api.ocDelete(`/session/${t.id}/revert`); } catch (e) { return fail(e); }
+    t.revert = null;
+    if (m && S.drafts[t.id] === m.text) { S.drafts[t.id] = ""; S.pics[t.id] = []; } // the text Undo put there
+    VR.set({});
+    loadGits([dirOf(t)]); loadChanges(dirOf(t));
+  };
+  VR.compact = async t => { t.compacting = true; VR.set({}); try { await api.ocPost(`/session/${t.id}/compact`); } catch (e) { t.compacting = false; fail(e); } };
+  VR.remarkOn = r => {
+    VR.set({ remark: S.remark && S.remark.file === r.file && S.remark.line === r.line && S.remark.side === r.side ? null : r });
+    requestAnimationFrame(() => requestAnimationFrame(() => document.querySelector("[data-key=remark]")?.focus()));
+  };
+
+  // ---- "@" and pictures
+  let asks = 0;
+  VR.lookFor = async (key, el) => {
+    const word = el.selectionStart === el.selectionEnd && VR.atWord(el.value, el.selectionStart), folder = here(), mine = ++asks;
+    if (!word || !folder || !VR.ocReady()) { if (S.at) VR.set({ at: null }); return; }
+    const was = S.at && S.at.key === key && S.at.start === word.start ? S.at : null;
+    if (was && was.query === word.query) return;
+    S.at = { key, ...word, list: was ? was.list : [], on: 0 };
+    if (!was) await new Promise(r => setTimeout(r, 60)); // more may be typed
+    if (mine !== asks) return;
+    try {
+      const list = (await api.oc("/fs/find", q(folder) + "&limit=8&query=" + encodeURIComponent(word.query))).data || [];
+      if (mine === asks && S.at) VR.set({ at: { ...S.at, list, on: 0 } });
+    } catch { /* it's only a help */ }
+  };
+  VR.pickFile = (key, f) => {
+    const { start, query } = S.at, text = S.drafts[key] || "", path = f.path.replace(/\\/g, "/"), rest = text.slice(start + 1 + query.length), caret = start + path.length + 2;
+    S.drafts[key] = text.slice(0, start) + "@" + path + (/^\s/.test(rest) ? "" : " ") + rest;
+    if (f.type !== "directory") S.picked[key] = { ...S.picked[key], [path]: true }; // a folder's name is enough for the agent
+    asks++;
+    VR.set({ at: null });
+    requestAnimationFrame(() => requestAnimationFrame(() => { const el = document.querySelector(`[data-key="box-${CSS.escape(key)}"]`); if (el) { el.focus(); el.setSelectionRange(caret, caret); } }));
+  };
+  const SIDE = 2000, HEAVY = 3e6, MOST_PICS = 8, ALL = 15e6; // models take no more, Bedrock refuses a heavy picture, and the server a message over 20 MB
+  const readPicture = async file => {
+    const uri = await new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = () => no(r.error); r.readAsDataURL(file); });
+    const img = await createImageBitmap(file), scale = Math.min(1, SIDE / Math.max(img.width, img.height));
+    if (scale === 1 && file.size < HEAVY && /^image\/(png|jpeg|webp|gif)$/.test(file.type)) return uri;
+    const c = h("canvas", { width: Math.max(1, Math.round(img.width * scale)), height: Math.max(1, Math.round(img.height * scale)) }), to = c.getContext("2d");
+    to.fillStyle = "#fff"; to.fillRect(0, 0, c.width, c.height); to.drawImage(img, 0, 0, c.width, c.height);
+    const png = c.toDataURL("image/png");
+    return png.length < HEAVY ? png : c.toDataURL("image/jpeg", .85);
+  };
+  VR.addPictures = async (key, files) => {
+    const all = files.filter(f => /^image\//.test(f.type));
+    if (!all.length) return VR.toast("Only pictures can be added. Type @ to mention a file of the project.");
+    for (const f of all) {
+      if ((S.pics[key] || []).length >= MOST_PICS) { VR.toast(`${MOST_PICS} pictures are the most for one message`); break; }
+      try { const uri = await readPicture(f), sum = (S.pics[key] || []).reduce((n, p) => n + p.uri.length, uri.length); if (sum > ALL) { VR.toast("These pictures are too large for one message"); break; } S.pics[key] = [...(S.pics[key] || []), { name: f.name || "Picture", uri }]; } catch { VR.toast(`Couldn't read ${f.name || "the picture"}`); }
+      VR.set({});
+    }
+  };
+
   // Checks a task off, or takes it up again. opencode keeps it (an archived session).
   VR.settle = async (t, on) => {
     const before = [t.archived, t.metadata], metadata = { ...t.metadata, vramless: { ...(t.metadata || {}).vramless, active: !on } };
@@ -439,6 +522,7 @@
       if (e.type === "permission.asked" && !t && !S.children[id]) taskOf(id).then(o => o && loadAsks(dirOf(o)).then(() => VR.set({})), () => {});
       if (ENDS.includes(e.type)) { if (t) (shown ? refreshTask(t) : loadGits([dirOf(t)])).then(() => giveBranch(t)); loadUsage(); } // the conversation and the changes come back whole
       else if (shown && e.type === "session.step.ended") loadMessages(t).then(() => VR.set({}), () => {}); // heals an event lost during a fetch
+      if (t && /^session\.(compaction\.(ended|failed)|revert\.(committed|cleared))$/.test(e.type) && shown) loadMessages(t).then(() => VR.set({}), () => {});
       if (e.type === "vcs.branch.updated") loadGits();
       if (e.type === "model.updated" && here() && e.location && VR.sameFolder(e.location.directory, here())) loadModels(here());
       if (t && e.type === "session.tool.success") changesSoon(dirOf(t));

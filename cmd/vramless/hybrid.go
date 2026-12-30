@@ -85,7 +85,7 @@ func resolveHybrid(cat *catalog.Catalog, cfg *config.Config, stack config.Stack)
 // entry or API.
 func hybridModel(h frontierUse) *opencode.Model {
 	m := &opencode.Model{ID: hybridServedName(h.name), DisplayName: h.name + " via " + h.provider() + " (Vramless)",
-		Context: h.fb.Context, Output: h.fb.MaxOutput, Efforts: effortsOf(h.fb.Efforts)}
+		Context: h.fb.Context, Output: h.fb.MaxOutput, Efforts: effortsOf(h.fb.Efforts), Images: !h.fb.NoImages}
 	if h.api != nil {
 		m.Context, m.Output, m.Efforts = h.api.Context, h.api.MaxOutput, nil
 	}

@@ -138,7 +138,7 @@ func TestServerRefusesAnotherHost(t *testing.T) {
 	}
 	// The security headers are on every answer, refusals included.
 	for key, want := range map[string]string{
-		"Content-Security-Policy": "default-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'",
+		"Content-Security-Policy": "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'",
 		"X-Content-Type-Options":  "nosniff",
 		"Referrer-Policy":         "no-referrer",
 		"Cache-Control":           "no-store",

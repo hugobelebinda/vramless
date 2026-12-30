@@ -5,54 +5,12 @@
   const EDITS = ["edit", "write", "patch", "multiedit"];
   const ICON = { read: "eye", edit: "edit", write: "edit", patch: "edit", multiedit: "edit", grep: "search", glob: "search", search: "search", code_search: "search", websearch: "search", webfetch: "external", shell: "terminal", bash: "terminal", subagent: "agents" };
 
-  // ---- the agent's text: paragraphs, fenced code, inline code, bold, "- " lists.
-  // DOM-built; links stay plain text. Server text only ever goes in as text nodes.
-  const inline = s => {
-    const out = [], re = /(\*\*[^*]+\*\*|`[^`]+`)/g;
-    let last = 0, m;
-    while ((m = re.exec(s))) {
-      if (m.index > last) out.push(s.slice(last, m.index));
-      const tok = m[0];
-      out.push(tok.startsWith("**") ? h("b", {}, tok.slice(2, -2)) : h("code", {}, tok.slice(1, -1)));
-      last = m.index + tok.length;
-    }
-    if (last < s.length) out.push(s.slice(last));
-    return out;
-  };
-  const renderText = VR.renderText = text => {
-    const lines = String(text || "").replace(/\r/g, "").split("\n"), out = [];
-    let i = 0;
-    while (i < lines.length) {
-      const line = lines[i];
-      if (line.trim() === "") { i++; continue; }
-      if (line.startsWith("```")) { // a fenced code block
-        const body = [];
-        for (i++; i < lines.length && !lines[i].startsWith("```"); i++) body.push(lines[i]);
-        i++;
-        out.push(h("pre", {}, body.join("\n")));
-        continue;
-      }
-      const mark = /^\s*(?:[-*]|(\d+)[.)]) +/, first = line.match(mark);
-      if (first) { // a list
-        const items = [];
-        for (; i < lines.length && mark.test(lines[i]); i++) items.push(h("li", {}, inline(lines[i].replace(mark, ""))));
-        out.push(h(first[1] ? "ol" : "ul", {}, items));
-        continue;
-      }
-      const head = line.match(/^#{1,6} (.*)/);
-      if (head) { out.push(h("p", {}, h("b", {}, inline(head[1])))); i++; continue; }
-      const para = []; // a paragraph of plain lines
-      for (; i < lines.length && lines[i].trim() !== "" && !lines[i].startsWith("```") && !/^(\s*([-*]|\d+[.)]) +|#{1,6} )/.test(lines[i]); i++) para.push(lines[i]);
-      out.push(h("p", {}, inline(para.join("\n"))));
-    }
-    return out;
-  };
-
   const MOST = 400; // lines of one result; the rest is counted
-  // Numbered lines: of a file, or of a change.
-  const lines = list => h("div", { class: "diff" }, list.slice(0, MOST).map(l =>
-    h("div", { class: l.k === "+" ? "p" : l.k === "-" ? "m" : "" },
-      h("span", {}, l.k === "-" ? l.old : l.now), h("span", {}, l.k === "-" ? "−" : l.k), h("code", {}, l.text))));
+  // Numbered lines, of a file or of a change, in the colors of its language. on is what a click on one does.
+  const rows = (list, lang, on, under) => list.slice(0, MOST).map(l => [
+    h("div", { class: (l.k === "+" ? "p" : l.k === "-" ? "m" : "") + (on ? " can" : ""), title: on && "Comment on this line", onclick: on && (() => { if (getSelection().isCollapsed) on(l); }) },
+      h("span", {}, l.k === "-" ? l.old : l.now), h("span", {}, l.k === "-" ? "−" : l.k), h("code", {}, VR.painted(l.text, lang))), under && under(l)]);
+  const lines = (list, lang) => h("div", { class: "diff" }, rows(list, lang));
   const more = n => n > MOST && h("div", { class: "more" }, `${n - MOST} more lines`);
   // Output: the command stands out, places in files line up, passed checks are green.
   function output(all) {
@@ -71,8 +29,8 @@
         I(r.error != null ? "x" : ICON[p.name] || "file", 14), h("span", { class: "name cut" }, verb, what && " ", what && h("code", {}, what)),
         d ? VR.delta(d.a, d.d) : r.detail && h("span", { class: "faint", style: "white-space:nowrap" }, r.detail), h("span", { class: "turn" }, I("chevron-right", 13))),
       open && h("div", { class: "result", tabindex: 0, role: "region", "aria-label": verb + " " + what, "data-scroll": "result-" + p.id },
-        r.error != null ? h("pre", {}, r.error) : r.files ? r.files.map(f => { const l = VR.parsePatch(f.patch); return [r.files.length > 1 && h("pre", {}, h("b", {}, VR.relPath(f.file, dir))), lines(l), more(l.length)]; })
-          : r.lines ? [lines(r.lines), more(r.lines.length)] : r.out && r.out.length ? [output(r.out), more(r.out.length)] : h("pre", {}, running ? "Working" : "Nothing to show")));
+        r.error != null ? h("pre", {}, r.error) : r.files ? r.files.map(f => { const l = VR.parsePatch(f.patch); return [r.files.length > 1 && h("pre", {}, h("b", {}, VR.relPath(f.file, dir))), lines(l, VR.langOf(f.file)), more(l.length)]; })
+          : r.lines ? [lines(r.lines, VR.langOf((p.state.input || {}).path || (p.state.input || {}).filePath)), more(r.lines.length)] : r.out && r.out.length ? [output(r.out), more(r.out.length)] : h("pre", {}, running ? "Working" : "Nothing to show")));
   }
 
   // What went wrong with the model, in opencode's own words.
@@ -92,33 +50,52 @@
     return seen.text;
   }
 
+  // What the person wrote, on the right, with its pictures. Undo takes it back, and all that came after it.
+  const said = (t, m, can) => h("div", { class: "said" },
+    h("div", { class: "you" }, m.pics && m.pics.length > 0 && VR.still(m.id + m.pics.length, "div", { class: "pics" }, () => m.pics.map(p => h("img", { src: p.uri, alt: p.name, title: p.name, onclick: e => e.currentTarget.classList.toggle("big") }))), m.text),
+    can && [VR.copyBtn("Copy the message", m.text), VR.iconBtn("undo", "Undo from here: takes back this message and the changes after it", () => VR.undo(t, m))]);
+  // The conversation was summed up, to make room. The line opens to show the summary.
+  function summed(m) {
+    const open = !!S.toolOpen[m.id], failed = m.status === "failed";
+    return h("div", { class: "call" }, h("button", { class: "tool", "aria-expanded": String(open), onclick: () => VR.set({ toolOpen: { ...S.toolOpen, [m.id]: !open }, hold: true }) },
+      I(failed ? "x" : "compact", 14), h("span", { class: "name cut" }, failed ? "Couldn't sum up the conversation" : "Summed up the conversation, to make room"), h("span", { class: "turn" }, I("chevron-right", 13))),
+    open && h("div", { class: "result", tabindex: 0, role: "region", "aria-label": "The summary", "data-scroll": "result-" + m.id }, failed ? h("pre", {}, (m.error || {}).message || "Try again.") : h("div", { class: "msg pad" }, VR.renderText(m.summary))));
+  }
+
   // The conversation, oldest first. Consecutive tool lines are one group.
   function flow(t) {
-    const out = [];
+    const out = [], msgs = VR.shownMsgs(t), undone = VR.undone(t);
     const waits = t.asks[0] && t.asks[0].source;
-    let tools = null, openText = false;
+    let tools = null, openText = false, answer = null;
     const add = el => { tools = null; out.push(el); };
-    for (const m of t.msgs) {
-      if (m.kind === "user") { add(h("div", { class: "you" }, m.text)); continue; }
+    const foot = () => { if (answer) add(h("div", { class: "by" }, VR.copyBtn("Copy the answer", answer.text))); answer = null; };
+    for (const m of msgs) {
+      if (m.kind === "user") { foot(); add(said(t, m, !t.running && t.id !== "sending")); continue; }
+      if (m.kind === "compaction") { if (m.status !== "running") { foot(); add(summed(m)); } continue; }
       for (const p of m.content) {
         if (p.type === "reasoning" || (waits && p.id === waits.id)) continue; // reasoning is one line at the end; the card shows what waits
-        if (p.type === "text") { openText = openText || p.open; if (p.text.trim()) add(h("div", { class: "msg" }, renderText(p.text))); continue; }
+        if (p.type === "text") { openText = openText || p.open; if (p.text.trim()) { add(VR.still(p.text, "div", { class: "msg" }, () => VR.renderText(p.text))); answer = { m, text: p.text }; } continue; }
         if (!tools) out.push(tools = h("div", { class: "tools" }));
         tools.append(toolRow(t, p));
       }
       if (m.error) add(problem(m.error));
     }
-    const last = t.msgs[t.msgs.length - 1];
-    if (t.error && !(last && last.error)) add(problem(t.error));
+    if (!t.running) foot();
+    const last = msgs[msgs.length - 1];
+    if (t.error && !undone && !(last && last.error)) add(problem(t.error));
     // While the agent runs: what it thinks. The light moves over it when nothing else moves.
-    const movingTool = t.msgs.some(m => m.content && m.content.some(p => p.type === "tool" && ["streaming", "running"].includes(p.state.status)));
-    if (t.running && !t.asks.length && !openText) {
+    const movingTool = msgs.some(m => m.content && m.content.some(p => p.type === "tool" && ["streaming", "running"].includes(p.state.status)));
+    if (t.compacting) add(h("div", { class: "working" }, h("span", { class: "name" }, "Summing up the conversation")));
+    else if (t.running && !t.asks.length && !openText) {
       const thinks = t.retry ? "" : thought(t);
       if (thinks) add(h("div", { class: "thought" + (movingTool ? "" : " working") + (seen.turn ? " turned" : ""), title: thinks }, I("brain", 15), h("span", { class: "name" }, thinks)));
       else if (!movingTool) add(h("div", { class: "working" }, h("span", { class: "name" }, t.retry ? VR.retryText(t) : t.step || "Working")));
     }
     if ((!t.running || t.asks.length) && S.changes.length) add(h("button", { class: "changed", onclick: () => VR.set({ panel: "changes" }) },
       h("span", { class: "grow" }, S.changes.length === 1 ? "1 file changed" : S.changes.length + " files changed"), VR.delta(...total(S.changes)), I("chevron-right", 14)));
+    if (VR.planned(t)) add(h("div", { class: "row" }, h("button", { class: "btn primary", title: "Switches to Build and goes on", onclick: () => VR.startBuilding(t) }, "Start building"), h("span", { class: "faint", style: "font-size:var(--sm)" }, "or say what to change in the plan")));
+    if (undone) add(h("div", { class: "undone" }, I("undo", 14), h("span", { class: "grow" }, undone.n === 1 ? "Undone. " : `${undone.n} messages undone. `, undone.kept ? "The files couldn't be put back: look at the changes." : undone.files ? `${undone.files === 1 ? "1 file" : undone.files + " files"} put back.` : "No files had changed.",
+      h("span", { class: "faint" }, " What a command did outside these files stays.")), h("button", { class: "btn small", onclick: () => VR.redo(t) }, "Redo")));
     return h("div", { class: "flow", "data-scroll": "flow-" + t.id }, h("div", {}, out));
   }
 
@@ -170,47 +147,94 @@
       m => own(m) ? "Your GPU" : bed(m) ? "Amazon Bedrock, on your AWS bill" + (bed(m).ready ? "" : ". Needs a request to AWS") : "Frontier model", m => (own(m) || {}).brand)),
     ...g.opencode.map(option("opencode", () => null, m => m.providerID === "opencode" ? "Hosted by opencode: your code leaves this computer" : (m.providerName || m.providerID) + ", from your opencode settings", () => null))];
   }
+  // The pictures that go with the message. It is always there, so that the text under it keeps the caret.
+  const strip = (key, pics, blind) => h("div", { class: "strip" }, pics.map((p, i) => h("div", { class: "pic" }, VR.still(p.uri, "div", {}, () => h("img", { src: p.uri, alt: p.name })), h("button", { "aria-label": "Remove " + p.name, title: "Remove", onclick: () => { S.pics[key] = pics.filter((_, n) => n !== i); VR.set({}); } }, I("x", 11)))),
+    blind && h("p", { class: "err" }, blind + " can't read pictures. Choose a model that can, or remove them."));
+  // The files "@" offers, over the box.
+  function files(key) {
+    const at = S.at;
+    if (!at || at.key !== key || !at.list.length) return null;
+    return h("div", { class: "files", role: "listbox", "aria-label": "Files" }, at.list.map((f, i) => { const parts = f.path.replace(/[\\/]+$/, "").split(/[\\/]/), name = parts.pop(); return h("button", { role: "option", tabindex: -1, "aria-selected": String(i === at.on), class: i === at.on ? "on" : "", title: f.path, onclick: () => VR.pickFile(key, f) }, I(f.type === "directory" ? "folder" : "file", 14), h("span", { class: "cut" }, name), h("span", { class: "grow cut faint" }, parts.join("/"))); }));
+  }
   function box(t, key, placeholder, onSend, under) {
     const value = S.drafts[key] || "", agent = t ? t.agent || "build" : S.newAgent, model = t ? t.model || S.defaultModel : VR.newModel(), who = VR.answers(S, model);
+    const pics = S.pics[key] || [], blind = pics.length && model && S.models.length && !VR.seesPictures(S, model) ? who.text : null, ready = (value.trim() || pics.length) && onSend && !blind;
     const go = async () => {
-      const text = (S.drafts[key] || "").trim();
-      if (!text || !onSend) return;
-      S.drafts[key] = ""; // at once: a second Enter must not send it twice
+      const text = (S.drafts[key] || "").trim(), mine = S.pics[key] || [], picked = S.picked[key];
+      if (!(text || mine.length) || !onSend || blind) return;
+      S.drafts[key] = ""; S.pics[key] = []; S.picked[key] = null; S.at = null; // at once: a second Enter must not send it twice
       VR.set({});
-      try { await onSend(text); }
-      catch { if (!S.drafts[key]) S.drafts[key] = text; } // the caller shows the error; the text comes back
+      try { await onSend(text, { pics: mine, paths: VR.mentions(text, Object.keys(picked || {})) }); }
+      catch { if (!S.drafts[key]) { S.drafts[key] = text; S.picked[key] = picked; } if (!(S.pics[key] || []).length) S.pics[key] = mine; } // the caller shows the error; the message comes back
       VR.set({});
     };
     const effort = t ? (t.model && t.model.variant) || "default" : S.prefs.effort;
     const access = t ? VR.accessOf(t.permissions) : S.prefs.access;
-    return [h("div", { class: "box" },
+    const look = el => VR.lookFor(key, el);
+    return [h("div", { class: "box" }, strip(key, pics, blind),
       h("textarea", { rows: 1, "data-key": "box-" + key, "aria-label": "Message", placeholder, value,
-        oninput: e => { S.drafts[key] = e.target.value; VR.set({}); },
-        onkeydown: e => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); go(); } } }),
+        oninput: e => { S.drafts[key] = e.target.value; look(e.target); VR.set({}); },
+        onclick: e => look(e.currentTarget),
+        onpaste: e => { const c = e.clipboardData, all = [...c.files]; if (all.length && !c.types.includes("text/plain")) { e.preventDefault(); VR.addPictures(key, all); } },
+        onkeydown: e => {
+          if (e.isComposing) return;
+          if (S.at && S.at.key === key && S.at.list.length) {
+            const n = S.at.list.length, step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
+            if (step) { e.preventDefault(); return VR.set({ at: { ...S.at, on: (S.at.on + step + n) % n } }); }
+            if (e.key === "Enter" || e.key === "Tab") { e.preventDefault(); return VR.pickFile(key, S.at.list[S.at.on]); }
+            if (e.key === "Escape") { e.stopPropagation(); return VR.set({ at: null }); }
+          }
+          if (/^(Arrow(Left|Right)|Home|End)$/.test(e.key)) { const el = e.currentTarget; requestAnimationFrame(() => look(el)); }
+          if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); go(); }
+        } }),
       h("div", { class: "tools-row" },
         VR.seg("Mode", [["build", "Build"], ["plan", "Plan"]], agent, v => VR.setAgent(t, v)), h("span", { class: "grow" }),
         VR.menu({ key: "model", label: "Model", title: who.why, who: true, text: who.text, aside: who.now && who.now + " for now", logo: who.logo, value: idOf(model),
           options: modelOptions(),
           pick: v => { const m = S.models.find(x => idOf(x) === v); VR.setModel(t, { providerID: m.providerID, id: m.id }); } }),
-        t && t.running && !t.asks.length && !value.trim() ? h("button", { class: "send", "aria-label": "Stop", title: "Stop the agent", onclick: () => VR.stopTask(t) }, I("stop", 16))
-          : h("button", { class: "send", "aria-label": "Send", title: "Send (Enter)", disabled: !value.trim() || !onSend, onclick: go }, I("arrow-up", 16)))),
+        t && t.running && !t.asks.length && !value.trim() && !pics.length ? h("button", { class: "send", "aria-label": "Stop", title: "Stop the agent", onclick: () => VR.stopTask(t) }, I("stop", 16))
+          : h("button", { class: "send", "aria-label": "Send", title: "Send (Enter)", disabled: !ready, onclick: go }, I("arrow-up", 16))), files(key)),
       h("div", { class: "under" }, VR.effortMenu(model, effort, v => VR.setEffort(t, v)), VR.accessMenu(true, access, v => VR.setAccess(t, v)), under)];
+  }
+  // A picture dropped anywhere on the conversation goes into its box.
+  const drop = key => e => { const all = [...e.dataTransfer.files]; if (all.length) { e.preventDefault(); VR.addPictures(key, all); } };
+  // How full the model's memory is, and the way to make room.
+  function room(t) {
+    const c = VR.contextOf(S, t), pc = c && Math.round(100 * c.share);
+    return c && VR.menu({ key: "context", label: "Context", title: `The conversation fills ${pc}% of what the model can hold`, bare: true, ring: c.share, text: pc + "%", value: null,
+      options: [{ id: "compact", name: "Compact the conversation", sub: "The agent sums it up and goes on from the summary", disabled: t.running || !!t.compacting }], pick: () => VR.compact(t),
+      note: `${VR.tokens(c.used)} of ${VR.tokens(c.limit)} tokens. When it is nearly full, opencode does this by itself.` });
   }
 
   // ---- the right panel
+  const patches = new Map(); // read once: the panel is drawn with every word of the agent
+  const parsed = patch => { let l = patches.get(patch); if (!l) { if (patches.size > 200) patches.clear(); patches.set(patch, l = VR.parsePatch(patch)); } return l; };
+  // A comment on a line of the changes. It goes to the agent as a message.
+  function remark(r) {
+    const close = () => { S.drafts.remark = ""; VR.set({ remark: null }); };
+    const send = async () => {
+      const text = (S.drafts.remark || "").trim(), t = S.tasks[S.open];
+      if (!text || !t) return;
+      close();
+      try { await VR.sendPrompt(t, VR.remarkText(r, text)); } catch { S.drafts.remark = text; VR.set({ remark: r }); }
+    };
+    return h("div", { class: "remark" }, h("textarea", { class: "field", rows: 2, "data-key": "remark", "aria-label": `Comment on line ${r.line}`, placeholder: "What should change here?", value: S.drafts.remark || "", oninput: e => { S.drafts.remark = e.target.value; },
+      onkeydown: e => { if (e.isComposing) return; if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); } else if (e.key === "Escape") { e.stopPropagation(); close(); } } }),
+    h("div", { class: "row" }, h("button", { class: "btn small plain", onclick: close }, "Cancel"), h("button", { class: "btn small primary", onclick: send }, "Send to the agent")));
+  }
   function changes() {
     if (!S.changes.length) return h("p", { class: "note", style: "padding:10px 18px" }, "No changes yet.");
     return S.changes.map(f => {
-      const shut = !!S.closed[f.file], l = shut ? [] : VR.parsePatch(f.patch), at = f.file.split("/");
+      const shut = !!S.closed[f.file], l = shut ? [] : parsed(f.patch), mine = S.remark && S.remark.file === f.file ? S.remark : null, at = f.file.split("/");
       return [h("button", { class: "file", "aria-expanded": String(!shut), title: f.file, onclick: () => VR.set({ closed: { ...S.closed, [f.file]: !shut } }) },
         h("span", { class: "faint" }, I(shut ? "chevron-right" : "chevron-down", 13)), h("span", { class: "grow cut" }, at.pop(), h("span", { class: "faint" }, "  " + at.join("/"))), VR.delta(f.additions || 0, f.deletions || 0)),
-        !shut && (l.length ? lines(l) : h("p", { class: "note", style: "padding:0 18px 10px" }, f.additions || f.deletions ? "Too large to show." : "No lines to show.")), !shut && more(l.length)];
+        !shut && (l.length ? VR.still(f.patch + "\0" + (mine ? mine.side + mine.line : ""), "div", { class: "diff" }, () => rows(l, VR.langOf(f.file), x => VR.remarkOn({ file: f.file, side: x.k, line: x.k === "-" ? x.old : x.now, code: x.text }), x => mine && x.k === mine.side && (x.k === "-" ? x.old : x.now) === mine.line && remark(mine))) : h("p", { class: "note", style: "padding:0 18px 10px" }, f.additions || f.deletions ? "Too large to show." : "No lines to show.")), !shut && more(l.length)];
     });
   }
   const note = text => h("p", { class: "note", style: "padding:10px 18px" }, text);
   function pull(t) {
     const p = VR.pullOf(S, t), gh = S.github, project = VR.projectOf(S, t);
-    if (p) return h("div", { class: "pad" }, h("div", {}, VR.prState(p), h("h2", {}, p.title), h("div", { class: "faint" }, h("button", { class: "quiet", title: "Open on GitHub", onclick: () => VR.openPage(p.url) }, "#" + p.n), ` · ${p.branch} into ${p.into}`)), p.body && h("div", { class: "msg muted" }, renderText(p.body)), h("div", {}, p.checks.map(VR.check)),
+    if (p) return h("div", { class: "pad" }, h("div", {}, VR.prState(p), h("h2", {}, p.title), h("div", { class: "faint" }, h("button", { class: "quiet", title: "Open on GitHub", onclick: () => VR.openPage(p.url) }, "#" + p.n), ` · ${p.branch} into ${p.into}`)), p.body && h("div", { class: "msg muted" }, VR.renderText(p.body)), h("div", {}, p.checks.map(VR.check)),
       p.state === "open" && h("div", { class: "row" }, VR.mergeButton(p), h("span", { class: "faint" }, p.review)));
     if (!gh) return note("Asking GitHub…");
     if (gh.problem) return [note(gh.problem), h("div", { style: "padding:0 8px" }, VR.githubFix(gh))];
@@ -233,8 +257,9 @@
       project: VR.base(VR.projectOf(S, t) || VR.dirOf(t)), title: VR.titleOf(t), mark: VR.prMark(VR.pullOf(S, t)),
       toggle: [VR.statusOf(t) === "idle" && (VR.isSettled(S, t) ? VR.iconBtn("undo", "Take this task up again", () => VR.settle(t, false)) : VR.iconBtn("check", "Settle this task", () => VR.settle(t, true))),
         VR.iconBtn("panel-right", S.panel ? "Hide the changes" : "Show the changes", () => VR.set({ panel: S.panel ? null : "changes" }), !!S.panel)],
-      body: h("div", { class: "chat glow" }, glance(t), flow(t), h("div", { class: "dock" }, ask(t),
-        box(t, t.id, "Ask for a change", v => VR.sendPrompt(t, v), [
+      body: h("div", { class: "chat glow", ondrop: drop(t.id) }, glance(t), flow(t), h("div", { class: "dock" }, ask(t),
+        box(t, t.id, "Ask for a change", (v, more) => VR.sendPrompt(t, v, more), [
+          room(t),
           S.panel && branch && h("span", {}, I("git-branch", 13), h("span", { class: "cut", title: branch }, branch)), h("span", { class: "grow" }),
           h("button", { class: "num", title: u ? `${Math.round(u.minutes)} min of GPU` + (u.frontier == null ? "" : ` and ${VR.usd(u.frontier)} of frontier tokens`) : "What this task cost", onclick: () => VR.openUsage() }, cost == null ? "Usage" : VR.usd(cost))]))),
       panel: S.panel && h("aside", { class: "panel", "aria-label": "Changes and pull request" }, h("div", { class: "tabs" }, tab("changes", "Changes"), tab("pr", "Pull request"), h("span", { class: "grow" }),
@@ -245,16 +270,16 @@
 
   // A new task on its way, drawn as the task it becomes: what is typed meanwhile goes along.
   const sending = t => ({ project: VR.base(t.folder), title: "New task",
-    body: h("div", { class: "chat glow" }, h("aside", { class: "glance none" }), flow(t), h("div", { class: "dock" }, ask(t), box(null, "next", "Ask for a change", null, [h("span", { class: "grow" })]))) });
+    body: h("div", { class: "chat glow", ondrop: drop("next") }, h("aside", { class: "glance none" }), flow(t), h("div", { class: "dock" }, ask(t), box(null, "next", "Ask for a change", null, [h("span", { class: "grow" })]))) });
 
   VR.views.new = () => {
     if (S.sending) return sending(S.sending);
-    const h1 = h("h1", {}, "What should we work on?"), page = (...kids) => ({ title: "New task", body: h("div", { class: "body glow", "data-scroll": "new" }, h("div", { class: "start" }, h1, kids)) });
+    const h1 = h("h1", {}, "What should we work on?"), page = (...kids) => ({ title: "New task", body: h("div", { class: "body glow", "data-scroll": "new", ondrop: drop("new") }, h("div", { class: "start" }, h1, kids)) });
     if (!S.projects.length) return page(h("div", { style: "display:flex;justify-content:center" }, S.addProject.show ? VR.projectForm() : h("button", { class: "btn primary", disabled: S.picking, onclick: () => VR.pickProject() }, S.picking && h("span", { class: "spin" }), "Add a project")));
     const folder = S.project || S.projects[0], home = S.info && S.info.home, gh = S.github;
     const issues = ((gh && !gh.problem && gh.issues) || []).filter(i => !VR.taskOfIssue(S, i)).slice(0, 3);
     return page(
-      h("div", { class: "dock" }, VR.needsOpencode(), box(null, "new", "Describe a change or a bug", v => VR.sendNewTask(v, folder), [
+      h("div", { class: "dock" }, VR.needsOpencode(), box(null, "new", "Describe a change or a bug", (v, more) => VR.sendNewTask(v, folder, null, more), [
         h("span", { class: "grow" }), VR.menu({ key: "project", label: "Project", icon: "folder", bare: true, value: folder, options: S.projects.map(x => ({ id: x, name: VR.base(x), sub: VR.shortPath(x, home) })), pick: VR.openNew })]),
         S.newError && h("p", { class: "err" }, S.newError)),
       issues.length > 0 && h("section", { class: "sect" }, h("p", { class: "faint", style: "font-size:var(--sm)" }, "Or start from an issue"), h("div", { class: "list" }, issues.map(i => h("button", { class: "pick", disabled: S.busy === "issue", onclick: () => VR.fromIssue(i) }, I("issue", 14), h("span", { class: "grow cut" }, i.title), h("span", { class: "faint" }, `${i.repo.split("/")[1]} #${i.n}`))))));

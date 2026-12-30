@@ -434,3 +434,70 @@ test("the efforts are the model's own", () => {
   const text = (i, value) => VR.effortText(VR.effortsOf(models, m(i)), value);
   same([text(0, "xhigh"), text(1, "none"), text(1, "medium"), text(0, "none")], ["Extra high effort", "No thinking", "Default effort", "Default effort"]);
 });
+
+test("a message keeps its pictures and the files it mentions", () => {
+  same(VR.userMsg("m1", { text: "See @a.js", files: [{ data: "AAAA", mime: "image/png", name: "x.png" }, { data: "", mime: "text/plain", name: "a.js", mention: { start: 4, end: 9, text: "@a.js" } }] }),
+    { kind: "user", id: "m1", text: "See @a.js", pics: [{ name: "x.png", uri: "data:image/png;base64,AAAA" }], files: ["a.js"] });
+  same(VR.userMsg("m2", {}), { kind: "user", id: "m2", text: "", pics: [], files: [] });
+});
+
+test("undo hides a message and what follows until it comes back or is replaced", () => {
+  const edit = { type: "tool", id: "c", name: "edit", state: { status: "completed", input: {}, content: [], metadata: { files: [{ additions: 2, deletions: 1 }] } } };
+  const fresh = () => { const s = VR.newState(); s.tasks.s = { id: "s", asks: [], syncedAt: 0, msgs: [{ kind: "user", id: "u1", text: "a" }, { kind: "assistant", id: "a1", content: [] }, { kind: "user", id: "u2", text: "b" }, { kind: "assistant", id: "a2", content: [edit] }] }; return s; };
+  const s = fresh(), t = s.tasks.s, ev = (type, data) => VR.applyEvent(s, { type, created: 9, data: { sessionID: "s", ...data } });
+  assert.equal(VR.undone(t), null);
+  ev("session.revert.staged", { revert: { messageID: "u2", files: [{ file: "x" }] } });
+  same(VR.shownMsgs(t).map(m => m.id), ["u1", "a1"]);
+  same(VR.undone(t), { n: 1, files: 1, kept: false });
+  t.revert = { messageID: "u2", files: [] };
+  assert.equal(VR.undone(t).kept, true, "files had changed and none came back");
+  ev("session.revert.cleared", {});
+  assert.equal(VR.shownMsgs(t).length, 4);
+  ev("session.revert.staged", { revert: { messageID: "u2" } });
+  ev("session.revert.committed", { to: "u2" });
+  same(t.msgs.map(m => m.id), ["u1", "a1"]);
+  t.revert = { messageID: "gone" };
+  assert.equal(VR.shownMsgs(t).length, 2, "a message that isn't there hides nothing");
+});
+
+test("how full the conversation is", () => {
+  const s = VR.newState(), big = { providerID: "v", id: "big", limit: { context: 1000000 } }, small = { providerID: "v", id: "small", limit: { context: 100000 } };
+  s.models = [big, small, { providerID: "v", id: "unknown" }];
+  const answer = (id, input) => ({ kind: "assistant", id, content: [], model: { providerID: "v", id: "small" }, tokens: { input, output: 500, reasoning: 100, cache: { read: 9000, write: 400 } } });
+  const t = { msgs: [answer("a1", 40000), { kind: "assistant", id: "a2", content: [], tokens: null }], model: { providerID: "v", id: "small" } };
+  same(VR.contextOf(s, t), { used: 50000, limit: 100000, share: .5 });
+  same(VR.contextOf(s, { ...t, model: { providerID: "v", id: "big" } }), { used: 50000, limit: 1000000, share: .05 });
+  assert.equal(VR.contextOf(s, { ...t, model: { providerID: "v", id: "unknown" } }), null);
+  assert.equal(VR.contextOf(s, { ...t, msgs: [...t.msgs, { kind: "compaction", status: "completed", content: [] }] }), null, "not known right after a summary");
+  assert.equal(VR.contextOf(s, { ...t, msgs: [...t.msgs, { kind: "compaction", status: "failed", content: [] }] }).used, 50000);
+  same([950, 42010, 1000000, 1550000].map(VR.tokens), ["950", "42k", "1M", "1.6M"]);
+});
+
+test("the files @ offers and the ones a text mentions", () => {
+  same(VR.atWord("see @src/to", 11), { start: 4, query: "src/to" });
+  same(VR.atWord("@", 1), { start: 0, query: "" });
+  assert.equal(VR.atWord("me@home", 7), null);
+  assert.equal(VR.atWord("@a b", 4), null);
+  same(VR.mentions("in @a.json and @a.js, or @b.js", ["a.js", "b.js", "c.js"]), [{ path: "a.js", start: 15, end: 20, text: "@a.js" }, { path: "b.js", start: 25, end: 30, text: "@b.js" }]);
+  assert.equal(VR.mentions("see @a.js.", ["a.js"]).length, 1, "the end of a sentence");
+  assert.equal(VR.fileURL("C:\\work\\my shop\\", "src/a#b.js"), "file:///C:/work/my%20shop/src/a%23b.js");
+  assert.equal(VR.fileURL("/w/shop", "a.js"), "file:///w/shop/a.js");
+});
+
+test("Start building is offered once the plan is there", () => {
+  const plan = { kind: "assistant", id: "a", agent: "plan", content: [{ type: "text", text: "Do it" }] }, t = { agent: "plan", running: false, asks: [], msgs: [{ kind: "user", id: "u", text: "x" }, plan] };
+  assert.equal(VR.planned(t), true);
+  for (const other of [{ agent: "build" }, { running: true }, { asks: [{}] }, { msgs: [t.msgs[0]] }, { msgs: [...t.msgs, t.msgs[0]] }, { revert: { messageID: "u" } }, { msgs: [{ ...plan, error: {} }] }, { msgs: [{ ...plan, agent: "build" }] }, { msgs: [] }])
+    assert.equal(VR.planned({ ...t, ...other }), false, JSON.stringify(other));
+});
+
+test("a comment on a line names the file, the line and the code", () => {
+  assert.equal(VR.remarkText({ file: "src/a.js", line: 3, side: "+", code: "  let a;" }, "Why?"), "src/a.js:3\n> let a;\n\nWhy?");
+  assert.equal(VR.remarkText({ file: "a.js", line: 3, side: "-", code: "" }, "Keep it"), "a.js:3 (a line you removed)\n> (an empty line)\n\nKeep it");
+});
+
+test("which models read pictures", () => {
+  const s = VR.newState();
+  s.models = [{ providerID: "v", id: "a", capabilities: { input: ["text", "image"] } }, { providerID: "v", id: "b", capabilities: { input: ["text"] } }, { providerID: "v", id: "c" }];
+  same(["a", "b", "c", "d"].map(id => VR.seesPictures(s, { providerID: "v", id })), [true, false, false, false]);
+});

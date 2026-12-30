@@ -41,6 +41,8 @@ VR.iconPaths = {
   gauge: '<path d="M4.5 18a9 9 0 1 1 15 0"/><path d="m12 14 4-5"/>',
   brain: '<path d="M12 5a3 3 0 1 0-6 .1A4 4 0 0 0 3.5 11 4 4 0 0 0 5 17.5 4 4 0 0 0 12 18z"/><path d="M12 5a3 3 0 1 1 6 .1 4 4 0 0 1 2.5 5.9 4 4 0 0 1-1.5 6.5A4 4 0 0 1 12 18z"/><path d="M9 9.5c0 1.7-1 2.5-2.5 2.5M15 9.5c0 1.7 1 2.5 2.5 2.5"/>',
   agents: '<circle cx="12" cy="5.5" r="2.5"/><circle cx="5.5" cy="18.5" r="2.5"/><circle cx="18.5" cy="18.5" r="2.5"/><path d="M12 8v4M5.5 16v-2a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v2"/>',
+  copy: '<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M15 9V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h3"/>',
+  compact: '<path d="M4 5h16M4 19h16"/><path d="M12 8.5v7M9.5 11 12 8.5l2.5 2.5M9.5 13l2.5 2.5 2.5-2.5"/>',
   menu: '<path d="M4 7h16M4 12h16M4 17h16"/>'
 };
 VR.icon = function (name, size) {

@@ -30,6 +30,7 @@ func frontierOpencodeModel(d deployment) opencode.Provider {
 		Context:     d.frontier.Context,
 		Output:      d.frontier.MaxOutput,
 		Efforts:     effortsOf(d.frontier.Efforts),
+		Images:      !d.frontier.NoImages,
 	}
 	if a, ok := d.cfg.APIs[d.stack.Fallback]; ok {
 		p.Context, p.Output, p.Efforts = a.Context, a.MaxOutput, nil

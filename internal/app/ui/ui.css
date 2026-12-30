@@ -142,3 +142,42 @@ button.who { max-width: 420px; } button.who:hover, button.who[aria-expanded="tru
 .settled .rows { overflow-y: auto; min-height: 0; }
 .task.done { padding: 5px 10px; color: var(--faint); } .task.done:hover, .task.done.on { color: var(--ink); }
 .task.done .when { max-width: 90px; } .task.done + .settle { top: 3px; }
+
+/* answers: headings, links, tables, and code in colors */
+.msg h3 { margin: 4px 0 8px; font-size: 1.08em; font-weight: 600; } .msg > * + h3 { margin-top: 16px; }
+.msg hr { height: 1px; margin: 16px 0; border: 0; background: var(--line-2); }
+.msg blockquote { margin: 0 0 10px; padding: 1px 0 1px 13px; border-left: 2px solid var(--line-2); color: var(--muted); }
+.msg a { color: #8ab8ff; cursor: pointer; text-decoration: underline; text-decoration-color: rgba(138,184,255,.35); text-underline-offset: 3px; overflow-wrap: anywhere; } .msg a:hover { text-decoration-color: currentColor; }
+.msg :not(pre) > code { padding: 1px 5px; border-radius: 4px; background: rgba(255,255,255,.08); overflow-wrap: anywhere; }
+.msg li { white-space: pre-wrap; overflow-wrap: anywhere; } .msg li + li { margin-top: 3px; } .msg li > ul, .msg li > ol, .msg li > .src { margin: 4px 0; }
+.msg li.todo { list-style: none; margin-left: -20px; } .tick { display: inline-grid; place-items: center; width: 14px; height: 14px; margin-right: 7px; vertical-align: -2px; border: 1px solid var(--faint); border-radius: 4px; } .tick.on { color: #fff; border-color: transparent; background: linear-gradient(var(--logo-1), var(--logo-2)); }
+.msg > :last-child { margin-bottom: 0; }
+.table { margin: 0 0 10px; overflow-x: auto; border: 1px solid var(--line-2); border-radius: var(--r-lg); background: rgba(11,11,11,.6); }
+.table table { width: auto; min-width: 100%; font-size: var(--md); } .table th { font-weight: 600; color: var(--ink); background: rgba(255,255,255,.045); } .table th, .table td { padding: 7px 13px; } .table .mid { text-align: center; } .table td { vertical-align: top; }
+.src { margin: 0 0 10px; border: 1px solid var(--line-2); border-radius: var(--r-lg); background: var(--raise); overflow: hidden; }
+.src .bar-top { display: flex; align-items: center; height: 28px; padding: 0 4px 0 13px; font-size: var(--xs); color: var(--faint); background: rgba(255,255,255,.035); }
+.msg .src pre { margin: 0; padding: 9px 13px 11px; border: 0; border-radius: 0; background: none; } .msg .src code { font-size: inherit; }
+.copy { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: var(--r); color: var(--faint); flex: none; } .copy:hover { color: var(--ink); background: var(--active); }
+.copy svg + svg, .copy.done svg:first-child { display: none; } .copy.done svg + svg { display: block; color: var(--good); }
+.c-k { color: #c3a6ff; } .c-s { color: #a3d9a5; } .c-n { color: #8ec9ff; } .c-f { color: #8fb8ff; } .c-c { color: #7e868f; } .c-add { color: #7ee08a; } .c-del { color: #ff8f87; }
+.by { display: flex; align-items: center; gap: 6px; min-height: 24px; margin: -8px 0 0 -5px; font-size: var(--sm); color: var(--faint); }
+
+/* what the person said: undo and copy come up beside it */
+.flow > div > .said { margin-right: 0; } .said { display: flex; flex-direction: row-reverse; align-items: center; gap: 2px; }
+.said .icon { width: 24px; height: 24px; color: var(--faint); } .said .icon:hover { color: var(--ink); } .said .icon svg { width: 14px; height: 14px; }
+.said .icon, .said .copy { opacity: 0; } .said:hover .icon, .said:hover .copy, .said :focus-visible { opacity: 1; } .said .you { margin-left: 6px; min-width: 0; }
+.pics { display: flex; flex-wrap: wrap; gap: 6px; margin: 2px 0 6px; } .pics img { max-width: 220px; max-height: 150px; border-radius: 8px; cursor: zoom-in; } .pics img.big { max-width: 100%; max-height: none; cursor: zoom-out; }
+.undone { display: flex; align-items: center; gap: 10px; padding: 8px 9px 8px 13px; border: 1px dashed var(--line-2); border-radius: var(--r-lg); font-size: var(--sm); color: var(--muted); }
+
+/* the box: files to mention, pictures, and how full the conversation is */
+.box { position: relative; }
+.files { position: absolute; z-index: 20; left: 0; right: 0; bottom: calc(100% + 6px); max-width: 560px; padding: 4px; background: #101010; border: 1px solid var(--line-2); border-radius: var(--r-xl); box-shadow: 0 12px 32px #000; }
+.files button { display: flex; align-items: center; gap: 10px; width: 100%; height: 30px; padding: 0 10px; border-radius: var(--r); font-size: var(--md); } .files button > svg { color: var(--faint); } .files .cut { flex-shrink: 0; max-width: 70%; } .files .grow { flex-shrink: 1; font-size: var(--sm); }
+.files button.on, .files button:hover { background: #1f1f1f; }
+.strip:empty { display: none; } .strip { display: flex; flex-wrap: wrap; gap: 8px; padding: 10px 12px 0; } .pic { position: relative; } .pic img { width: 56px; height: 56px; object-fit: cover; border: 1px solid var(--line-2); border-radius: 8px; }
+.pic button { position: absolute; top: -5px; right: -5px; display: grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; background: #2a2a2a; border: 1px solid var(--line-2); } .pic button:hover { background: #444; }
+.ring { width: 12px; height: 12px; border-radius: 50%; background: conic-gradient(var(--c, var(--muted)) var(--at), var(--line-2) 0); -webkit-mask: radial-gradient(circle, transparent 3.5px, #000 4px); mask: radial-gradient(circle, transparent 3.5px, #000 4px); } .ring.full { --c: var(--warn); }
+
+/* a comment on a line of the changes */
+.diff .can { cursor: pointer; } .diff .can:hover { box-shadow: inset 2px 0 0 var(--logo-1); } .diff .can:hover > span:first-child { color: #8ab8ff; }
+.remark { padding: 8px 12px 10px; margin: 2px 0; border-block: 1px solid var(--line-2); background: var(--raise); font-family: var(--sans); } .remark .field { display: block; width: 100%; resize: none; } .remark .row { justify-content: flex-end; margin-top: 8px; }

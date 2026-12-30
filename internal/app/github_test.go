@@ -233,13 +233,13 @@ func TestOnlyKnownFoldersAndPages(t *testing.T) {
 	s.openURL = func(u string) error { opened = append(opened, u); return nil }
 	for u, want := range map[string]int{
 		"https://github.com/acme/shop/pull/1": 204, "https://us-east-1.console.aws.amazon.com/servicequotas/home": 204,
-		"http://github.com/x": 400, "https://github.com.evil.example/x": 400, "file:///C:/Windows/System32/calc.exe": 400, "https://x@github.com/": 400, "calc.exe": 400,
+		"http://localhost:3000/a?b=c": 204, "https://": 400, "javascript:alert(1)": 400, "file:///C:/Windows/System32/calc.exe": 400, "https://x@github.com/": 400, "calc.exe": 400,
 	} {
 		if w := ask(t, s, http.MethodPost, "/api/app/open", body(t, map[string]string{"url": u})); w.Code != want {
 			t.Errorf("open %s: %d, want %d", u, w.Code, want)
 		}
 	}
-	if len(opened) != 2 {
+	if len(opened) != 3 {
 		t.Errorf("opened %q", opened)
 	}
 	if w := ask(t, s, http.MethodGet, "/api/app/copy", ""); w.Code != http.StatusMethodNotAllowed {

@@ -44,6 +44,10 @@ VR.newState = () => ({
   newError: null,         // the error of the last new-task send, shown under the box
   sending: null,          // a new task on its way, drawn like a task: {msgs, folder, step}
   drafts: {},             // box text, by key
+  pics: {},               // the pictures in a box, by key: {name, uri}
+  picked: {},             // the files mentioned in a box, by key: path -> true
+  at: null,               // the files @ offers: {key, start, query, list, on}
+  remark: null,           // the line of the changes being commented on: {file, line, side, code}
   models: [],             // the enabled models of the open folder
   defaultModel: null,     // {providerID, id}
   changes: [],            // the changes of the open folder
@@ -188,13 +192,31 @@ VR.applyEvent = (state, e) => {
     case "session.execution.succeeded":
     case "session.execution.failed":
     case "session.execution.interrupted":
-      id.running = false;
+      id.running = id.compacting = false;
       id.retry = null;
       id.error = d.error || null;
       break;
     case "session.inbox.enqueued":
       if (!stale(id, e) && d.item && d.item.type === "user" && !id.msgs.some(x => x.id === d.inboxID))
-        id.msgs.push({ kind: "user", id: d.inboxID, text: (d.item.payload && d.item.payload.text) || "" });
+        id.msgs.push(VR.userMsg(d.inboxID, d.item.payload || {}));
+      break;
+    // Undo: the messages from revert.messageID on are out of sight until they come back or a new one takes their place.
+    case "session.revert.staged":
+      id.revert = d.revert || null;
+      break;
+    case "session.revert.cleared":
+      id.revert = null;
+      break;
+    case "session.revert.committed":
+      if (id.revert) id.msgs = VR.shownMsgs(id);
+      id.revert = null;
+      break;
+    case "session.compaction.started":
+      id.compacting = true;
+      break;
+    case "session.compaction.ended":
+    case "session.compaction.failed":
+      id.compacting = false;
       break;
     case "session.step.started":
       id.retry = null;
@@ -275,6 +297,53 @@ VR.applyEvent = (state, e) => {
       break; // every event we don't know changes nothing
   }
   return state;
+};
+
+// ---- messages with files, undo and the room that is left
+// opencode's file is {data, mime, name, mention}: a picture's data is base64, a mentioned file has no use for it here.
+VR.userMsg = (id, m) => ({ kind: "user", id, text: m.text || "",
+  pics: (m.files || []).filter(f => /^image\//.test(f.mime || "")).map(f => ({ name: f.name || "Picture", uri: /^data:/.test(f.data || f.uri || "") ? f.data || f.uri : `data:${f.mime};base64,${f.data || ""}` })),
+  files: (m.files || []).filter(f => f.mention && f.mention.text).map(f => f.mention.text.replace(/^@/, "")) });
+VR.shownMsgs = t => { const i = t.revert ? t.msgs.findIndex(m => m.id === t.revert.messageID) : -1; return i < 0 ? t.msgs : t.msgs.slice(0, i); };
+// What was undone: {n} messages of the person, {files} put back, and {kept}: files were changed and none came back.
+VR.undone = t => {
+  if (!t.revert) return null;
+  const gone = t.msgs.slice(VR.shownMsgs(t).length), files = (t.revert.files || []).length, e = VR.editsOf({ msgs: gone });
+  return { n: gone.filter(m => m.kind === "user").length, files, kept: !files && e.a + e.d > 0 };
+};
+// How full the model's memory is, {used, limit, share}, after its last answer. null when that isn't known,
+// as right after the conversation was summed up.
+VR.contextOf = (state, t) => {
+  const msgs = VR.shownMsgs(t), find = m => m && state.models.find(x => x.providerID === m.providerID && x.id === m.id);
+  for (let i = msgs.length - 1; i >= 0; i--) {
+    const m = msgs[i];
+    if (m.kind === "compaction" && m.status === "completed") return null;
+    const k = m.tokens, used = k ? (k.input || 0) + (k.output || 0) + (k.reasoning || 0) + ((k.cache || {}).read || 0) + ((k.cache || {}).write || 0) : 0;
+    if (!used) continue;
+    const model = find(t.model) || find(m.model), limit = model && model.limit && model.limit.context;
+    return limit ? { used, limit, share: Math.min(1, used / limit) } : null;
+  }
+  return null;
+};
+VR.tokens = n => n >= 1e6 ? (n / 1e6).toFixed(n % 1e6 >= 5e4 ? 1 : 0) + "M" : n >= 1000 ? Math.round(n / 1000) + "k" : String(n);
+VR.seesPictures = (state, m) => { const x = m && state.models.find(x => x.providerID === m.providerID && x.id === m.id); return !!x && ((x.capabilities || {}).input || []).includes("image"); };
+
+// ---- "@": the word being typed at the caret, and the files a text mentions.
+VR.atWord = (text, caret) => { const m = text.slice(0, caret).match(/(^|[\s(])@([^\s@]*)$/); return m && { start: caret - m[2].length - 1, query: m[2] }; };
+VR.mentions = (text, paths) => paths.map(path => {
+  for (let i = text.indexOf("@" + path); i >= 0; i = text.indexOf("@" + path, i + 1)) {
+    const end = i + path.length + 1; // "@a.js" isn't in "@a.json"
+    if (!/[\w/-]/.test(text[end] || "") && !(text[end] === "." && /\w/.test(text[end + 1] || ""))) return { path, start: i, end, text: "@" + path };
+  }
+  return null;
+}).filter(Boolean);
+VR.fileURL = (dir, path) => { const p = (dir.replace(/\\/g, "/").replace(/\/+$/, "") + "/" + path.replace(/\\/g, "/")).split("/").map(s => /^[A-Za-z]:$/.test(s) ? s : encodeURIComponent(s)).join("/"); return p.startsWith("//") ? "file:" + p : p.startsWith("/") ? "file://" + p : "file:///" + p; };
+// A comment on a line of the changes, as the agent gets it.
+VR.remarkText = (r, text) => `${r.file}:${r.line}${r.side === "-" ? " (a line you removed)" : ""}\n> ${r.code.trim() || "(an empty line)"}\n\n${text}`;
+// The plan is there: the agent only planned, and ended with words.
+VR.planned = t => {
+  const m = VR.shownMsgs(t).slice(-1)[0];
+  return !t.running && !t.asks.length && !t.revert && t.agent === "plan" && !!m && m.kind === "assistant" && !m.error && (!m.agent || m.agent === "plan") && m.content.some(p => p.type === "text" && p.text.trim());
 };
 
 // ---- small pure helpers the views use

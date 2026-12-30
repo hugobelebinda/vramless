@@ -28,6 +28,22 @@
   VR.set = patch => { Object.assign(S, patch); schedule(); };
   VR.go = (view, extra) => VR.set(Object.assign({ view, menu: null, sending: null }, extra));
 
+  // An element whose inside depends on key alone. It is only filled when the page doesn't show it yet:
+  // a long conversation isn't made again for every word that comes in.
+  VR.still = (key, tag, props, fill) => { const el = h(tag, { ...props, "data-still": true }); el.still = key; el.fill = fill; return el; };
+  VR.copy = async (text, button) => {
+    try { await navigator.clipboard.writeText(text); }
+    catch { // a window that doesn't give the clipboard to a page
+      const box = h("textarea", { style: "position:fixed;opacity:0", value: text });
+      document.body.append(box); box.select();
+      const ok = document.execCommand("copy");
+      box.remove();
+      if (!ok) return VR.toast("Couldn't copy");
+    }
+    if (!button) return VR.toast("Copied");
+    button.classList.add("done"); setTimeout(() => button.classList.remove("done"), 1400);
+  };
+
   VR.iconBtn = (icon, label, fn, on) => h("button", { class: "icon" + (on ? " on" : ""), "aria-label": label, title: label, onclick: fn }, I(icon, 16));
   VR.switch = (label, on, fn) => h("button", { class: "switch" + (on ? " on" : ""), role: "switch", "aria-checked": String(on), "aria-label": label, onclick: fn });
   VR.seg = (label, options, value, fn) => h("div", { class: "seg", role: "group", "aria-label": label },
@@ -58,7 +74,7 @@
     const cls = m.iconOnly ? "icon" + (open || m.value !== m.options[0].id ? " on" : "") : m.who ? "who" : "pick-menu" + (m.bare ? " bare" : "");
     return h("button", { class: cls, "data-key": "menu-" + m.key, "aria-label": m.label, title: m.title || m.label, "aria-haspopup": "menu", "aria-expanded": String(open), disabled: m.disabled,
       onclick: () => VR.set({ menu: open ? null : m.key }) },
-      m.icon && I(m.icon, m.iconOnly ? 16 : 14), !m.who && !m.iconOnly && now && VR.modelLogo(now.logo || "", 15),
+      m.icon && I(m.icon, m.iconOnly ? 16 : 14), m.ring != null && h("span", { class: "ring" + (m.ring > .85 ? " full" : ""), style: `--at:${Math.round(100 * m.ring)}%` }), !m.who && !m.iconOnly && now && VR.modelLogo(now.logo || "", 15),
       !m.iconOnly && [h("span", { class: "cut" }, m.text || (now ? now.name : "…")), m.aside && h("span", { class: "aside cut" }, m.aside), m.who ? VR.modelLogo(m.logo, 17) : I("chevron-down", 12)]);
   };
   const closeMenu = () => { const key = S.menu; VR.set({ menu: null }); app.querySelector(`[data-key="menu-${key}"]`)?.focus(); };
@@ -80,7 +96,7 @@
     now.style.left = Math.max(8, Math.min(m.bare || m.iconOnly ? at.left : at.right - box.width, innerWidth - 8 - box.width)) + "px";
     if (opening) (now.querySelector("[aria-checked=true]:not(:disabled)") || now.querySelector("button:not(:disabled)"))?.focus({ preventScroll: true });
   }
-  document.addEventListener("mousedown", e => { if (S.menu && !e.target.closest(".layer, [aria-haspopup]")) VR.set({ menu: null }); });
+  document.addEventListener("mousedown", e => { if (S.at && !e.target.closest(".files, .box")) VR.set({ at: null }); if (S.menu && !e.target.closest(".layer, [aria-haspopup]")) VR.set({ menu: null }); });
 
   // ---- the GPU card: its state, Start or Stop, the meter and what today cost.
   const cellWidth = g => 6 * Math.ceil(42 * Math.max(0, Math.min(1, (g.full ? g.left / g.full : 0)))) + "px";
@@ -141,17 +157,23 @@
   // ---- drawing. The page is described whole on every change, and only what differs is touched:
   // focus, a selection, a click under way and a moving light must survive the agent's words streaming in.
   // What data-keep marks belongs to someone else (the terminal) and is left alone.
-  const HANDLERS = ["onclick", "oninput", "onkeydown"];
+  const HANDLERS = ["onclick", "oninput", "onkeydown", "onpaste", "ondrop"];
+  const filled = n => { // before it goes into the page
+    if (n.nodeType === Node.ELEMENT_NODE) for (const el of [n, ...n.querySelectorAll("[data-still]")]) if (el.fill) { el.append(...[el.fill()].flat(9).filter(k => k != null && k !== false)); el.fill = null; }
+    return n;
+  };
   function morph(old, now) {
-    if (old.nodeName !== now.nodeName) return old.replaceWith(now);
+    if (old.nodeName !== now.nodeName) return old.replaceWith(filled(now));
     if (old.nodeType === Node.TEXT_NODE) { if (old.data !== now.data) old.data = now.data; return; }
     for (const { name } of [...old.attributes]) if (!now.hasAttribute(name)) old.removeAttribute(name);
     for (const { name, value } of now.attributes) if (old.getAttribute(name) !== value) old.setAttribute(name, value);
     for (const k of HANDLERS) old[k] = now[k];
     if (now.hasAttribute("data-keep")) return;
+    if (now.fill && old.still === now.still) return;
+    filled(now); old.still = now.still;
     if ("value" in now && old.value !== now.value) old.value = now.value;
     const was = [...old.childNodes], want = [...now.childNodes];
-    want.forEach((n, i) => was[i] ? morph(was[i], n) : old.append(n));
+    want.forEach((n, i) => was[i] ? morph(was[i], n) : old.append(filled(n)));
     was.slice(want.length).forEach(n => n.remove());
   }
   const isFlow = key => key.startsWith("flow-");

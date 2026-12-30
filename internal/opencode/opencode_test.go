@@ -3,6 +3,7 @@ package opencode
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -467,5 +468,20 @@ func TestBlockEfforts(t *testing.T) {
 	}
 	if _, ok := testProvider.Block()["models"].(map[string]any)[testProvider.Model].(map[string]any)["variants"]; ok {
 		t.Error("a model nothing is known about has variants")
+	}
+}
+
+// opencode takes a model that says nothing for one that reads images, so the
+// block says it for each model.
+func TestBlockSaysWhichModelsReadImages(t *testing.T) {
+	p := testProvider
+	p.Hybrid = &Model{ID: "vramless/kimi", DisplayName: "kimi", Images: true}
+	models, _ := p.Block()["models"].(map[string]any)
+	for id, want := range map[string]string{p.Model: "[text]", "vramless/kimi": "[text image]"} {
+		m, _ := models[id].(map[string]any)
+		got, _ := m["modalities"].(map[string]any)
+		if in := fmt.Sprint(got["input"]); in != want {
+			t.Errorf("%s reads %s, want %s", id, in, want)
+		}
 	}
 }

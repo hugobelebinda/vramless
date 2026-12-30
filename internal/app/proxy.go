@@ -36,6 +36,7 @@ var (
 		{"vcs"},
 		{"vcs", "status"},
 		{"location"},
+		{"fs", "find"},             // the files that @ offers
 		{"pty", "{id}", "connect"}, // a WebSocket: the terminal
 	}
 	ocPost = []ocRoute{
@@ -43,6 +44,8 @@ var (
 		{"session", "{id}", "prompt"},
 		{"session", "{id}", "synthetic"}, // a note to the agent
 		{"session", "{id}", "interrupt"},
+		{"session", "{id}", "compact"},
+		{"session", "{id}", "revert", "stage"}, // undo, to a message
 		{"session", "{id}", "agent"},
 		{"session", "{id}", "model"},
 		{"session", "{id}", "permission", "{id}", "reply"},
@@ -50,7 +53,7 @@ var (
 	}
 	ocPut    = []ocRoute{{"pty", "{id}"}} // the terminal's size
 	ocPatch  = []ocRoute{{"session", "{id}"}}
-	ocDelete = []ocRoute{{"session", "{id}"}, {"pty", "{id}"}}
+	ocDelete = []ocRoute{{"session", "{id}"}, {"session", "{id}", "revert"}, {"pty", "{id}"}}
 )
 
 func ocRoutesMatch(routes []ocRoute, segments []string) bool {

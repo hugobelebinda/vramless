@@ -11,10 +11,27 @@ opencode.json:
             "context": 32768,
             "output": 4096
           },
+          "modalities": {
+            "input": [
+              "text"
+            ],
+            "output": [
+              "text"
+            ]
+          },
           "name": "dev-tiny (Vramless)",
           "variants": {}
         },
         "vramless/kimi-k3.1": {
+          "modalities": {
+            "input": [
+              "text",
+              "image"
+            ],
+            "output": [
+              "text"
+            ]
+          },
           "name": "kimi-k3.1 via Bedrock (Vramless)",
           "variants": {
             "high": {
