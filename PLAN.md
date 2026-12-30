@@ -7,7 +7,7 @@ This is the build plan. **One phase = one pull request**, always with CI tests. 
 
 ## Where things stand
 
-As of 2026-12-30, the latest release is **v0.8.2**: the desktop app with the person's own AI accounts and hardware, and from another computer (v0.8.0), a Mac app that opens without the spinning cursor (v0.8.1), and buttons to start over and to delete everything (v0.8.2). Live checks are the 🟠 boxes: tests on a real AWS account.
+As of 2026-12-30, the latest release is **v0.8.3**: the desktop app with the person's own AI accounts and hardware, and from another computer (v0.8.0), a Mac app that opens without the spinning cursor (v0.8.1), buttons to start over and to delete everything (v0.8.2), and a deletion from AWS that asks once and can forget the GPU's settings (v0.8.3). Live checks are the 🟠 boxes: tests on a real AWS account.
 
 | Phase | What | Built | Live checks still open |
 |---|---|---|---|
@@ -667,7 +667,7 @@ No Bedrock request is needed for the default frontier model or its backups (D23)
 | **v0.3** | 2026-12-19 | One stack on several computers; then the Premium tier, the tier picker, and desktop notifications on macOS and Linux (v0.3.2) | 11D, 12A, 10C |
 | **v0.5** | 2026-12-24 to 2026-12-27 | Team mode, Muse Glimmer 1.5 and one coding score (v0.5.0); the team questions (v0.5.1); a GPU of one's own (v0.5.2); US regions and `vramless scores` (v0.5.3); Kimi K2.5 and GLM 5 removed (v0.5.4); Muse Glimmer 1.5 on Team, and at 512K on Premium (v0.5.5); on Budget, and each model's measured speed (v0.5.6); a faster Glimmer for teams, and `init` asks for the region of any stack that isn't in AWS (v0.5.7); notifications on Windows (v0.5.8). v0.4 was skipped | 12, 12B, 11B, 13, 11E |
 | **v0.6** | 2026-12-30 | The desktop app for macOS, Windows and Linux, with its installers (v0.6.0) | 11F |
-| **v0.8** | 2026-12-30 | The app with the AI accounts a person has (Claude, OpenAI, GitHub Copilot, Google), their own hardware, and helpers; the app on another computer, with an icon in the tray; and the app without a GPU (v0.8.0); the Mac app opens with its logo, then with a window that is ready (v0.8.1, D77); a new task is written at the bottom of the window, and the settings can start over or delete everything (v0.8.2, D78, D79). Next, in v0.8.x: signed installers, and fixes from the first people who install it. v0.7 was skipped | 11G, 11H, 11I, 11J |
+| **v0.8** | 2026-12-30 | The app with the AI accounts a person has (Claude, OpenAI, GitHub Copilot, Google), their own hardware, and helpers; the app on another computer, with an icon in the tray; and the app without a GPU (v0.8.0); the Mac app opens with its logo, then with a window that is ready (v0.8.1, D77); a new task is written at the bottom of the window, and the settings can start over or delete everything (v0.8.2, D78, D79); a deletion from AWS asks once and forgets the GPU's settings unless they are saved (v0.8.3, D80). Next, in v0.8.x: signed installers, and fixes from the first people who install it. v0.7 was skipped | 11G, 11H, 11I, 11J |
 | **v1.0** | planned | The app is solid for one person or a small team (D65): someone new installs it, signs in and finishes a task without help, on each system. With faster cold starts, evals, docs generated from result files, dashboards, and the launch | 14–17 |
 | **Later** | no date | Scale mode with its benchmarks | 13A, 13B |
 
