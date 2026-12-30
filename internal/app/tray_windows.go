@@ -34,6 +34,9 @@ var (
 	procTrackPopupMenu     = user32.NewProc("TrackPopupMenuEx")
 	procDestroyMenu        = user32.NewProc("DestroyMenu")
 	procDestroyIcon        = user32.NewProc("DestroyIcon")
+	procMetricsForDpi      = user32.NewProc("GetSystemMetricsForDpi")
+	procSetThreadDpi       = user32.NewProc("SetThreadDpiAwarenessContext")
+	procFindWindow         = user32.NewProc("FindWindowW")
 	procGetSystemMetrics   = user32.NewProc("GetSystemMetrics")
 	procAllowSetForeground = user32.NewProc("AllowSetForegroundWindow")
 	procShellNotifyIcon    = shell32.NewProc("Shell_NotifyIconW")
@@ -119,6 +122,13 @@ func (w *Window) Tray(ctx context.Context, m TrayMenu) error {
 	defer runtime.UnlockOSThread()
 	setAppUserModelID()
 	darkMenus()
+	// In the screen's own dots: or Windows says that the screen isn't scaled, and
+	// enlarges the icon and the menu itself, which blurs them.
+	const perMonitor = ^uintptr(3) // DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, -4
+	if procSetThreadDpi.Find() == nil {
+		was, _, _ := procSetThreadDpi.Call(perMonitor)
+		defer func() { _, _, _ = procSetThreadDpi.Call(was) }()
+	}
 	if err := trayClass(); err != nil {
 		return err
 	}
@@ -128,9 +138,7 @@ func (w *Window) Tray(ctx context.Context, m TrayMenu) error {
 	case <-ctx.Done():
 		return nil
 	}
-	const smallIcon = 49 // SM_CXSMICON
-	side, _, _ := procGetSystemMetrics.Call(smallIcon)
-	t.icon = createIconFromResourceEx(int(max(side, 16)))
+	t.icon = createIconFromResourceEx(traySide(), trayIconEdge)
 	defer func() { _, _, _ = procDestroyIcon.Call(t.icon) }()
 
 	class, _ := windows.UTF16PtrFromString("VramlessTray")
@@ -190,6 +198,26 @@ func (w *Window) Tray(ctx context.Context, m TrayMenu) error {
 		_, _, _ = procTranslateMessage.Call(uintptr(unsafe.Pointer(&msg)))
 		_, _, _ = procDispatchMessage.Call(uintptr(unsafe.Pointer(&msg)))
 	}
+}
+
+// trayIconEdge is what the icon's picture has around the logo: next to the clock
+// it needs all the dots there are.
+const trayIconEdge = 14
+
+// traySide is the size of an icon next to the clock: 16 dots, or more on a screen
+// that is scaled.
+func traySide() int {
+	const smallIcon = 49 // SM_CXSMICON
+	class, _ := windows.UTF16PtrFromString("Shell_TrayWnd")
+	side := uintptr(0)
+	if bar, _, _ := procFindWindow.Call(uintptr(unsafe.Pointer(class)), 0); bar != 0 && procMetricsForDpi.Find() == nil {
+		dpi, _, _ := procGetDpiForWindow.Call(bar)
+		side, _, _ = procMetricsForDpi.Call(smallIcon, dpi)
+	}
+	if side == 0 {
+		side, _, _ = procGetSystemMetrics.Call(smallIcon)
+	}
+	return int(max(side, 16))
 }
 
 // trayProc handles the messages of the icons' windows.

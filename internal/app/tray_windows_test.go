@@ -87,6 +87,6 @@ func TestTrayIcon(t *testing.T) {
 }
 
 func findWindow(class *uint16) uintptr {
-	h, _, _ := user32.NewProc("FindWindowW").Call(uintptr(unsafe.Pointer(class)), 0)
+	h, _, _ := procFindWindow.Call(uintptr(unsafe.Pointer(class)), 0)
 	return h
 }

@@ -56,3 +56,22 @@ func TestCreateIcons(t *testing.T) {
 		t.Error("the taskbar icon (16 px) was not made")
 	}
 }
+
+// A small icon is the mean of the large one: its corners are clear, and its
+// middle is whole.
+func TestShrink(t *testing.T) {
+	for _, size := range []int{16, 20, 24, 32} {
+		data, err := shrink(windowIcon, size, trayIconEdge)
+		if err != nil {
+			t.Fatal(err)
+		}
+		img, err := png.Decode(bytes.NewReader(data))
+		if err != nil || img.Bounds().Dx() != size || img.Bounds().Dy() != size {
+			t.Fatalf("%d: %v %v", size, img.Bounds(), err)
+		}
+		_, _, _, corner := img.At(0, 0).RGBA()
+		if _, _, _, middle := img.At(size/2, size/2).RGBA(); corner > 0xA000 || middle < 0xFF00 {
+			t.Errorf("%d: opacity %x in the corner, %x in the middle", size, corner, middle)
+		}
+	}
+}
