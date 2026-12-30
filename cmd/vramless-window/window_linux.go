@@ -10,6 +10,8 @@ import (
 	"unsafe"
 
 	"github.com/ebitengine/purego"
+
+	"github.com/momoElbn/vramless/internal/app/window"
 )
 
 // noWebkit is the one message for a system that lacks GTK or WebKitGTK.
@@ -114,7 +116,11 @@ func start() error {
 	if gtk, err = purego.Dlopen("libgtk-3.so.0", rtldMode); err != nil {
 		return errors.New(noWebkit)
 	}
-	if webkit, err = purego.Dlopen("libwebkit2gtk-4.1.so.0", rtldMode); err != nil {
+	if tray {
+		if indicator, err = openIndicator(); err != nil {
+			return err
+		}
+	} else if webkit, err = purego.Dlopen("libwebkit2gtk-4.1.so.0", rtldMode); err != nil {
 		if webkit, err = purego.Dlopen("libwebkit2gtk-4.0.so.37", rtldMode); err != nil {
 			return errors.New(noWebkit)
 		}
@@ -170,16 +176,24 @@ func start() error {
 		{&gtkFileChooserNativeNew, "gtk_file_chooser_native_new"},
 		{&gtkNativeDialogRun, "gtk_native_dialog_run"},
 		{&gtkFileChooserGetFilename, "gtk_file_chooser_get_filename"},
+		{&gtkMenuNew, "gtk_menu_new"},
+		{&gtkMenuItemNewWithLabel, "gtk_menu_item_new_with_label"},
+		{&gtkMenuItemSetLabel, "gtk_menu_item_set_label"},
+		{&gtkSeparatorMenuItemNew, "gtk_separator_menu_item_new"},
+		{&gtkMenuShellAppend, "gtk_menu_shell_append"},
+		{&gtkWidgetSetSensitive, "gtk_widget_set_sensitive"},
 	})
-	register(webkit, []libFunc{
-		{&webkitWebContextNewEphemeral, "webkit_web_context_new_ephemeral"},
-		{&webkitWebViewNewWithContext, "webkit_web_view_new_with_context"},
-		{&webkitWebViewGetSettings, "webkit_web_view_get_settings"},
-		{&webkitSettingsSetJavascriptCanAccessClipboard, "webkit_settings_set_javascript_can_access_clipboard"},
-		{&webkitSettingsSetEnableDeveloperExtras, "webkit_settings_set_enable_developer_extras"},
-		{&webkitWebViewSetBackgroundColor, "webkit_web_view_set_background_color"},
-		{&webkitWebViewLoadURI, "webkit_web_view_load_uri"},
-	})
+	if tray {
+		register(indicator, []libFunc{
+			{&appIndicatorNew, "app_indicator_new"},
+			{&appIndicatorSetStatus, "app_indicator_set_status"},
+			{&appIndicatorSetTitle, "app_indicator_set_title"},
+			{&appIndicatorSetMenu, "app_indicator_set_menu"},
+		})
+		trayCB = purego.NewCallback(trayChosen)
+	} else {
+		registerWebkit()
+	}
 
 	gSetPrgname("vramless") // the desktop matches the window to vramless.desktop by this name
 	if gtkInitCheck(0, 0) == 0 {
@@ -196,6 +210,93 @@ func start() error {
 	idleCB = purego.NewCallback(runPosted)
 	destroyCB = purego.NewCallback(windowDestroyed)
 	return nil
+}
+
+func registerWebkit() {
+	register(webkit, []libFunc{
+		{&webkitWebContextNewEphemeral, "webkit_web_context_new_ephemeral"},
+		{&webkitWebViewNewWithContext, "webkit_web_view_new_with_context"},
+		{&webkitWebViewGetSettings, "webkit_web_view_get_settings"},
+		{&webkitSettingsSetJavascriptCanAccessClipboard, "webkit_settings_set_javascript_can_access_clipboard"},
+		{&webkitSettingsSetEnableDeveloperExtras, "webkit_settings_set_enable_developer_extras"},
+		{&webkitWebViewSetBackgroundColor, "webkit_web_view_set_background_color"},
+		{&webkitWebViewLoadURI, "webkit_web_view_load_uri"},
+	})
+}
+
+// openIndicator loads the library that puts an icon in a Linux desktop's tray.
+func openIndicator() (uintptr, error) {
+	for _, name := range []string{"libayatana-appindicator3.so.1", "libappindicator3.so.1"} {
+		if lib, err := purego.Dlopen(name, rtldMode); err == nil {
+			return lib, nil
+		}
+	}
+	return 0, errors.New("this system has no library for tray icons (libayatana-appindicator3)")
+}
+
+var (
+	indicator, trayCB, trayIcon, trayText uintptr
+
+	gtkMenuNew              func() uintptr
+	gtkMenuItemNewWithLabel func(text string) uintptr
+	gtkMenuItemSetLabel     func(item uintptr, text string)
+	gtkSeparatorMenuItemNew func() uintptr
+	gtkMenuShellAppend      func(menu, item uintptr)
+	gtkWidgetSetSensitive   func(widget uintptr, on int32)
+
+	appIndicatorNew       func(id, icon string, category int32) uintptr
+	appIndicatorSetStatus func(i uintptr, status int32)
+	appIndicatorSetTitle  func(i uintptr, title string)
+	appIndicatorSetMenu   func(i, menu uintptr)
+)
+
+// The menu's items, as the callback gets them.
+const (
+	trayOpen = 1
+	trayOff  = 2
+)
+
+func trayChosen(_, what uintptr) uintptr {
+	if what == trayOff {
+		chosen(window.DoOff)
+	} else {
+		chosen(window.DoOpen)
+	}
+	return 0
+}
+
+func setTray(text string) {
+	if trayIcon != 0 {
+		gtkMenuItemSetLabel(trayText, text)
+		return
+	}
+	menu := gtkMenuNew()
+	add := func(title string, what uintptr) uintptr {
+		i := gtkMenuItemNewWithLabel(title)
+		if what == 0 {
+			gtkWidgetSetSensitive(i, 0)
+		} else {
+			gSignalConnectData(i, "activate", trayCB, what, 0, 0)
+		}
+		gtkMenuShellAppend(menu, i)
+		return i
+	}
+	add(window.TrayTitle, 0)
+	trayText = add(text, 0)
+	gtkMenuShellAppend(menu, gtkSeparatorMenuItemNew())
+	add(window.TrayOpen, trayOpen)
+	add(window.TrayOff, trayOff)
+	gtkWidgetShowAll(menu)
+	trayIcon = appIndicatorNew("vramless", "vramless", 0) // the icon that the app's desktop entry has
+	appIndicatorSetTitle(trayIcon, "Vramless")
+	appIndicatorSetMenu(trayIcon, menu)
+	appIndicatorSetStatus(trayIcon, 1) // active
+}
+
+func toFront() {
+	if win != 0 {
+		gtkWindowPresent(win)
+	}
 }
 
 var (

@@ -561,7 +561,7 @@ type Upgrade interface {                   // internal/upgrade; nil when this co
 }
 ```
 
-- **The window** is part of the CLI on Windows (WebView2). On macOS (WKWebView) and Linux (WebKitGTK) it is `vramless-window`, a program next to the CLI (`$VRAMLESS_WINDOW_BINARY` names another), and the two talk over its standard input and output, one JSON message a line (`internal/app/window`): the app sends `{"open": "<url>"}`, `{"pick": "<title>"}` for a folder dialog or `{"error": "<text>"}`, and the window answers a `pick` with `{"folder": "<path, or empty>"}`. The end of the stream is the end of the other side. The page's address holds the one-time key, so it goes only through that pipe: never on a command line, where every program can read it. On macOS the window and WebKit are made before the program's event loop starts, while macOS still counts the app as opening, and `Vramless.app` shows the logo until the page is there; the folder dialog is made ready when the person goes to another app. All of these hold the main thread, which later would show the spinning cursor.
+- **The window** is part of the CLI on Windows (WebView2). On macOS (WKWebView) and Linux (WebKitGTK) it is `vramless-window`, a program next to the CLI (`$VRAMLESS_WINDOW_BINARY` names another), and the two talk over its standard input and output, one JSON message a line (`internal/app/window`): the app sends `{"open": "<url>"}`, `{"pick": "<title>"}` for a folder dialog `{"front": true}` or `{"error": "<text>"}`, and the window answers a `pick` with `{"folder": "<path, or empty>"}`. `vramless-window --tray` is the tray icon instead: it gets `{"tray": "<who is connected>"}` and answers `{"do": "open"}` or `{"do": "off"}`. The end of the stream is the end of the other side. The page's address holds the one-time key, so it goes only through that pipe: never on a command line, where every program can read it. On macOS the window and WebKit are made before the program's event loop starts, while macOS still counts the app as opening, and `Vramless.app` shows the logo until the page is there; the folder dialog is made ready when the person goes to another app. All of these hold the main thread, which later would show the spinning cursor.
 - **Opened without a terminal**, `vramless app --background` reads the environment of the person's login shell first (`PATH`, `AWS_PROFILE`), and writes to `~/.vramless/app.log`. On macOS `Vramless.app` starts it with `--window-pipe`: the window is there already, and the command's own standard input and output are the pipe.
 - **The key.** The window opens `GET /?key=<random>`, which sets the cookie `vramless_app_<port>` (HttpOnly, SameSite=Strict) and redirects to `/`. Every other request needs the cookie, else 401. A request whose `Host` isn't `127.0.0.1:<port>`, or whose `Origin` is another one, gets 403. The server can run commands on the computer: these checks are never optional.
 - `GET /` and the interface's files, embedded in the binary, with `Content-Security-Policy: default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'`: a picture that an answer names on the web is never loaded.
@@ -610,6 +610,7 @@ The window always talks to the server of its own computer. When it shows another
 - A call that can't reach the host answers 502 `{"error","away": true}`, and the window waits for the line.
 - **A page to open**, such as a sign-in's, reaches the window's computer through `/hello`. It opens only an `https` page, and only one for each sign-in that the person started there, within 20 minutes. Signing in to AWS or OpenRouter, and an account whose sign-in comes back to a port of the host, answer 409: they are done at the host.
 - **`~/.vramless/running.json`** (owner only) is `{"pid","url","key","version"}` while this computer lets others in. An app opened then shows that server, once `GET /running?ask=<random>` has proved with an HMAC that it knows the key: `GET /api/app/window` stays open as long as its window does. `POST /api/app/end` → 204 has an older server make room for a newer one, or 409 while a task works or a window shows it.
+- **The tray icon** (D74) is there while this computer lets others in, on Windows next to the clock, on macOS in the menu bar, and on Linux in the desktop's tray. Its menu says who is connected, and has "Open Vramless" and "Turn off". Open brings the app's window to the front, or starts one: `/api/app/window` sends the line `front` to a window of another process. Turn off is the settings' switch; when a task works and there is no window, one opens first and keeps the server.
 - **`vramless host`** is the server without a window. `--install` runs it from sign-in to sign-out: `com.vramless.host` in launchd, `vramless-host.service` in systemd, `Vramless\host` in Task Scheduler, with the log in `~/.vramless/host.log`.
 
 ### opencode provider block
@@ -1549,7 +1550,7 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
 
 ### Phase 11H — The app on another computer
 
-**Status:** built (D70, D73). The live checks are open.
+**Status:** built (D70, D73, D74). The live checks are open.
 
 **Goal:** the window is on a laptop, and everything it works with is on the desktop at home: projects, agents, terminal, git and the local models.
 
@@ -1568,19 +1569,21 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
 - **Removing a computer,** on either side, ends its connections at once. The host lists the paired computers with the time each was last there.
 - **Contract.** [Another computer](#contracts), with `~/.vramless/host.json` for its owner only. Changing `host` needs a window on that computer: a paired one can't let others in.
 - Both sides compare versions, and the older one says that it needs an update.
+- **An icon in the tray** while others may use the computer (D74), since the app then goes on without a window.
 
 **Not in this version:** a phone or a browser as the window, waking a computer that sleeps, a relay of ours, and more than one person on a host.
 
 **Done when**
 - [x] Tests: no key, another key, a removed key, a wrong, used or old code, a computer in the middle, a public address, and a paired computer that asks to pair another are all refused.
 - [x] Two servers on one machine: pair, a task with an edit and an approval, the terminal, the line cut and back, remove.
-- [ ] `vramless host --install` starts after a sign-in and is gone after `--uninstall`, in CI on macOS, Windows and Linux.
+- [x] `vramless host --install` starts after a sign-in and is gone after `--uninstall`, in CI on macOS, Windows and Linux.
 - [x] A security review of the change (`/security-review`), with its findings in the pull request.
 - [x] `make lint test` passes.
 
 **🟠 Live checks**
 - [ ] A MacBook works on a Windows desktop at home, and over a private network from elsewhere: a task, its terminal, a folder, a pull request.
 - [ ] The laptop sleeps during a task and shows its result after waking.
+- [ ] The desktop's screen is locked, and the laptop goes on. Its tray icon names the laptop, opens the window and turns it off.
 
 **Cost cap:** $0.
 

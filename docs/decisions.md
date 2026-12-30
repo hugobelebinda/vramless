@@ -862,6 +862,20 @@ Why Vramless is built the way it is: each decision, the reason, and what was tur
 
 **Turned down.** Finding hosts by themselves (mDNS): it announces the computer to everyone on the network, and an address is typed once. A port that changes: it breaks the firewall's rule and the saved address.
 
+## D74: An icon in the tray while others may use the computer
+
+**Decision.** (2026-12-30) While the switch is on, the app has its icon in the tray: next to the clock on Windows, in the menu bar on a Mac. The menu says which computers are connected, opens the window and turns the switch off. With the switch off there is no icon.
+
+**Why.** A paired computer can run any command here, and the app goes on without a window. Something on the screen should say so, and end it in two clicks.
+
+- **It is the app's normal icon** on every system, also on a Mac, where most are of one colour: people look for the icon they know.
+- **Turn off cuts no task off.** If one works and no window is open, a window opens first.
+- **On macOS and Linux `vramless-window` draws it,** in a process of its own, as it does the window (D43). On a Mac it counts as the running app, so opening Vramless again asks it for the window.
+
+**Known limits.** On Linux it needs `libayatana-appindicator3`, which Ubuntu has, and a desktop with a tray: GNOME needs an extension. Without them everything else works.
+
+**Turned down.** An icon that is always there: with the switch off nothing runs once the window is closed.
+
 ---
 
 ## Research behind the decisions

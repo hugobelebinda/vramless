@@ -52,10 +52,12 @@ type serverConfig struct {
 	Upgrade    Upgrade                                             // nil: none
 	Quit       func()                                              // closes the window, and with it the app
 	Install    func(ctx context.Context, name string, progress func(done, total int64)) error
-	Guest      *remote.Guest                                                                   // nil: no other computers
-	Host       *remote.Host                                                                    // nil: none are let in
-	Hosting    func(on bool)                                                                   // others may use this computer, or no longer
-	AtLogin    func(ctx context.Context, on bool) error                                        // starts `vramless host` at each sign-in; nil when it can't
+	Guest      *remote.Guest                            // nil: no other computers
+	Host       *remote.Host                             // nil: none are let in
+	Hosting    func(on bool)                            // others may use this computer, or no longer
+	AtLogin    func(ctx context.Context, on bool) error // starts `vramless host` at each sign-in; nil when it can't
+	Front      func()
+	OpenApp    func() error
 	Life       context.Context                                                                 //nolint:containedctx // the window's life, for what outlives a request
 	Run        runFunc                                                                         // nil: runProgram
 	Follow     func(ctx context.Context, line func(string), name string, args ...string) error // nil: followProgram
@@ -110,6 +112,9 @@ type server struct {
 	windowless atomic.Bool  // this process's own window is closed, and the server goes on
 	pagesUntil atomic.Int64 // until when a host may open a page here, in Unix nanoseconds
 	pages      atomic.Int32 // how many it may still open
+	front      func()       // brings this process's window to the front
+	openApp    func() error // opens a window in a process of its own
+	opening    sync.Mutex
 }
 
 func newServer(c serverConfig) *server {
@@ -154,6 +159,8 @@ func newServer(c serverConfig) *server {
 		host:       c.Host,
 		hosting:    c.Hosting,
 		atLogin:    c.AtLogin,
+		front:      c.Front,
+		openApp:    c.OpenApp,
 	}
 	if s.life == nil {
 		s.life = context.Background()

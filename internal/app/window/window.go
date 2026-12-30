@@ -18,10 +18,26 @@ type Message struct {
 	Open  string `json:"open,omitempty"`  // show this page; it holds the one-time key, never log it
 	Error string `json:"error,omitempty"` // show this text in a dialog, then end
 	Pick  string `json:"pick,omitempty"`  // open a folder dialog with this title
+	Front bool   `json:"front,omitempty"` // bring the window to the front
+	Tray  string `json:"tray,omitempty"`  // to the program that draws the tray icon: who is connected
 
 	// From the window to the app.
 	Folder *string `json:"folder,omitempty"` // the answer to Pick; empty when the person cancelled
+	Do     string  `json:"do,omitempty"`     // chosen in the tray's menu: DoOpen or DoOff
 }
+
+// What the tray's menu asks for.
+const (
+	DoOpen = "open"
+	DoOff  = "off"
+)
+
+// The tray's menu, on every system. Below TrayTitle is who is connected.
+const (
+	TrayTitle = "Your other computers can use this one"
+	TrayOpen  = "Open Vramless"
+	TrayOff   = "Turn off"
+)
 
 // Conn sends and receives messages. Send may be called from any goroutine,
 // Receive from one at a time.

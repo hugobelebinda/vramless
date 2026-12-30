@@ -10,9 +10,12 @@ import (
 	"structs"
 	"sync"
 	"time"
+	"unsafe"
 
 	"github.com/ebitengine/purego"
 	"github.com/ebitengine/purego/objc"
+
+	"github.com/momoElbn/vramless/internal/app/window"
 )
 
 const (
@@ -61,7 +64,11 @@ var (
 )
 
 func start() error {
-	for _, lib := range []string{cocoa, webkit} {
+	libs := []string{cocoa, webkit}
+	if tray {
+		libs = libs[:1]
+	}
+	for _, lib := range libs {
 		if _, err := purego.Dlopen(lib, purego.RTLD_GLOBAL|purego.RTLD_LAZY); err != nil {
 			return fmt.Errorf("load %s: %w", lib, err)
 		}
@@ -69,7 +76,11 @@ func start() error {
 	registerSelectors()
 
 	app = objc.ID(objc.GetClass("NSApplication")).Send(sel("sharedApplication"))
-	app.Send(sel("setActivationPolicy:"), 0) // regular: Dock icon and menu bar
+	policy := 0 // regular: Dock icon and menu bar
+	if tray {
+		policy = 1 // accessory: neither
+	}
+	app.Send(sel("setActivationPolicy:"), policy)
 	// Dark whatever the system's setting is, the dialogs too.
 	app.Send(sel("setAppearance:"), objc.ID(objc.GetClass("NSAppearance")).Send(sel("appearanceNamed:"), nsString("NSAppearanceNameDarkAqua")))
 
@@ -79,7 +90,10 @@ func start() error {
 	class, err := objc.RegisterClass("VramlessDelegate", objc.GetClass("NSObject"), delegateProtocols(), nil, []objc.MethodDef{
 		{Cmd: sel("applicationShouldTerminateAfterLastWindowClosed:"), Fn: closeEndsApp},
 		{Cmd: sel("applicationDidResignActive:"), Fn: wentAway},
+		{Cmd: sel("applicationShouldHandleReopen:hasVisibleWindows:"), Fn: openedAgain},
 		{Cmd: sel("vramlessRun:"), Fn: runPosted},
+		{Cmd: sel("vramlessOpen:"), Fn: trayOpen},
+		{Cmd: sel("vramlessOff:"), Fn: trayOff},
 	})
 	if err != nil {
 		return fmt.Errorf("make the delegate class: %w", err)
@@ -99,6 +113,19 @@ func delegateProtocols() []*objc.Protocol {
 }
 
 func closeEndsApp(_ objc.ID, _ objc.SEL, _ objc.ID) bool { return true }
+
+// openedAgain runs when the person opens Vramless while it runs. The tray icon's
+// program counts as Vramless too, so macOS asks it when there is no window.
+func openedAgain(_ objc.ID, _ objc.SEL, _ objc.ID, _ bool) bool {
+	if tray {
+		chosen(window.DoOpen)
+		return false
+	}
+	return true
+}
+
+func trayOpen(_ objc.ID, _ objc.SEL, _ objc.ID) { chosen(window.DoOpen) }
+func trayOff(_ objc.ID, _ objc.SEL, _ objc.ID)  { chosen(window.DoOff) }
 
 // wentAway runs when the person goes to another app, as signing in to AWS in
 // the browser does. The folder dialog is made ready then: it stops the main
@@ -142,6 +169,10 @@ func registerSelectors() {
 		// waking the main thread, and the delegate's own methods
 		"performSelectorOnMainThread:withObject:waitUntilDone:",
 		"applicationShouldTerminateAfterLastWindowClosed:", "applicationDidResignActive:", "vramlessRun:",
+		"applicationShouldHandleReopen:hasVisibleWindows:", "vramlessOpen:", "vramlessOff:",
+		// the menu bar's icon
+		"systemStatusBar", "statusItemWithLength:", "retain", "button", "setImage:", "setSize:",
+		"setToolTip:", "setMenu:", "setTarget:", "dataWithBytes:length:", "initWithData:", "deminiaturize:",
 		// NSWindow
 		"initWithContentRect:styleMask:backing:defer:", "setReleasedWhenClosed:",
 		"setTitle:", "setContentMinSize:", "setAppearance:", "setBackgroundColor:",
@@ -272,7 +303,9 @@ func runPosted(_ objc.ID, _ objc.SEL, _ objc.ID) {
 }
 
 func loop() {
-	app.Send(sel("activateIgnoringOtherApps:"), true)
+	if !tray {
+		app.Send(sel("activateIgnoringOtherApps:"), true)
+	}
 	app.Send(sel("run"))
 }
 
@@ -315,6 +348,50 @@ func show(url string) {
 		front()
 		app.Send(sel("activateIgnoringOtherApps:"), true)
 	}
+}
+
+func toFront() {
+	if win == 0 {
+		return
+	}
+	win.Send(sel("deminiaturize:"), objc.ID(0))
+	front()
+	app.Send(sel("activateIgnoringOtherApps:"), true)
+}
+
+var trayMenu, trayText objc.ID // the menu, and the line that says who is connected
+
+func setTray(text string) {
+	if trayText != 0 {
+		trayText.Send(sel("setTitle:"), nsString(text))
+		return
+	}
+	icon := objc.ID(objc.GetClass("NSStatusBar")).Send(sel("systemStatusBar")).Send(sel("statusItemWithLength:"), float64(-1)) // as wide as it needs
+	icon.Send(sel("retain"))
+	data := objc.ID(objc.GetClass("NSData")).Send(sel("dataWithBytes:length:"), unsafe.Pointer(&window.Icon[0]), uint(len(window.Icon)))
+	image := objc.ID(objc.GetClass("NSImage")).Send(sel("alloc")).Send(sel("initWithData:"), data)
+	image.Send(sel("setSize:"), NSSize{Width: 18, Height: 18})
+	button := icon.Send(sel("button"))
+	button.Send(sel("setImage:"), image)
+	button.Send(sel("setToolTip:"), nsString("Vramless"))
+
+	trayMenu = allocInit("NSMenu")
+	add := func(title, action string) objc.ID {
+		i := allocInit("NSMenuItem")
+		i.Send(sel("setTitle:"), nsString(title))
+		if action != "" { // without one macOS shows it grey
+			i.Send(sel("setAction:"), sel(action))
+			i.Send(sel("setTarget:"), delegate)
+		}
+		trayMenu.Send(sel("addItem:"), i)
+		return i
+	}
+	add(window.TrayTitle, "")
+	trayText = add(text, "")
+	trayMenu.Send(sel("addItem:"), objc.ID(objc.GetClass("NSMenuItem")).Send(sel("separatorItem")))
+	add(window.TrayOpen, "vramlessOpen:")
+	add(window.TrayOff, "vramlessOff:")
+	icon.Send(sel("setMenu:"), trayMenu)
 }
 
 func makeWindow() {

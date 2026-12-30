@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -25,12 +26,13 @@ import (
 // computer is one of the two in these tests: a server with a fake opencode, and
 // what its person sees.
 type computer struct {
-	s      *server
-	shelf  *remote.Shelf
-	dir    string
-	mu     sync.Mutex
-	opened []string // the pages in its browser
-	asked  []string // what its opencode was asked
+	s        *server
+	shelf    *remote.Shelf
+	dir      string
+	opencode string // the fake one's address
+	mu       sync.Mutex
+	opened   []string // the pages in its browser
+	asked    []string // what its opencode was asked
 }
 
 func (c *computer) pages() []string {
@@ -53,6 +55,7 @@ func newComputer(t *testing.T, opencode http.HandlerFunc) *computer {
 		opencode(w, r)
 	}))
 	t.Cleanup(oc.Close)
+	c.opencode = oc.URL
 	ctx, cancel := context.WithCancel(context.WithoutCancel(t.Context()))
 	host := remote.NewHost(c.shelf, "v0.7.0", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { c.s.serveGuest(w, r) }), discardLog())
 	host.OnlyHere()
@@ -522,7 +525,19 @@ func TestAServerWithoutAWindow(t *testing.T) {
 	// The fake opencode answers nothing: it isn't known whether a task works, so
 	// the newer app joins it instead of ending it.
 	opencodeStarted(t, dir)
-	soon(t, "the app knows opencode", func() bool { return !there.end(t.Context()) })
+	soon(t, "the app knows opencode", func() bool {
+		resp, err := there.call(t.Context(), http.MethodGet, "/api/app/programs")
+		if err != nil {
+			return false
+		}
+		defer resp.Body.Close()
+		var all []struct{ Name, State string }
+		_ = json.NewDecoder(resp.Body).Decode(&all)
+		return slices.ContainsFunc(all, func(p struct{ Name, State string }) bool { return p.Name == "opencode" && p.State == "ready" })
+	})
+	if there.end(t.Context()) {
+		t.Fatal("it made room while a task may work")
+	}
 	joined := false
 	newer := runOptions(t, dir, func(string) error { joined = true; return nil })
 	if err := Run(t.Context(), newer); err != nil || !joined {
