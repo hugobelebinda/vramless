@@ -123,6 +123,56 @@ func TestSlowCallsAreAskedAgain(t *testing.T) {
 	}
 }
 
+func TestGitHubToolIsInstalledByItself(t *testing.T) {
+	t.Parallel()
+	var has, failed atomic.Bool
+	release := make(chan struct{})
+	s := newStackServer(t, serverConfig{
+		Life: t.Context(), Has: func(_ context.Context, name string) bool { return name == "git" || has.Load() },
+		OpenURL: func(string) error { return nil },
+		Follow:  func(context.Context, func(string), string, ...string) error { return nil },
+		Install: func(_ context.Context, name string, progress func(done, total int64)) error {
+			if has.Load() || name != "gh" {
+				t.Errorf("installed %s, there: %v", name, has.Load())
+			}
+			progress(5, 10)
+			<-release
+			if !failed.Swap(true) {
+				return errors.New("no network")
+			}
+			has.Store(true)
+			return nil
+		},
+	})
+	gh := func() Program {
+		var list []Program
+		decodeJSON(t, ask(t, s, http.MethodGet, "/api/app/programs", "").Body.String(), &list)
+		return list[0]
+	}
+	install := func() int {
+		return ask(t, s, http.MethodPost, "/api/app/programs", `{"name":"gh","do":"install"}`).Code
+	}
+	if code := install(); code != http.StatusAccepted {
+		t.Fatalf("install: %d", code)
+	}
+	eventually(t, "the progress", func() bool { p := gh(); return p.State == "installing" && p.Done == 5 && p.Total == 10 })
+	if code := install(); code != http.StatusConflict {
+		t.Errorf("twice at once: %d", code)
+	}
+	release <- struct{}{}
+	eventually(t, "the failure", func() bool { p := gh(); return p.State == "failed" && p.Error == "no network" })
+	if code := install(); code != http.StatusAccepted {
+		t.Fatalf("install again: %d", code)
+	}
+	// The sign-in waits for that install, and doesn't start its own.
+	ask(t, s, http.MethodPost, "/api/app/github/connect", "")
+	release <- struct{}{}
+	eventually(t, "the sign-in", func() bool { return s.ghLogin.get().State == "done" })
+	if p := gh(); p.State != "ready" {
+		t.Errorf("after: %+v", p)
+	}
+}
+
 func TestGitHubSignIn(t *testing.T) {
 	t.Parallel()
 	var has atomic.Bool

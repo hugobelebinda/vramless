@@ -8,10 +8,13 @@ The app is where most people use Vramless: your projects, your coding tasks and 
 
 ## The first time
 
-1. **opencode.** It is the open source agent that reads your code, edits it and runs commands. If your computer doesn't have it, press **Install**. Vramless uses your own opencode when it is recent enough.
+The app opens on a welcome. Press **Get Started** and follow the steps at the top. You can go back to an earlier step, skip one, or leave with **Skip setup** and do the rest later in the settings.
+
+1. **Tools.** opencode is the open source agent that reads your code, edits it and runs commands. `gh` is GitHub's command line tool. Press **Install** next to what your computer doesn't have. Vramless uses your own opencode when it is recent enough.
 2. **AWS.** Press **Sign in with AWS**. Your browser opens AWS's page, and the window goes on when you're done. If your company gives you AWS access, choose **Through your company** and enter its address, such as `company.awsapps.com/start`. New to AWS? **Create an account** starts there.
-3. **Your GPU.** Pick a GPU and a region. Each has a score from 1 to 10, how likely AWS is to have one for you now, and its price an hour. If your data must stay in Canada, turn on **Keep my data in Canada**.
-4. **Start.** This is where AWS starts billing. To start later, press **Save**: **Start** is then on the card at the bottom left. The GPU takes a while to be ready, longer the first time because the model is copied to your account. A frontier model answers in the meantime.
+3. **GitHub.** Press **Connect GitHub**, and enter the code that the app shows you on GitHub's page.
+4. **GPU.** Pick a GPU and a region. Each has a score from 1 to 10, how likely AWS is to have one for you now, and its price an hour. If your data must stay in Canada, turn on **Keep my data in Canada**.
+   Then press **Start**. This is where AWS starts billing. To start later, press **Save**: **Start** is then on the card at the bottom left. The GPU takes a while to be ready, longer the first time because the model is copied to your account. A frontier model answers in the meantime.
 
 A new AWS account has no GPU quota. The setup says so and links to AWS's request, which takes minutes to days. Until then you can save your choice. The setup starts from a GPU and a context that your quota allows, and what needs more is grey.
 
@@ -27,7 +30,7 @@ A new AWS account has no GPU quota. The setup says so and links to AWS's request
 - The box at the top right shows the task's branch, its changes, its pull request and its subagents. Press one to open it.
 - The changes, the pull request and a terminal open next to the task.
 
-GitHub needs one sign-in, with a code that the app shows you. After that you can start a task from an issue, open a pull request and merge it.
+With GitHub connected you can start a task from an issue, open a pull request and merge it.
 
 ## Your GPU
 

@@ -140,8 +140,8 @@
     const s = S.setup, c = S.choice, m = modelOf(c), t = s.tiers.find(x => x.id === m.tier), first = !s.deployed, f = VR.frontierOf(s, c.fallback);
     const noGpu = !c.canada || (f && f.canada), at = S.scores && new Date(S.scores.at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
     const row = (name, sub, control) => h("div", { class: "kv" }, h("div", { class: "grow" }, name, h("div", { class: "sub" }, sub)), control);
-    return { body: h("div", { class: "setup" },
-      h("header", { class: "head" }, h("img", { src: "logo.svg", width: 18, height: 18, alt: "" }), h("b", {}, "Vramless"), first && [h("span", { class: "grow" }), h("button", { class: "btn plain", disabled: S.saving, onclick: VR.closeSetup }, "Not now")]),
+    return { body: h("div", { class: "setup" + (S.guide ? " glow" : "") },
+      S.guide ? VR.guideHead() : h("header", { class: "head" }, h("img", { src: "logo.svg", width: 18, height: 18, alt: "" }), h("b", {}, "Vramless"), first && [h("span", { class: "grow" }), h("button", { class: "btn plain", disabled: S.saving, onclick: VR.closeSetup }, "Not now")]),
       h("div", { class: "body", "data-scroll": "setup" }, h("div", { class: "form" },
         h("h1", {}, first ? "Choose your GPU" : "Change your GPU"),
         h("p", { class: "lead" }, "The score, from 1 to 10, is how likely AWS is to have one for you now."),

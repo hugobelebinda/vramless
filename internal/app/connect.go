@@ -155,6 +155,15 @@ func (s *server) ghConnectHandler(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) connectGitHub(ctx context.Context, turn int) error {
+	// The tools step may be installing gh already.
+	for p := s.program(ctx, "gh"); p.State == "installing"; p = s.program(ctx, "gh") {
+		s.ghLogin.set(turn, ghSignIn{State: "installing", Done: p.Done, Total: p.Total})
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(200 * time.Millisecond):
+		}
+	}
 	if !s.has(ctx, "gh") {
 		if s.install == nil {
 			return errors.New("install GitHub's command line tool first (cli.github.com)")

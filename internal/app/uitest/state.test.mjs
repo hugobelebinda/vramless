@@ -313,3 +313,23 @@ test("the subagents of a task: at work first, and on in the background after the
   const asked = { type: "tool", id: "d", name: "subagent", state: { status: "completed", input: { prompt: "Find them" }, content: [{ type: "text", text: "DO NOT poll" }], metadata: { sessionID: "kid", status: "running" } } };
   same(VR.toolResult("", asked), { out: ["Find them"] }, "the notes for the model aren't shown");
 });
+
+test("the first run: who gets it, its steps, and what each still needs", () => {
+  const S = { setup: { configured: false, deployed: false }, projects: [], programs: [], account: null, github: null, guide: "hello" };
+  assert.ok(VR.isNew(S));
+  assert.ok(!VR.isNew({ ...S, setup: null }), "the settings couldn't be read");
+  assert.ok(!VR.isNew({ ...S, setup: { configured: true, deployed: false } }));
+  assert.ok(!VR.isNew({ ...S, setup: { configured: false, deployed: true } }));
+  assert.ok(!VR.isNew({ ...S, projects: ["/shop"] }));
+  const steps = s => { const out = []; for (let at = s.guide; at; at = VR.nextStep({ ...s, guide: at })) out.push(at); return out.join(" "); };
+  assert.equal(steps({ ...S, account: { account: "9012" } }), "hello tools aws github gpu");
+  assert.equal(steps(S), "hello tools aws github", "a GPU needs an AWS account");
+  const p = (name, state) => ({ name, state }), done = (id, x) => VR.stepDone({ ...S, ...x }, id);
+  assert.ok(!done("tools"), "nothing is known yet");
+  assert.ok(!done("tools", { programs: [p("opencode", "ready"), p("gh", "missing"), p("git", "ready")] }));
+  assert.ok(done("tools", { programs: [p("opencode", "ready"), p("gh", "ready"), p("git", "ready")] }));
+  same(VR.toolsOf([p("gh", "ready"), p("git", "ready"), p("opencode", "missing")]).map(x => x.name), ["opencode", "gh"]);
+  same(VR.toolsOf([p("git", "missing"), p("opencode", "ready")]).map(x => x.name), ["opencode", "git"]);
+  assert.ok(!done("aws") && !done("aws", { account: { account: "", problem: "x" } }) && done("aws", { account: { account: "9012" } }));
+  assert.ok(!done("github") && !done("github", { github: { sign_in: true } }) && !done("github", { github: { problem: "offline" } }) && done("github", { github: { repos: [] } }));
+});

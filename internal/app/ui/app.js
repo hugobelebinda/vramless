@@ -153,6 +153,7 @@
     was.slice(want.length).forEach(n => n.remove());
   }
   const isFlow = key => key.startsWith("flow-");
+  const FULL = ["setup", "connect", "welcome"]; // the screens without the sidebar
   function render() {
     // A conversation stays at its end while the person is there.
     const lists = new Map([...app.querySelectorAll("[data-scroll]")].map(el =>
@@ -161,7 +162,7 @@
     let view = S.view === "task" && !S.tasks[S.open] ? "new" : S.view;
     if ((S.ocDown || (view === "task" && !VR.ocReady())) && ["task", "new"].includes(view)) view = "down"; // opencode doesn't answer
     const v = VR.views[view]();
-    if (view === "setup" || view === "connect") morph(app, h("div", { id: "app" }, v.body));
+    if (FULL.includes(view)) morph(app, h("div", { id: "app" }, v.body));
     else {
       const folder = ["task", "new", "github"].includes(view) && (view === "task" ? VR.dirOf(S.tasks[S.open]) : S.project);
       const side = VR.sidebar();
@@ -195,11 +196,12 @@
     const mod = VR.mod(e), k = e.key.toLowerCase();
     if (S.dialog) { if (e.key === "Escape") VR.closeDialog(); return; }
     if (S.menu) { if (e.key === "Escape" || e.key === "Tab") { e.preventDefault(); closeMenu(); } return; }
-    if (mod && k === "k" && !["setup", "connect"].includes(S.view)) {
+    if (mod && k === "k" && !FULL.includes(S.view)) {
       e.preventDefault();
       if (!S.side) { VR.set({ side: true }); requestAnimationFrame(() => app.querySelector("[data-key=search]")?.focus()); }
       else app.querySelector("[data-key=search]")?.focus();
     }
+    if (S.guide && FULL.includes(S.view)) return; // the first run is left with its button
     if (S.view === "connect") { if (e.key === "Escape") VR.leaveConnect(); return; }
     if (S.view === "setup") { if (e.key === "Escape") VR.closeSetup(); return; }
     if (mod && k === "j") { e.preventDefault(); VR.toggleTerm(); }

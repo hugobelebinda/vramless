@@ -5,9 +5,9 @@
   const mb = n => Math.round(n / 1048576);
   const spinner = () => h("span", { class: "spin" });
   // How far a download is, or a moving light while its size isn't known.
-  const progress = p => h("div", { class: "bar" + (p.total ? "" : " moving"), role: "progressbar", "aria-label": "Progress" },
+  const progress = VR.progress = p => h("div", { class: "bar" + (p.total ? "" : " moving"), role: "progressbar", "aria-label": "Progress" },
     h("i", { style: p.total ? `width:${Math.min(100, 100 * p.done / p.total).toFixed(1)}%` : null }));
-  const soFar = p => p.total ? `${mb(p.done)} of ${mb(p.total)} MB` : "";
+  const soFar = VR.soFar = p => p.total ? `${mb(p.done)} of ${mb(p.total)} MB` : "";
 
   // ---- the programs: opencode, gh and git
   VR.program = name => S.programs.find(p => p.name === name) || null;
@@ -18,10 +18,11 @@
     const was = VR.ocReady();
     try { S.programs = await api.programs(); } catch { /* the app is closing, or asks again */ }
     const oc = VR.program("opencode"), now = VR.ocReady();
-    if (oc && oc.state === "missing" && !asked) { asked = true; VR.openDialog("opencode"); }
+    if (S.guide) asked = true; // the first run has a step for it
+    if (oc && oc.state === "missing" && !asked && S.settled) { asked = true; VR.openDialog("opencode"); }
     if (now && !was) { VR.closeDialog("opencode"); VR.ocStarted(); }
     VR.set({});
-    if (!now || S.programs.some(p => p.state === "installing")) programTimer = setTimeout(VR.pollPrograms, 700);
+    if (!now || S.programs.some(p => p.state === "installing") || (S.guide === "tools" && !VR.stepDone(S, "tools"))) programTimer = setTimeout(VR.pollPrograms, 700);
   };
   const program = async (name, what) => {
     if (name === "opencode") last = what;
@@ -30,6 +31,7 @@
   };
   VR.installProgram = name => program(name, "install");
   VR.startOpencode = () => program("opencode", "start");
+  VR.fixProgram = p => p.name === "opencode" && p.state === "failed" && last === "start" ? VR.startOpencode() : VR.installProgram(p.name);
 
   // ---- pop-ups. One is open at a time, over everything else.
   const dialogs = {};
@@ -80,18 +82,21 @@
   const pollGitHub = async () => {
     clearTimeout(ghTimer);
     try { S.ghLogin = await api.ghLogin(); } catch { /* asks again */ }
-    if (S.ghLogin.state === "done") { VR.closeDialog("github"); VR.toast("GitHub is connected"); VR.set({ github: null }); VR.loadGitHub(true); return; }
+    if (S.ghLogin.state === "done") { VR.closeDialog("github"); VR.set({ github: null }); VR.loadGitHub(true); if (S.guide === "github") VR.nextGuide(); else VR.toast("GitHub is connected"); return; }
     VR.set({});
     if (["installing", "browser"].includes(S.ghLogin.state)) ghTimer = setTimeout(pollGitHub, 1000);
   };
+  VR.stopGitHub = () => { clearTimeout(ghTimer); if (S.ghLogin.state !== "done") { api.ghCancel().catch(() => {}); VR.set({ ghLogin: { state: "idle" } }); } };
+  // In a pop-up, or in the first run's own step.
   VR.connectGitHub = async () => {
     S.ghLogin = { state: "installing" };
-    VR.openDialog("github", { leave: () => { clearTimeout(ghTimer); if (S.ghLogin.state !== "done") api.ghCancel().catch(() => {}); } });
+    if (S.guide === "github") VR.set({}); else VR.openDialog("github", { leave: VR.stopGitHub });
     try { S.ghLogin = await api.ghConnect(); } catch (e) { return VR.set({ ghLogin: { state: "failed", error: e.message } }); }
     pollGitHub();
   };
+  VR.gitHubLogin = () => ["installing", "browser", "failed"].includes(S.ghLogin.state) ? dialogs.github() : null;
   dialogs.github = () => {
-    const g = S.ghLogin, cancel = button("Cancel", () => VR.closeDialog());
+    const g = S.ghLogin, cancel = button("Cancel", () => S.dialog ? VR.closeDialog() : VR.stopGitHub());
     if (g.state === "failed") return { title: "GitHub isn't connected", body: wrong(g.error), actions: [cancel, button("Try again", VR.connectGitHub, true)] };
     if (g.state === "browser" && g.code) return { title: "Enter this code on GitHub", body: [
       h("button", { class: "code", title: "Copy the code", onclick: () => navigator.clipboard.writeText(g.code).then(() => VR.toast("Copied"), () => {}) }, g.code),
@@ -148,7 +153,8 @@
     if (!S.account.account) return VR.set({ aws: { state: "failed", error: S.account.problem || "AWS doesn't accept this sign-in." } });
     const { then, back } = S.connect || {};
     S.aws = { state: "idle" };
-    if (S.view === "connect") VR.go(back || "new", { connect: null });
+    if (S.view !== "connect") return; // the person went on
+    VR.go(back || "new", { connect: null });
     if (then) then(); else if (S.setup && !S.setup.configured) VR.openSetup(); else VR.toast("Connected to AWS");
   }
   const signIn = async request => {
@@ -160,7 +166,7 @@
   // again renews the sign-in the profile has, without asking how.
   VR.openConnect = async ({ then, again } = {}) => {
     if (S.view !== "connect") S.connect = { then, back: S.view };
-    S.aws = { state: again && !S.account ? "checking" : "idle" };
+    S.aws = { state: (again || S.guide) && !S.account ? "checking" : "idle" };
     VR.go("connect");
     if (!S.account) await VR.loadAccount();
     if (again && ["console", "company"].includes(S.account.style)) return signIn({ how: "again" });
@@ -172,12 +178,14 @@
     const back = S.connect && S.connect.back;
     VR.go(back && back !== "connect" && !(back === "setup" && !S.choice) ? back : "new", { connect: null, aws: { state: "idle" } });
   };
-  const stop = () => { clearTimeout(awsTimer); api.awsCancel().catch(() => {}); VR.set({ aws: { state: "idle" } }); };
+  const stop = VR.stopAws = () => { clearTimeout(awsTimer); api.awsCancel().catch(() => {}); VR.set({ aws: { state: "idle" } }); };
 
   function ways() {
     const a = S.aws, c = S.connect || {}, others = ((S.account && S.account.profiles) || []).filter(p => p !== "default" || S.account.style);
     const row = (name, sub, control) => h("div", { class: "kv" }, h("div", { class: "grow" }, name, h("div", { class: "sub" }, sub)), control);
     const company = () => signIn({ how: "company", address: c.address || "" });
+    if (S.guide === "aws" && S.account && S.account.account && !c.other && a.state !== "failed") return VR.guideDone("Your AWS account is connected", "Account ········" + S.account.account, "Your GPU will run in it",
+      h("button", { class: "btn plain big skip", onclick: () => { c.other = true; VR.set({}); } }, "Use another account"));
     return [h("h1", {}, "Connect your AWS account"),
       h("p", { class: "lead" }, "Your GPU runs in your own AWS account. You sign in on AWS's page, and Vramless never sees your password."),
       a.state === "failed" && wrong(a.error),
@@ -192,7 +200,7 @@
           VR.set({ aws: { state: "checking" } });
           try { await VR.savePrefs({ profile: n }); } catch (e) { return VR.set({ aws: { state: "failed", error: e.message } }); }
           connected();
-        } })))];
+        } }))), S.guide === "aws" && VR.guideSkip()];
   }
   function choices() {
     return [h("h1", {}, "Choose an account"), h("p", { class: "lead" }, "Your GPU will run in it. Making it needs a role that may create resources."),
@@ -209,8 +217,8 @@
       h("div", { class: "row" }, h("button", { class: "btn", onclick: () => api.awsPage().catch(e => VR.toast(e.message)) }, "Open the page again"), h("button", { class: "btn plain", onclick: stop }, "Cancel"))]
       : a.state === "checking" ? [h("h1", {}, "Connect your AWS account"), h("p", { class: "row muted wait" }, spinner(), "Checking your AWS account")]
       : a.state === "choose" ? choices() : ways();
-    return { body: h("div", { class: "setup" },
-      h("header", { class: "head" }, h("img", { src: "logo.svg", width: 18, height: 18, alt: "" }), h("b", {}, "Vramless"), h("span", { class: "grow" }), h("button", { class: "btn plain", onclick: leave }, S.setup && S.setup.configured ? "Close" : "Not now")),
+    return { body: h("div", { class: "setup" + (S.guide ? " glow" : "") },
+      S.guide ? VR.guideHead() : h("header", { class: "head" }, h("img", { src: "logo.svg", width: 18, height: 18, alt: "" }), h("b", {}, "Vramless"), h("span", { class: "grow" }), h("button", { class: "btn plain", onclick: leave }, S.setup && S.setup.configured ? "Close" : "Not now")),
       h("div", { class: "body", "data-scroll": "connect" }, h("div", { class: "form narrow" }, main))) };
   };
   VR.leaveConnect = leave;

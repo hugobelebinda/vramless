@@ -3,7 +3,9 @@
 globalThis.VR = globalThis.VR || {};
 
 VR.newState = () => ({
-  view: "new",            // "new" | "task" | "github" | "usage" | "settings" | "setup" | "connect"
+  view: "new",            // "new" | "task" | "github" | "usage" | "settings" | "setup" | "connect" | "welcome"
+  guide: null,            // the first run's step: "hello", or one of VR.STEPS
+  settled: false,         // it is known whether this is a first run
   side: true,             // the sidebar is shown
   panel: null,            // "changes" | "pr" | null
   term: false,            // the terminal is shown
@@ -56,6 +58,21 @@ VR.newState = () => ({
   ocDown: false,          // opencode doesn't answer
   addProject: { show: false, path: "", error: null } // the inline form, where there is no folder dialog
 });
+
+// The first run, step by step. It is for someone with no GPU chosen and no project yet.
+VR.STEPS = [{ id: "tools", name: "Tools" }, { id: "aws", name: "AWS" }, { id: "github", name: "GitHub" }, { id: "gpu", name: "GPU" }];
+VR.isNew = S => !!S.setup && !S.setup.configured && !S.setup.deployed && !S.projects.length;
+// The step after this one. The GPU's needs an AWS account: without one the first run ends.
+VR.nextStep = S => {
+  const next = VR.STEPS[VR.STEPS.findIndex(s => s.id === S.guide) + 1];
+  return !next || (next.id === "gpu" && !(S.account && S.account.account)) ? null : next.id;
+};
+VR.stepDone = (S, id) => id === "tools" ? S.programs.length > 0 && VR.toolsOf(S.programs).every(p => p.state === "ready")
+  : id === "aws" ? !!(S.account && S.account.account)
+  : id === "github" ? !!S.github && !S.github.sign_in && !S.github.problem
+  : !!S.setup && S.setup.configured;
+// What the tools step lists: opencode and gh always, git only when it is missing.
+VR.toolsOf = programs => ["opencode", "gh", "git"].map(n => programs.find(p => p.name === n)).filter(p => p && (p.name !== "git" || p.state !== "ready"));
 
 // opencode's permissions, as three choices (mockup/data.js); the rules go to the session.
 VR.ACCESS = [

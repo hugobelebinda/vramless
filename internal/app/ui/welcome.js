@@ -1,0 +1,73 @@
+// The first run: a welcome, then the tools, AWS, GitHub and the GPU, one step at a time.
+// AWS and the GPU are the app's own screens (connect.js, setup.js) with the steps on top.
+(() => {
+  const S = VR.state, h = VR.h, I = VR.icon;
+  const spinner = () => h("span", { class: "spin" });
+
+  // Ends what a step was waiting for in the browser.
+  const stop = () => {
+    if (["browser", "choose"].includes(S.aws.state)) VR.stopAws();
+    if (["installing", "browser", "failed"].includes(S.ghLogin.state)) VR.stopGitHub();
+  };
+  VR.guide = step => {
+    stop();
+    S.guide = step;
+    if (!step) return VR.openNew();
+    if (step === "aws") return VR.openConnect({ then: () => { if (S.guide === "aws") VR.guide(VR.nextStep(S)); } });
+    if (step === "gpu") return VR.openSetup();
+    VR.go("welcome");
+    if (step === "tools") VR.pollPrograms();
+    if (step === "github" && (!S.github || S.github.sign_in)) VR.loadGitHub(true);
+  };
+  VR.nextGuide = () => VR.guide(VR.nextStep(S));
+
+  // The top of every step: where the person is, and the way out.
+  VR.guideHead = () => {
+    const at = VR.STEPS.findIndex(s => s.id === S.guide);
+    return h("header", { class: "head" }, h("img", { src: "logo.svg", width: 18, height: 18, alt: "" }), h("b", {}, "Vramless"), h("span", { class: "grow" }),
+      at >= 0 && h("nav", { class: "steps", "aria-label": "Setup steps" }, VR.STEPS.map((s, i) => {
+        const done = VR.stepDone(S, s.id);
+        return h("button", { class: i === at ? "on" : done ? "done" : "", "aria-current": i === at ? "step" : null, disabled: i >= at || !!S.saving, onclick: () => VR.guide(s.id) },
+          h("i", {}, done ? I("check", 11) : String(i + 1)), s.name);
+      })),
+      h("button", { class: "btn plain", disabled: !!S.saving, onclick: () => VR.guide(null) }, "Skip setup"));
+  };
+  const big = (text, fn, primary = true) => h("button", { class: "btn big " + (primary ? "primary" : "plain"), onclick: fn }, text);
+  VR.guideSkip = () => h("button", { class: "btn plain big skip", onclick: VR.nextGuide }, "Skip for now");
+  VR.guideDone = (title, name, sub, ...more) => [h("h1", {}, title), h("div", { class: "list" }, h("div", { class: "kv" }, h("div", { class: "grow" }, name, h("div", { class: "sub" }, sub)), h("span", { class: "ok" }, I("check", 15)))),
+    big("Continue", VR.nextGuide), more];
+
+  const hello = () => h("div", { class: "hello" }, h("img", { src: "logo.svg", width: 128, height: 128, alt: "" }),
+    h("h1", {}, "Welcome to Vramless"), h("p", { class: "lead" }, "Your own AI coding agent, on a GPU in your own AWS account."),
+    big("Get Started", VR.nextGuide), h("p", { class: "note" }, "Four short steps: your tools, AWS, GitHub and your GPU."));
+
+  const WHAT = { opencode: ["opencode", "The open source agent that runs your tasks"], gh: ["GitHub CLI (gh)", "For pull requests, issues and pushing branches"], git: ["git", "For branches, and a separate copy for each task"] };
+  function tool(p) {
+    const [name, what] = WHAT[p.name], busy = ["installing", "starting"].includes(p.state);
+    const sub = p.state === "failed" ? h("div", { class: "err" }, p.error)
+      : p.state === "installing" ? h("div", { class: "sub num" }, VR.soFar(p) || "Installing")
+      : h("div", { class: "sub" }, p.state === "missing" && p.error && !/isn't on this computer/.test(p.error) ? p.error[0].toUpperCase() + p.error.slice(1) : what);
+    return h("div", { class: "kv" }, h("div", { class: "grow" }, name, sub, p.state === "installing" && VR.progress(p)),
+      p.state === "ready" ? h("span", { class: "ok" }, p.version && h("span", { class: "faint num" }, p.version), I("check", 15))
+        : busy ? h("span", { class: "row faint" }, spinner(), p.state === "starting" && "Starting")
+        : h("button", { class: "btn primary", "aria-label": `${p.state === "failed" ? "Try again" : "Install"}: ${p.name}`, onclick: () => VR.fixProgram(p) }, p.state === "failed" ? "Try again" : "Install"));
+  }
+  function toolsStep() {
+    const list = VR.toolsOf(S.programs), left = list.some(p => ["missing", "failed"].includes(p.state)), busy = list.some(p => p.state === "installing");
+    return [h("h1", {}, "Your tools"), h("p", { class: "lead" }, "Vramless works on top of these. It installs what is missing."),
+      list.length ? h("div", { class: "list" }, list.map(tool)) : h("p", { class: "row muted wait" }, spinner(), "Looking for them"),
+      list.length > 0 && big(left ? "Continue without" : "Continue", VR.nextGuide, !left),
+      busy && !left && h("p", { class: "note center" }, "The install goes on in the meantime.")];
+  }
+  function githubStep() {
+    const g = S.github, on = VR.gitHubLogin();
+    if (on) return [h("h1", {}, on.title), on.body, h("div", { class: "row acts" }, on.actions)];
+    if (!g) return [h("h1", {}, "Connect GitHub"), h("p", { class: "row muted wait" }, spinner(), "Checking GitHub")];
+    if (!g.sign_in && !g.problem) return VR.guideDone("GitHub is connected", "GitHub", "For pull requests, issues and pushing branches");
+    return [h("h1", {}, "Connect GitHub"), h("p", { class: "lead" }, "Start tasks from your issues, open pull requests and merge them, all in Vramless."),
+      !g.sign_in && h("p", { class: "err" }, g.problem),
+      g.sign_in ? big("Connect GitHub", VR.connectGitHub) : big("Try again", () => { VR.set({ github: null }); VR.loadGitHub(true); }), VR.guideSkip()];
+  }
+  VR.views.welcome = () => ({ body: h("div", { class: "setup glow" }, VR.guideHead(),
+    h("div", { class: "body", "data-scroll": "welcome-" + S.guide }, S.guide === "github" || S.guide === "tools" ? h("div", { class: "form narrow" }, S.guide === "tools" ? toolsStep() : githubStep()) : hello())) });
+})();

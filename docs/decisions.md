@@ -576,6 +576,20 @@ Why Vramless is built the way it is: each decision, the reason, and what was tur
 
 **Why.** Connecting AWS put 170 Bedrock models in the menu (opencode 2.6.7), many of them the same model for another region, with the person's own GPU lost among them.
 
+## D49: A guided first run
+
+**Decision** (2026-12-29).
+
+- **One thing at a time.** The first time, the app shows a welcome with one button, then four steps: the tools, AWS, GitHub, the GPU. The steps stand at the top, and the person can go back to an earlier one.
+- **The tools are checked, not assumed.** opencode and `gh` each show a tick or an Install button; git appears only when it is missing. `POST /api/app/programs` installs `gh` by itself too, with the download and the checks of D45. The GitHub sign-in waits for that install rather than start a second one.
+- **What is there already is shown.** An AWS account or a GitHub sign-in found on the computer is a tick and Continue, so that the person sees which account will pay.
+- **Nothing is forced.** Each step can be skipped, and so can the whole setup. Without AWS there is no GPU step: the first run ends in the app, where the GPU card opens the same screens.
+- **Only for someone new**: no GPU setting, nothing deployed, and no project. There is no "seen it" mark, so someone who skipped everything and added nothing sees the welcome again.
+
+**Why.** The app opened on the AWS sign-in with a pop-up for opencode over it, and nothing said what came next or why.
+
+**Turned down.** A tour with pointers over the real screens: it explains buttons before there is anything to use them on. Installing the tools without asking: it is the person's computer.
+
 ---
 
 ## Research behind the decisions

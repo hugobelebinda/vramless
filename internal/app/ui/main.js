@@ -171,7 +171,7 @@
   };
   VR.openNew = folder => {
     const project = folder || S.project || S.projects[0] || null;
-    VR.go("new", { project, panel: null, newError: null, changes: [] });
+    VR.go("new", { project, guide: null, panel: null, newError: null, changes: [] });
     if (project) loadModels(project);
   };
   VR.openGitHub = tab => { VR.go("github", { tab, confirm: null }); loadGitHub(); };
@@ -377,14 +377,6 @@
     };
   };
 
-  // The first time: the AWS account, unless this computer has a sign-in already, then the GPU.
-  const firstTime = async () => {
-    VR.go("connect", { aws: { state: "checking" }, connect: { back: "new" } });
-    await loadAccount();
-    if (S.view !== "connect" || S.aws.state !== "checking") return; // the person went on
-    if (S.account.account) VR.openSetup(); else VR.set({ aws: { state: "idle" } });
-  };
-
   // opencode is there: at the start, or once it was installed.
   VR.ocStarted = () => { loadInfo().then(() => VR.set({})); connect(); };
 
@@ -394,7 +386,8 @@
     VR.pollPrograms();
     await Promise.all([known, VR.loadSetup()]);
     if (S.view === "new") VR.openNew(); // or the person was faster
-    if (S.view === "new" && S.setup && !S.setup.configured && !S.setup.deployed && !S.projects.length) firstTime();
+    if (S.view === "new" && VR.isNew(S)) { VR.guide("hello"); loadAccount(); }
+    S.settled = true;
     VR.startGpu();
     loadUsage();
     api.update().then(u => u && u.version && VR.set({ update: u }), () => {}); // offline, or not a release

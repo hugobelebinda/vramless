@@ -12,6 +12,7 @@ import (
 	"runtime"
 	"slices"
 	"sync"
+	"time"
 
 	"github.com/momoElbn/vramless/internal/tools"
 )
@@ -205,6 +206,12 @@ func (i *installing) begin(name string) bool {
 	return true
 }
 
+func (i *installing) progress(done, total int64) {
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	i.now.Done, i.now.Total = done, total
+}
+
 func (i *installing) end(err error) {
 	i.mu.Lock()
 	defer i.mu.Unlock()
@@ -268,6 +275,8 @@ func (s *server) programsHandler(w http.ResponseWriter, r *http.Request) {
 		err = s.opencode.Install(s.life)
 	case in.Name == "opencode" && s.opencode != nil && in.Do == "start":
 		err = s.opencode.Start(s.life)
+	case in.Name == "gh" && in.Do == "install" && s.install != nil:
+		err = s.installGitHubTool()
 	case in.Name == "git" && in.Do == "install":
 		err = s.installGit()
 	default:
@@ -279,6 +288,20 @@ func (s *server) programsHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusAccepted)
+}
+
+// installGitHubTool installs gh by itself, before the sign-in needs it.
+func (s *server) installGitHubTool() error {
+	if !s.installs.begin("gh") {
+		return errors.New("something is being installed already")
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(s.life, 20*time.Minute)
+		defer cancel()
+		s.installs.end(s.install(ctx, "gh", s.installs.progress))
+		s.dropGitHub() // what it said without gh
+	}()
+	return nil
 }
 
 // gitWindows is where git's own installer puts it, which this process's PATH

@@ -72,6 +72,25 @@ button.who { max-width: 260px; } button.who:hover, button.who[aria-expanded="tru
 /* the light behind a conversation, as on vramless.com but fainter; the sidebar stays black */
 .glow { background: radial-gradient(62% 48% at 84% -8%, rgba(22,104,236,.28), transparent 72%), radial-gradient(50% 48% at 2% 4%, rgba(124,92,255,.12), transparent 70%), radial-gradient(56% 40% at 46% 108%, rgba(0,190,214,.09), transparent 70%); }
 
+/* the first run */
+.setup > .head { position: relative; }
+.setup.glow > .head { border-bottom-color: transparent; }
+.steps { position: absolute; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 4px; }
+.steps button { display: flex; align-items: center; gap: 7px; height: 28px; padding: 0 10px; border-radius: 8px; font-size: var(--sm); color: var(--faint); }
+.steps button:disabled { opacity: 1; }
+.steps button:not(:disabled):hover { background: var(--hover); color: var(--ink); }
+.steps i { display: grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; border: 1px solid var(--line-2); font: 500 10px/1 var(--sans); }
+.steps .on { color: var(--ink); } .steps .on i { border-color: transparent; color: #fff; background: linear-gradient(var(--logo-1), var(--logo-2)); }
+.steps .done { color: var(--muted); } .steps .done i { color: var(--ink); }
+.hello { min-height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 24px 24px 72px; text-align: center; }
+.hello img { filter: drop-shadow(0 12px 44px rgba(22,104,236,.5)); }
+.hello h1 { margin-top: 30px; font-size: 30px; } .hello .lead { margin-top: 10px; }
+.hello .btn.big { width: 220px; margin-top: 32px; } .hello .note { margin-top: 16px; }
+.btn.big.skip { margin-top: 8px; } .note.center { text-align: center; }
+.ok { display: inline-flex; align-items: center; gap: 8px; color: var(--ok, #3fb950); }
+.kv .err { font-size: var(--sm); } .kv .bar { margin: 8px 0 2px; }
+.form .code { margin-top: 24px; } .acts { margin-top: 20px; }
+
 /* the main buttons are the logo: its blue, its sheen, its light edge, its round corners */
 :root { --logo-1: #3f86f8; --logo-2: #0b4fc4; }
 .btn, .send, .pick-menu { border-radius: 8px; }
