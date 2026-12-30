@@ -34,6 +34,10 @@
     h("button", { class: "btn", onclick: () => VR.addProject(S.addProject.path) }, "Add"),
     S.addProject.error && h("p", { class: "err" }, S.addProject.error));
 
+  const updateRow = u => {
+    const { text, does } = VR.updateRow(u);
+    return h("button", { class: "update", disabled: !does, title: u.problem || "", onclick: () => VR.update(does) }, !does && h("span", { class: "spin" }), h("span", { class: "grow" }, text), does === "open" && I("external", 13));
+  };
   VR.sidebar = () => {
     const q = S.query.trim().toLowerCase(), narrowed = q || S.show !== "all", gh = S.github;
     const all = Object.values(S.tasks).map(t => [VR.projectOf(S, t), t]).filter(x => x[0]).sort((a, b) => (b[1].updated || 0) - (a[1].updated || 0));
@@ -60,7 +64,7 @@
       settled.length > 0 && h("section", { class: "settled", "aria-label": "Settled tasks" },
         h("button", { class: "settled-row", "aria-expanded": String(open), onclick: () => VR.set({ showSettled: !S.showSettled }) }, I("check", 14), h("span", { class: "grow" }, "Settled"), h("span", { class: "when" }, settled.length), h("span", { class: "turn" }, I("chevron-right", 14))),
         open && h("div", { class: "rows", "data-scroll": "settled" }, settled.map(([f, t]) => settledRow(f, t)))),
-      S.update && h("button", { class: "update", onclick: () => VR.openPage(S.update.url) }, h("span", { class: "grow" }, `Vramless ${S.update.version.replace(/^v/, "")} is out`), I("external", 13)),
+      S.update && updateRow(S.update),
       VR.gpuBox());
   };
 })();

@@ -549,3 +549,14 @@ test("only the copies of settled tasks can be removed", () => {
   assert.deepEqual(JSON.parse(JSON.stringify(VR.spareCopies(s))), { dirs: ["/c/shop/a"], bytes: 2e9 });
   assert.equal(VR.size(2.34e9) + VR.size(5.2e6) + VR.size(10), "2.3 GB5 MB1 MB");
 });
+
+test("the row about a new version", () => {
+  const row = more => { const r = VR.updateRow({ version: "v0.7.0", url: "https://x", ...more }); return [r.text, r.does]; };
+  assert.deepEqual(row({}), ["Vramless 0.7.0 is out", "open"]);
+  assert.deepEqual(row({ install: true }), ["Update to Vramless 0.7.0", "install"]);
+  assert.deepEqual(row({ install: true, state: "downloading", done: 340, total: 1000 }), ["Downloading Vramless 0.7.0 · 34%", null]);
+  assert.deepEqual(row({ install: true, state: "downloading" }), ["Downloading Vramless 0.7.0", null]);
+  assert.deepEqual(row({ install: true, state: "installing" }), ["Installing Vramless 0.7.0", null]);
+  assert.deepEqual(row({ install: true, state: "installed" }), ["Restart to finish the update", "restart"]);
+  assert.deepEqual(row({ install: true, state: "failed", problem: "no" }), ["Get Vramless 0.7.0 from its page", "open"]);
+});

@@ -15,6 +15,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -50,6 +51,8 @@ func run(args []string) error {
 	case len(args) == 1 && args[0] == "--uninstalling":
 		removeGateways()
 		return editPath(func(path string) string { return withoutDir(path, dir) })
+	case len(args) == 2 && args[0] == "--after": // an update of the app from inside it
+		waitFor(strings.Split(args[1], ","))
 	case len(args) > 0:
 		return errors.New("this program takes no arguments: use vramless in a terminal")
 	}
@@ -59,6 +62,23 @@ func run(args []string) error {
 		return fmt.Errorf("Vramless isn't complete, install it again: %w", err) //nolint:staticcheck,revive // ST1005: a dialog's text
 	}
 	return cmd.Process.Release()
+}
+
+// waitFor waits until the programs with these process ids have ended, 30 s at most.
+func waitFor(pids []string) {
+	deadline := time.Now().Add(30 * time.Second)
+	for _, p := range pids {
+		id, err := strconv.ParseUint(p, 10, 32)
+		if err != nil {
+			continue
+		}
+		h, err := windows.OpenProcess(windows.SYNCHRONIZE, false, uint32(id))
+		if err != nil {
+			continue // it has ended
+		}
+		_, _ = windows.WaitForSingleObject(h, uint32(max(time.Until(deadline), 0).Milliseconds())) //nolint:gosec // G115: at most 30,000
+		_ = windows.CloseHandle(h)
+	}
 }
 
 // removeGateways ends the gateways and their Scheduled Tasks, as `vramless down`

@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -293,5 +294,114 @@ func TestNewerRelease(t *testing.T) {
 	}
 	if calls != 1 {
 		t.Errorf("asked %d times", calls)
+	}
+}
+
+type fakeUpgrade struct {
+	mu       sync.Mutex
+	err      error
+	tags     []string
+	reopened int
+	hold     chan struct{}
+}
+
+func (f *fakeUpgrade) Install(_ context.Context, tag string, progress func(done, total int64)) error {
+	progress(3, 10)
+	<-f.hold
+	progress(10, 10)
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.tags = append(f.tags, tag)
+	return f.err
+}
+
+func (f *fakeUpgrade) Reopen() error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.reopened++
+	return nil
+}
+
+func TestTheAppInstallsItsUpdateAndRestarts(t *testing.T) {
+	t.Parallel()
+	releases := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		writeJSON(w, http.StatusOK, map[string]string{"tag_name": "v0.7.0", "html_url": "https://github.com/x"})
+	}))
+	defer releases.Close()
+	type view struct {
+		Version, URL, State, Problem string
+		Install                      bool
+		Done, Total                  int64
+	}
+	start := func(up Upgrade) (s *server, quit chan struct{}, look func() view) {
+		quit = make(chan struct{})
+		s = testServer(t, serverConfig{HostPort: testHostPort, Session: "s", Life: t.Context(), Release: "v0.6.0", Upgrade: up, Quit: func() { close(quit) }})
+		s.updates.from = releases.URL
+		return s, quit, func() (v view) {
+			decodeJSON(t, ask(t, s, http.MethodGet, "/api/app/update", "").Body.String(), &v)
+			return v
+		}
+	}
+	wait := func(look func() view, state string) view {
+		t.Helper()
+		for range 200 {
+			if v := look(); v.State == state {
+				return v
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		t.Fatalf("it never was %q: %+v", state, look())
+		return view{}
+	}
+
+	s, _, look := start(nil)
+	if v := look(); v.Version != "v0.7.0" || v.Install {
+		t.Errorf("a copy that isn't the app's to replace: %+v", v)
+	}
+	if w := ask(t, s, http.MethodPost, "/api/app/update", "{}"); w.Code != http.StatusConflict {
+		t.Errorf("installed anyway: %d", w.Code)
+	}
+
+	up := &fakeUpgrade{hold: make(chan struct{})}
+	s, quit, look := start(up)
+	if v := look(); !v.Install || v.State != "" {
+		t.Errorf("before: %+v", v)
+	}
+	if w := ask(t, s, http.MethodPost, "/api/app/update", `{"restart":true}`); w.Code != http.StatusConflict {
+		t.Errorf("a restart without an install: %d", w.Code)
+	}
+	for range 2 { // a second click changes nothing
+		if w := ask(t, s, http.MethodPost, "/api/app/update", "{}"); w.Code != http.StatusAccepted {
+			t.Fatalf("install: %d %s", w.Code, w.Body)
+		}
+	}
+	for look().Done != 3 {
+		time.Sleep(time.Millisecond)
+	}
+	if v := look(); v.State != "downloading" || v.Total != 10 {
+		t.Errorf("on the way: %+v", v)
+	}
+	close(up.hold)
+	wait(look, "installed")
+	if w := ask(t, s, http.MethodPost, "/api/app/update", `{"restart":true}`); w.Code != http.StatusNoContent {
+		t.Fatalf("restart: %d %s", w.Code, w.Body)
+	}
+	select {
+	case <-quit:
+	case <-time.After(5 * time.Second):
+		t.Error("the app didn't close")
+	}
+	up.mu.Lock()
+	defer up.mu.Unlock()
+	if len(up.tags) != 1 || up.tags[0] != "v0.7.0" || up.reopened != 1 {
+		t.Errorf("installed %q, opened again %d times", up.tags, up.reopened)
+	}
+
+	bad := &fakeUpgrade{hold: make(chan struct{}), err: errors.New("no room")}
+	close(bad.hold)
+	s, _, look = start(bad)
+	ask(t, s, http.MethodPost, "/api/app/update", "{}")
+	if v := wait(look, "failed"); v.Problem != "no room" {
+		t.Errorf("a failure: %+v", v)
 	}
 }

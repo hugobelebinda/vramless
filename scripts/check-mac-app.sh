@@ -5,6 +5,7 @@
 # Usage: scripts/check-mac-app.sh <Vramless-macOS.dmg> <picture.png>
 set -euo pipefail
 
+# VERSION is the version in the disk image.
 dmg=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")
 picture=$2
 cd "$(dirname "$0")/.."
@@ -40,6 +41,16 @@ sleep 12
 cli=$(pgrep -f "Resources/bin/vramless app --background --window-pipe") || fail "the app didn't start"
 [[ -e "$HOME/Applications/Vramless.app" ]] && fail "it made a second Vramless.app"
 screencapture -x "$picture"
+# The app updates itself while it is open, and opens again once it is closed.
+window=$(pgrep -f "$app/Contents/MacOS/Vramless") || fail "the window isn't there"
+go test ./internal/upgrade -run 'TestRealInstaller$' -count=1 -v -args -installer="$dmg" \
+  -cli="$app/Contents/Resources/bin/vramless" -tag="$VERSION" -pids="$window $cli" || fail "the app didn't update itself"
+codesign --verify --deep --strict "$app" || fail "the signature is not valid after an update"
+kill "$window" "$cli" 2>/dev/null || true
+sleep 12
+again=$(pgrep -f "Resources/bin/vramless app --background --window-pipe") || fail "the new version didn't open"
+[[ $again != "$cli" ]] || fail "the old version is still there"
+cli=$again
 pkill -f "$app/Contents/MacOS/Vramless" # as the person closes it
 for _ in $(seq 20); do kill -0 "$cli" 2>/dev/null || break; sleep 0.5; done
 kill -0 "$cli" 2>/dev/null && fail "the app didn't end with its window"

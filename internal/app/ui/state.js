@@ -388,6 +388,16 @@ VR.spareCopies = state => {
   const list = (state.copies || []).filter(c => spare.has(plain(c.dir)) && !used.has(plain(c.dir)));
   return { dirs: list.map(c => c.dir), bytes: list.reduce((n, c) => n + c.bytes, 0) };
 };
+// What the row about a new version says, and what a click on it does: open, install, restart or nothing.
+VR.updateRow = u => {
+  const name = "Vramless " + u.version.replace(/^v/, "");
+  if (!u.install) return { text: name + " is out", does: "open" };
+  if (u.state === "downloading") return { text: "Downloading " + name + (u.total ? ` · ${Math.floor(100 * u.done / u.total)}%` : ""), does: null };
+  if (u.state === "installing") return { text: "Installing " + name, does: null };
+  if (u.state === "installed") return { text: "Restart to finish the update", does: "restart" };
+  if (u.state === "failed") return { text: `Get ${name} from its page`, does: "open" }; // that always works
+  return { text: "Update to " + name, does: "install" };
+};
 VR.size = n => n >= 1e9 ? (n / 1e9).toFixed(1) + " GB" : Math.max(1, Math.round(n / 1e6)) + " MB";
 // What the agent is told in a copy of its own. It names the branch, since it knows the work.
 VR.branchNote = from => `You are in your own copy of this repository, at the latest ${from}, and no branch is checked out. Before you change a file, make a branch with this command alone: git switch -c <name>. Name it after the work: the way this project names its branches when its instructions say so, else like fix/cart-total. If you change nothing, make no branch. Don't mention this note.`;

@@ -232,6 +232,23 @@
   VR.openGitHub = tab => { VR.go("github", { tab, confirm: null }); loadGitHub(); };
   VR.openUsage = () => { VR.go("usage"); loadUsage(); };
   VR.openSettings = () => { VR.go("settings"); loadCopies(); if (!S.setup) VR.loadSetup(); if (!S.account || S.account.problem) loadAccount(); if (S.project && !S.models.length) loadModels(S.project); };
+  // ---- a new version
+  const lookForUpdate = async () => { try { const u = await api.update(); VR.set({ update: u && u.version ? u : null }); } catch { /* offline, or not a release */ } };
+  // What a restart would lose or cut off.
+  const busyNow = () => Object.values(S.tasks).some(t => t.running) || Object.values(S.drafts).some(d => (d || "").trim()) || Object.values(S.pics).some(p => (p || []).length);
+  VR.update = async does => {
+    if (does === "open") return VR.openPage(S.update.url);
+    if (does === "restart") { try { await api.restart(); VR.toast("Restarting…"); } catch (e) { fail(e); } return; }
+    if (does !== "install") return;
+    try { await api.installUpdate(); } catch (e) { return fail(e); }
+    for (;;) {
+      await lookForUpdate();
+      const u = S.update || {};
+      if (u.state === "installed") { if (!busyNow()) VR.update("restart"); return; }
+      if (u.state === "failed") { VR.toast(`The update didn't install: ${u.problem}`); return; }
+      await new Promise(r => setTimeout(r, 500));
+    }
+  };
   VR.openPage = url => api.openPage(url).catch(e => VR.toast(e.message));
 
   // ---- tasks
@@ -605,10 +622,10 @@
     S.settled = true;
     VR.startGpu();
     loadUsage();
-    api.update().then(u => u && u.version && VR.set({ update: u }), () => {}); // offline, or not a release
+    lookForUpdate();
     loadGitHub();
     // What changes outside the app: read again when the person comes back to it, and now and then.
-    const again = () => { if (!document.hidden) { loadGitHub(); loadGits(); if (S.view === "task") loadChanges(here()); if (S.view === "new" && S.project) freshen(S.project); } };
+    const again = () => { if (!document.hidden) { if (!(S.update || {}).state) lookForUpdate(); loadGitHub(); loadGits(); if (S.view === "task") loadChanges(here()); if (S.view === "new" && S.project) freshen(S.project); } };
     addEventListener("focus", again);
     setInterval(again, 2 * 60 * 1000);
     setInterval(() => { if (!document.hidden && S.view === "new" && S.project && (S.drafts.new || "").trim()) freshen(S.project); }, 45 * 1000); // a long message

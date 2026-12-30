@@ -183,6 +183,7 @@ func runApp(ctx context.Context, out, errOut io.Writer, load catalogLoader, env 
 		Stack:      gpu,
 		SignIn:     newSignIn(env.frontier.browser, profile, func(string) { changed() }),
 		Command:    newCommandLink(env),
+		Upgrade:    newUpgrade(env),
 		PickFolder: win.PickFolder,
 		OpenURL:    env.frontier.browser,
 		Notify:     notify.New(env.goos, env.notifyRun).Notify,

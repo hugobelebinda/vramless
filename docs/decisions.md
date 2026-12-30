@@ -700,6 +700,48 @@ Why Vramless is built the way it is: each decision, the reason, and what was tur
 
 ---
 
+## D60: The app updates itself
+
+**Decision.** When there is a new release, the app that came from the disk image on macOS or from the setup program on Windows installs it in one click and opens again (2026-12-30). Every other copy gets a link to the release's page, as before.
+
+**Why.** Downloading an installer by hand every time is a reason to stay on an old version. The app downloads the same installer that a person would, from the same GitHub release, and refuses it when its SHA-256 isn't the one in the release's `checksums.txt`. On macOS it also checks the bundle's signature, and once a release is signed with a Developer ID, only one signed by the same team replaces it. The new version must start and say its own number before the old one makes room. Nothing is installed without the click, and the restart waits for a click too while a task works or a message is half written.
+
+**Known limits.** The checksums come from the same place as the installer: they catch a broken download, not a stolen GitHub account. macOS may refuse to let an app that isn't notarized replace itself; the installed app then stays as it was, and the row links to the page.
+
+**Turned down.** Installing by itself (it would restart under the person's hands). A framework such as Sparkle (a second binary to sign, on one system out of three). Updating Linux packages (that needs the administrator's password, and the package manager's say).
+
+---
+
+## D61: A daily limit that warns, or stops
+
+**Decision.** Settings can hold a limit in dollars a day, off by default. At the limit the app says so, or, when the person chose that, also stops the GPU and the tasks whose model is on the AWS bill, and holds back new messages to them until the person presses **Go on today** (2026-12-30).
+
+**Why.** The fear of a forgotten bill is what keeps people from renting a GPU, and AWS's own budgets report hours later. Stopping by default would cut off work that someone is waiting for.
+
+**Known limits.** The app watches only while it is open; the idle timeout and `max_uptime` protect the rest of the time. A day is a UTC day, as in `vramless cost`. The amount is Vramless's own estimate, and when a price isn't known there is no amount to compare. It can go a little over, by what costs money between two looks. It isn't offered on a team's stack, whose GPU isn't one person's to stop.
+
+---
+
+## D62: Copies of settled tasks are removed on request
+
+**Decision.** Settings shows what the copies of settled tasks take on the disk, with a button that removes them (2026-12-30). A copy with changes that aren't committed, or with commits on no branch, stays, and the app says why. A task that is taken up again gets its copy back, on its branch.
+
+**Why.** Each copy holds the project's installed packages too, so they add up. `git worktree remove` keeps the branch, so nothing that git knows is lost, and a small file beside the copy says how to make it again. Files that git ignores go with it, and the row says so.
+
+**Turned down.** Removing them when a task is settled (settling must stay without a second thought, and a file that git ignores may matter).
+
+---
+
+## D63: Undo, pictures and links in a conversation
+
+**Decision.** (2026-12-30) **Undo** on one of the person's messages takes the conversation and the files back to before it, with opencode's own snapshots. A picture goes to a model that reads them, and the app says so before sending when the chosen one doesn't. A link in an answer opens in the browser, whatever page it is. A picture in an answer is shown as its link.
+
+**Why.** Undo makes it safe to let an agent try. An answer is the model's text, which a web page or a file it read may have shaped: loading a picture it names would tell that server about the person, so the page's policy blocks it. A link needs a click, and its address is shown.
+
+**Known limit.** Undo restores files. What a command did elsewhere (a push, a database, a package) stays done.
+
+---
+
 ## Research behind the decisions
 
 What was checked, and when. These are notes of their date, not today's state: prices, quotas and the models on offer have changed since.

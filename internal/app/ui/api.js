@@ -52,6 +52,8 @@ VR.api = (() => {
     programs: () => send("/api/app/programs"),
     program: (name, what) => send("/api/app/programs", "POST", { name, do: what }),
     update: () => send("/api/app/update"),
+    installUpdate: () => send("/api/app/update", "POST", {}),
+    restart: () => send("/api/app/update", "POST", { restart: true }),
     command: () => send("/api/app/command", "POST"),
     aws: () => send("/api/app/aws"),
     awsSignIn: request => send("/api/app/aws", "POST", request),

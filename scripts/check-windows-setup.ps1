@@ -43,7 +43,14 @@ $image.Save($Picture)
 Install # an upgrade while the app is open
 if (-not (Get-Process -Id $app[0].Id -ErrorAction SilentlyContinue)) { Fail "an upgrade ended the app" }
 if ((Get-UserPath) -ne "$before;$dir".TrimStart(";") -and (Get-UserPath) -ne "$before$dir") { Fail "after a second time the PATH is $(Get-UserPath)" }
+# The app updates itself while it is open, and opens again once it is closed.
+go test ./internal/upgrade -run 'TestRealInstaller$' -count=1 -v -args "-installer=$((Resolve-Path $Setup).Path)" "-cli=$dir\vramless.exe" "-tag=$env:VERSION" "-pids=$($app.Id)"
+if ($LASTEXITCODE -ne 0) { Fail "the app didn't update itself" }
 $app | Stop-Process
+Start-Sleep 12
+$again = Get-Process vramless -ErrorAction SilentlyContinue
+if (-not $again) { Fail "the new version didn't open" }
+$again | Stop-Process
 Start-Sleep 2
 
 Start-Process "$dir\uninstall.exe" -ArgumentList "/S" -Wait

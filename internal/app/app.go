@@ -83,6 +83,7 @@ type Options struct {
 	GPU        GPU
 	Stack      Stack
 	SignIn     SignIn                                              // to AWS; nil when it can't
+	Upgrade    Upgrade                                             // to a newer release; nil when this copy isn't the app's to replace
 	Command    Command                                             // `vramless` in a terminal; nil when it isn't the app's to install
 	PickFolder func(ctx context.Context) (string, error)           // the folder dialog; nil when there is none
 	OpenURL    func(url string) error                              // opens the browser; nil when there is none
@@ -92,6 +93,14 @@ type Options struct {
 	Open       func(ctx context.Context, url string) error         // opens the window; returns when the person closes it, or with its error
 	Logger     *slog.Logger
 	Out        io.Writer // one line for the person
+}
+
+// Upgrade installs a newer release in the place of this one.
+type Upgrade interface {
+	// Install puts the release tag there; this version goes on running.
+	Install(ctx context.Context, tag string, progress func(done, total int64)) error
+	// Reopen opens the installed version once this one has ended.
+	Reopen() error
 }
 
 // Command is the `vramless` command for people who use opencode in their own
@@ -153,6 +162,8 @@ func Run(ctx context.Context, o Options) error {
 
 	life, end := context.WithCancel(ctx) // as long as the window
 	defer end()
+	openCtx, closeWindow := context.WithCancel(ctx)
+	defer closeWindow()
 	opencode := &keeper{find: o.FindOpencode, install: o.Install, environ: o.Environ, log: o.Logger}
 	handler := newServer(serverConfig{
 		HostPort:   hostPort,
@@ -169,6 +180,8 @@ func Run(ctx context.Context, o Options) error {
 		Install:    o.Install,
 		SignIn:     o.SignIn,
 		Command:    o.Command,
+		Upgrade:    o.Upgrade,
+		Quit:       closeWindow,
 		PickFolder: o.PickFolder,
 		OpenURL:    o.OpenURL,
 		UseProfile: o.UseProfile,
@@ -199,12 +212,15 @@ func Run(ctx context.Context, o Options) error {
 
 	appURL := fmt.Sprintf("http://%s/?key=%s", hostPort, key)
 	opened := make(chan error, 1)
-	go func() { opened <- o.Open(ctx, appURL) }()
+	go func() { opened <- o.Open(openCtx, appURL) }()
 
 	// The window decides when the app ends: when Open returns, the server
 	// and opencode stop with it, also when Open failed.
 	select {
 	case err = <-opened:
+		if openCtx.Err() != nil && ctx.Err() == nil {
+			err = nil // the app closed it itself, for a new version
+		}
 	case <-ctx.Done():
 	}
 	end()

@@ -32,13 +32,19 @@ A new AWS account has no GPU quota. The setup says so and links to AWS's request
 - Under the text box are the effort, with the levels that the chosen model has ("Fixed effort" when it has none), and the permissions. New tasks start with the effort you last chose on the New task page. The permissions are: ask for everything, ask before commands (the default), or full access.
 - While the agent works, a line next to a small brain says what it is thinking, one sentence at a time.
 - The box at the top right shows the task's branch, what it changed since it started, its pull request and its subagents. Press one to open it.
-- The changes, the pull request and a terminal open next to the task.
+- The changes, the pull request and a terminal open next to the task. In the changes, press a line to write a comment on it for the agent.
+- Type `@` to name a file. Paste or drop a picture, such as a screenshot: Qwen4 and Muse Glimmer read them, and so do some frontier models. The app says so when the model you chose can't.
+- **Undo** next to one of your messages takes the task and its files back to before it. What a command did outside the folder stays done.
+- When a plan is ready, **Start building** hands it to Build.
+- Under each answer is the model that gave it. The ring under the message box shows how full the model's context is; press it to shorten the conversation.
 
 With GitHub connected you can start a task from an issue, open a pull request and merge it.
 
 ## Your GPU
 
-The card at the bottom left shows whether your GPU is on, with **Start** and **Stop**, and what today cost. While it starts, a bar shows the step it is on: preparing AWS, copying the model (the first time only), waiting for a GPU, booting, downloading and loading the model. The GPU turns itself off after 15 minutes without a request, even if the app is closed or your computer is asleep.
+The card at the bottom left shows whether your GPU is on, with **Start** and **Stop**, and what today cost. While it starts, a bar shows the step it is on: preparing AWS, copying the model (the first time only), waiting for a GPU, booting, downloading and loading the model. The GPU turns itself off after 15 minutes without a request, even if the app is closed or your computer is asleep. In its last minutes the card offers **Keep it on**.
+
+AWS counts a GPU in your quota until it is really off. If your quota fits one, **Start** first waits for the last one.
 
 **Start** and **Stop** are for the GPU alone. While it is off, your frontier model answers, billed by use, and your next message to the GPU's model starts the GPU again.
 
@@ -50,8 +56,10 @@ Closing the window ends the agents and the gateway they use. The GPU then turns 
 |---|---|
 | **GPU** | Another GPU or model, when it turns itself off, and deleting everything from AWS |
 | **Frontier model** | Which one, what it does and where it runs |
+| **Spending** | A limit for each day: the app tells you, or also stops the GPU. It watches while it is open |
 | **AWS** | The account or the profile |
-| **Agents** | The permissions that new tasks start with, and separate copies |
+| **Agents** | The permissions that new tasks start with, separate copies, and the disk space of settled tasks |
+| **This app** | Notifications, when a task finishes or needs you and when your GPU is ready or about to turn off |
 | **Connected** | opencode, GitHub and git |
 | **Your own editor** | The `vramless` command |
 
@@ -66,6 +74,10 @@ vramless up
 It opens opencode there. The gateway it starts goes on when you close the app, until `vramless down`. For another client, `vramless up --no-code` starts the gateway only: an OpenAI-compatible API on `127.0.0.1:4141`.
 
 If you got the app from the disk image on macOS, install the command first: **Settings**, then **Your own editor**.
+
+## Updates
+
+When there is a new version, a row above the GPU card says so. If you installed the app from the disk image on macOS or the setup program on Windows, press it: the app downloads the new version, checks it and opens again. Otherwise it opens the download page, and you update the way you installed it.
 
 ## What it keeps, and where
 

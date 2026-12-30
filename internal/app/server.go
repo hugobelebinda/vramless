@@ -43,6 +43,8 @@ type serverConfig struct {
 	Opencode   *keeper                                             // nil in the tests of the rest
 	SignIn     SignIn                                              // nil: none
 	Command    Command                                             // nil: none
+	Upgrade    Upgrade                                             // nil: none
+	Quit       func()                                              // closes the window, and with it the app
 	Install    func(ctx context.Context, name string, progress func(done, total int64)) error
 	Life       context.Context                                                                 //nolint:containedctx // the window's life, for what outlives a request
 	Run        runFunc                                                                         // nil: runProgram
@@ -77,6 +79,9 @@ type server struct {
 	opencode   *keeper
 	signIn     SignIn
 	command    Command
+	upgrade    Upgrade
+	upgrading  upgrading
+	quit       func()
 	life       context.Context //nolint:containedctx // see serverConfig
 	github     ghCache
 	ghLogin    ghConnect
@@ -117,6 +122,8 @@ func newServer(c serverConfig) *server {
 		opencode:   c.Opencode,
 		signIn:     c.SignIn,
 		command:    c.Command,
+		upgrade:    c.Upgrade,
+		quit:       c.Quit,
 		life:       c.Life,
 	}
 	if s.life == nil {
@@ -247,7 +254,7 @@ func (s *server) appRoutes() map[string]appRoute {
 		"/api/app/answered":       {s.answeredHandler, get},
 		"/api/app/notify":         {s.notifyHandler, post},
 		"/api/app/programs":       {s.programsHandler, []string{http.MethodGet, http.MethodPost}},
-		"/api/app/update":         {s.updateHandler, get},
+		"/api/app/update":         {s.updateHandler, []string{http.MethodGet, http.MethodPost}},
 		"/api/app/command":        {s.commandHandler, post},
 		"/api/app/aws":            {s.awsHandler, flow},
 		"/api/app/aws/page":       {s.awsPageHandler, post},

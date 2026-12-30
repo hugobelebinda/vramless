@@ -105,7 +105,7 @@ func Install(ctx context.Context, t Tool, dir string, progress func(done, total 
 	}
 	defer os.RemoveAll(tmp)
 	archive := filepath.Join(tmp, "archive")
-	if err := download(ctx, f, archive, progress); err != nil {
+	if err := Download(ctx, f.url, f.sha256, archive, progress); err != nil {
 		return "", fmt.Errorf("download %s: %w", t.Name, err)
 	}
 	program := filepath.Join(tmp, "program")
@@ -129,8 +129,10 @@ func Install(ctx context.Context, t Tool, dir string, progress func(done, total 
 	return path, nil
 }
 
-func download(ctx context.Context, f file, path string, progress func(done, total int64)) error {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, f.url, nil)
+// Download puts the file at url in path, a new file, and fails when its SHA-256
+// isn't sum. progress is as for Install.
+func Download(ctx context.Context, url, sum, path string, progress func(done, total int64)) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return err
 	}
@@ -146,16 +148,16 @@ func download(ctx context.Context, f file, path string, progress func(done, tota
 	if err != nil {
 		return err
 	}
-	sum := sha256.New()
+	hash := sha256.New()
 	count := &counter{total: max(resp.ContentLength, 0), report: progress}
-	n, err := io.Copy(io.MultiWriter(out, sum, count), io.LimitReader(resp.Body, maxArchive+1))
+	n, err := io.Copy(io.MultiWriter(out, hash, count), io.LimitReader(resp.Body, maxArchive+1))
 	if cerr := out.Close(); err == nil {
 		err = cerr
 	}
 	if err != nil {
 		return err
 	}
-	if got := hex.EncodeToString(sum.Sum(nil)); n > maxArchive || got != f.sha256 {
+	if got := hex.EncodeToString(hash.Sum(nil)); n > maxArchive || got != sum {
 		return errors.New("the file isn't the one that was expected (its checksum differs), so it wasn't installed")
 	}
 	return nil
