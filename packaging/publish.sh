@@ -27,7 +27,9 @@ case $where in
   winget)
     "$here/windows/winget.sh" "$version" "$sums" "$work"
     v=${version#v} fork=momoElbn/winget-pkgs
-    gh repo sync "$fork" --branch master
+    # From wherever the fork's master is. The pull request holds only the new files
+    # below, and bringing the fork up to date needs a token that may change
+    # workflows, whenever Microsoft changed one of theirs (v0.6.0's release).
     base=$(gh api "repos/$fork/git/ref/heads/master" --jq .object.sha)
     gh api "repos/$fork/git/refs" -f ref="refs/heads/vramless-$v" -f sha="$base" --silent
     for f in "$work"/*.yaml; do
