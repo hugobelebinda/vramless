@@ -309,14 +309,14 @@
 
   VR.views.new = () => {
     if (S.sending) return sending(S.sending);
-    const h1 = h("h1", {}, "What should we work on?"), page = (...kids) => ({ title: "New task", body: h("div", { class: "body glow", "data-scroll": "new", ondrop: drop("new") }, h("div", { class: "start" }, h1, kids)) });
-    if (!S.projects.length) return page(h("div", { style: "display:flex;justify-content:center" }, h("button", { class: "btn primary", disabled: S.picking, onclick: () => VR.pickProject() }, S.picking && h("span", { class: "spin" }), "Add a project")));
+    // The box is where a task has it, so that it does not move down when the task begins.
+    const page = (over, dock) => ({ title: "New task", body: h("div", { class: "chat glow", ondrop: drop("new") }, h("div", { class: "first", "data-scroll": "new" }, h("div", {}, h("h1", {}, "What should we work on?"), over)), dock && h("div", { class: "dock" }, dock)) });
+    if (!S.projects.length) return page(h("div", { class: "row middle" }, h("button", { class: "btn primary", disabled: S.picking, onclick: () => VR.pickProject() }, S.picking && h("span", { class: "spin" }), "Add a project")));
     const folder = S.project || S.projects[0], home = S.info && S.info.home, gh = S.github;
     const issues = ((gh && !gh.problem && gh.issues) || []).filter(i => !VR.taskOfIssue(S, i)).slice(0, 3);
     return page(
-      h("div", { class: "dock" }, VR.needsOpencode(), box(null, "new", "Describe a change or a bug", (v, more) => VR.sendNewTask(v, folder, null, more), [
-        h("span", { class: "grow" }), VR.menu({ key: "project", label: "Project", icon: "folder", bare: true, value: folder, options: S.projects.map(x => ({ id: x, name: VR.base(x), sub: VR.shortPath(x, home) })), pick: VR.openNew })]),
-        S.newError && h("p", { class: "err" }, S.newError)),
-      issues.length > 0 && h("section", { class: "sect" }, h("p", { class: "faint", style: "font-size:var(--sm)" }, "Or start from an issue"), h("div", { class: "list" }, issues.map(i => h("button", { class: "pick", disabled: S.busy === "issue", onclick: () => VR.fromIssue(i) }, I("issue", 14), h("span", { class: "grow cut" }, i.title), h("span", { class: "faint" }, `${i.repo.split("/")[1]} #${i.n}`))))));
+      issues.length > 0 && h("section", {}, h("p", { class: "faint" }, "Start from an issue, or describe a change below"), h("div", { class: "list" }, issues.map(i => h("button", { class: "pick", disabled: S.busy === "issue", onclick: () => VR.fromIssue(i) }, I("issue", 14), h("span", { class: "grow cut" }, i.title), h("span", { class: "faint" }, `${i.repo.split("/")[1]} #${i.n}`))))),
+      [VR.needsOpencode(), S.newError && h("p", { class: "err" }, S.newError), box(null, "new", "Describe a change or a bug", (v, more) => VR.sendNewTask(v, folder, null, more), [
+        h("span", { class: "grow" }), VR.menu({ key: "project", label: "Project", icon: "folder", bare: true, value: folder, options: S.projects.map(x => ({ id: x, name: VR.base(x), sub: VR.shortPath(x, home) })), pick: VR.openNew })])]);
   };
 })();

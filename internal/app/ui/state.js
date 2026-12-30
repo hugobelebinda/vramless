@@ -48,7 +48,7 @@ VR.newState = () => ({
   open: null,             // the sessionID on screen
   project: null,          // the folder a new task goes to
   newAgent: "build",      // the agent a new task starts with
-  newError: null,         // the error of the last new-task send, shown under the box
+  newError: null,         // the error of the last new-task send, shown over the box
   sending: null,          // a new task on its way, drawn like a task: {msgs, folder, step}
   drafts: {},             // box text, by key
   pics: {},               // the pictures in a box, by key: {name, uri}
