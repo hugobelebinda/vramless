@@ -181,3 +181,7 @@ button.who { max-width: 420px; } button.who:hover, button.who[aria-expanded="tru
 /* a comment on a line of the changes */
 .diff .can { cursor: pointer; } .diff .can:hover { box-shadow: inset 2px 0 0 var(--logo-1); } .diff .can:hover > span:first-child { color: #8ab8ff; }
 .remark { padding: 8px 12px 10px; margin: 2px 0; border-block: 1px solid var(--line-2); background: var(--raise); font-family: var(--sans); } .remark .field { display: block; width: 100%; resize: none; } .remark .row { justify-content: flex-end; margin-top: 8px; }
+
+/* who answered, and the GPU's last minutes */
+.who-did { display: inline-flex; align-items: center; gap: 6px; } .who-did .mlogo { opacity: .8; }
+.gpu .l2.soon { display: flex; align-items: center; gap: 8px; color: var(--warn); } .gpu .soon .btn { color: var(--ink); }

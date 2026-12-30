@@ -19,6 +19,7 @@ import (
 	"github.com/momoElbn/vramless/internal/app"
 	"github.com/momoElbn/vramless/internal/awsx"
 	"github.com/momoElbn/vramless/internal/config"
+	"github.com/momoElbn/vramless/internal/notify"
 	"github.com/momoElbn/vramless/internal/private"
 	"github.com/momoElbn/vramless/internal/tf"
 	"github.com/momoElbn/vramless/internal/tools"
@@ -184,6 +185,7 @@ func runApp(ctx context.Context, out, errOut io.Writer, load catalogLoader, env 
 		Command:    newCommandLink(env),
 		PickFolder: win.PickFolder,
 		OpenURL:    env.frontier.browser,
+		Notify:     notify.New(env.goos, env.notifyRun).Notify,
 		UseProfile: profile,
 		Dir:        dir,
 		Open:       win.Open,

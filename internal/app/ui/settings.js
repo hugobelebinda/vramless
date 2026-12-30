@@ -33,6 +33,12 @@
       line("Turn off after", "Without a request", VR.menu({ key: "idle", label: "Turn off after", value: s.idle, options: times.sort((a, b) => a - b).map(n => ({ id: n, name: n + " minutes" })), pick: v => VR.saveSetup({ idle: v }) })),
       s.deployed && line("Delete from AWS", "Everything Vramless made in your account", h("button", { class: "btn plain", onclick: () => VR.openDialog("remove") }, "Delete"))];
   }
+  function limitRows(p) {
+    const limits = [0, 2, 5, 10, 20, 50, 100];
+    if (!limits.includes(p.limit)) limits.push(p.limit);
+    return [line("Daily limit", "For your GPU and frontier models, by UTC day. Watched while the app is open", VR.menu({ key: "limit", label: "Daily limit", value: p.limit, options: limits.sort((a, b) => a - b).map(n => ({ id: n, name: n ? VR.usd(n) : "No limit" })), pick: v => VR.setPref({ limit: v }) })),
+      p.limit > 0 && line("At the limit", p.limit_stop ? "The GPU and the tasks on your AWS bill stop, until you choose to go on" : "You get a notification, and everything goes on", VR.menu({ key: "atlimit", label: "At the limit", value: p.limit_stop, options: [{ id: false, name: "Warn me" }, { id: true, name: "Stop" }], pick: v => VR.setPref({ limit_stop: v }) }))];
+  }
   function awsRows(a, p) {
     const how = { console: "Signed in with AWS", company: "Signed in through your company", other: "Credentials on this computer" };
     const names = (a && a.profiles) || [];
@@ -65,10 +71,12 @@
     return { title: "Settings", body: h("div", { class: "body", "data-scroll": "settings" }, h("div", { class: "page" },
       sect("GPU", gpuRows(s)),
       frontierRows(s),
+      s && s.configured && !s.team && sect("Spending", limitRows(p)),
       sect("AWS", awsRows(a, p)),
       sect("Agents",
         line("Permissions", VR.accessById(p.access).sub, VR.accessMenu(false, p.access || "commands", v => VR.setAccess(null, v))),
         line("Work in a separate copy", "Each new task gets its own git worktree of the latest default branch", VR.switch("Work in a separate copy", !p.inplace, () => VR.setPref({ inplace: !p.inplace })))),
+      sect("This app", line("Notifications", "When a task finishes or needs you, and when your GPU is ready or about to turn off", VR.switch("Notifications", !p.quiet, () => VR.setPref({ quiet: !p.quiet })))),
       S.projects.length > 0 && sect("Projects", S.projects.map(f => line(VR.base(f), VR.shortPath(f, S.info && S.info.home), h("button", { class: "btn plain", title: "The folder stays on your computer", "aria-label": "Remove " + VR.base(f) + " from the list", onclick: () => VR.removeProject(f) }, "Remove")))),
       sect("Connected", programRows()),
       sect("Your own editor", line("The vramless command", S.info && S.info.command === false ? "Use the same GPU with opencode in your editor or terminal" : "Run vramless up in a project folder: it opens opencode there, on the same GPU", S.info && S.info.command === false && h("button", { class: "btn", onclick: VR.installCommand }, "Install"))),

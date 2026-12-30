@@ -66,15 +66,21 @@
   function flow(t) {
     const out = [], msgs = VR.shownMsgs(t), undone = VR.undone(t);
     const waits = t.asks[0] && t.asks[0].source;
-    let tools = null, openText = false, answer = null;
+    let tools = null, openText = false, answer = null, turn = [];
     const add = el => { tools = null; out.push(el); };
-    const foot = () => { if (answer) add(h("div", { class: "by" }, VR.copyBtn("Copy the answer", answer.text))); answer = null; };
+    // Under an answer: copy it, and who gave it.
+    const foot = () => {
+      const who = answer ? VR.whoAll(S, t, turn) : [];
+      if (answer) add(h("div", { class: "by" }, VR.copyBtn("Copy the answer", answer), who.map((w, i) => h("span", { class: "who-did", title: w.why }, i > 0 && "then", VR.modelLogo(w.logo || "", 13), w.name))));
+      answer = null; turn = [];
+    };
     for (const m of msgs) {
       if (m.kind === "user") { foot(); add(said(t, m, !t.running && t.id !== "sending")); continue; }
       if (m.kind === "compaction") { if (m.status !== "running") { foot(); add(summed(m)); } continue; }
+      turn.push(m);
       for (const p of m.content) {
         if (p.type === "reasoning" || (waits && p.id === waits.id)) continue; // reasoning is one line at the end; the card shows what waits
-        if (p.type === "text") { openText = openText || p.open; if (p.text.trim()) { add(VR.still(p.text, "div", { class: "msg" }, () => VR.renderText(p.text))); answer = { m, text: p.text }; } continue; }
+        if (p.type === "text") { openText = openText || p.open; if (p.text.trim()) { add(VR.still(p.text, "div", { class: "msg" }, () => VR.renderText(p.text))); answer = p.text; } continue; }
         if (!tools) out.push(tools = h("div", { class: "tools" }));
         tools.append(toolRow(t, p));
       }

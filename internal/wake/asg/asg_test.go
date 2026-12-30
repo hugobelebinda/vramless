@@ -197,6 +197,12 @@ func TestSourceFollowsTheGroupAndTheAgent(t *testing.T) {
 	if _, err := f.src.Idle(context.Background(), st.Instances[0], "wrong"); err == nil {
 		t.Error("Idle with another key answered")
 	}
+	if err := f.src.Keep(context.Background(), st.Instances[0], key); err != nil {
+		t.Errorf("Keep() = %v", err)
+	}
+	if err := f.src.Keep(context.Background(), st.Instances[0], "wrong"); err == nil {
+		t.Error("Keep with another key was taken")
+	}
 
 	f.agent.set(agent.Draining, false)
 	f.poll(t, wake.Draining)

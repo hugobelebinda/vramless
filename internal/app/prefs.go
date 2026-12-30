@@ -31,6 +31,9 @@ var (
 	validProfile = regexp.MustCompile(`^[^\x00-\x1f\[\]]{0,128}$`)
 )
 
+// maxLimit is the highest daily limit, in USD.
+const maxLimit = 10000
+
 // maxProjects is how many folders the interface may list.
 const maxProjects = 100
 
@@ -44,6 +47,11 @@ type Prefs struct {
 	Effort   string    `json:"effort"`  // the model's own word for it, such as medium
 	InPlace  bool      `json:"inplace"` // new tasks work in the project's folder, not in a copy
 	Profile  string    `json:"profile"` // the AWS profile; empty is the environment's
+	Quiet    bool      `json:"quiet"`   // no notifications
+	// Limit is what a day (UTC) may cost, in USD; 0: no limit. The window
+	// watches it: LimitStop turns the GPU off then, else it only says so.
+	Limit     float64 `json:"limit"`
+	LimitStop bool    `json:"limit_stop"`
 }
 
 // ModelRef is one model of the catalog: the provider and the model's id.
@@ -122,7 +130,10 @@ var errBroken = errors.New("broken preferences")
 // was saved before may be gone since (an unplugged drive): it stays, or nothing
 // else could be saved.
 func validatePrefs(p Prefs, before []string) (Prefs, error) {
-	out := Prefs{Projects: []string{}, Model: p.Model, Plan: p.Plan, Access: p.Access, Effort: p.Effort, InPlace: p.InPlace, Profile: p.Profile}
+	out := Prefs{Projects: []string{}, Model: p.Model, Plan: p.Plan, Access: p.Access, Effort: p.Effort, InPlace: p.InPlace, Profile: p.Profile, Quiet: p.Quiet, Limit: p.Limit, LimitStop: p.LimitStop}
+	if p.Limit < 0 || p.Limit > maxLimit {
+		return Prefs{}, fmt.Errorf("a daily limit is between $0 and $%d", maxLimit)
+	}
 	if out.Effort == "" {
 		out.Effort = defaultEffort
 	}

@@ -15,7 +15,7 @@ VR.newState = () => ({
   folded: {},             // folder -> folded away
   showSettled: false,     // the settled tasks are shown
   projects: [],           // absolute folder paths, from the preferences
-  prefs: { projects: [], model: null, plan: null, access: "commands", effort: "medium", inplace: false, profile: "" },
+  prefs: { projects: [], model: null, plan: null, access: "commands", effort: "medium", inplace: false, profile: "", quiet: false, limit: 0, limit_stop: false },
   info: null,             // {version, opencode, home, copies}
   programs: [],           // opencode, gh and git: {name, state, version, done, total, error}
   dialog: null,           // the open pop-up: {kind, ...}
@@ -47,6 +47,7 @@ VR.newState = () => ({
   pics: {},               // the pictures in a box, by key: {name, uri}
   picked: {},             // the files mentioned in a box, by key: path -> true
   at: null,               // the files @ offers: {key, start, query, list, on}
+  passed: null,           // the day on which the person went on over the daily limit
   remark: null,           // the line of the changes being commented on: {file, line, side, code}
   models: [],             // the enabled models of the open folder
   defaultModel: null,     // {providerID, id}
@@ -508,6 +509,38 @@ VR.switchModel = (state, t, agent) => {
   if (agent === "plan") return VR.planModel(state, now);
   return build && same(now, VR.planModel(state, build)) ? build : now;
 };
+
+// Who really answered, {name, logo, why}, or null when that isn't known. opencode only knows which model
+// was asked for: the gateway's own list, t.answered, says when a frontier model took the GPU's place.
+const BECAUSE = { cold: "your GPU was off", warming: "your GPU was starting", draining: "AWS was taking your GPU back", overload: "your GPU was busy", gpu_failed: "your GPU didn't answer" };
+VR.whoAnswered = (state, t, m) => {
+  const s = state.setup, x = m.model;
+  if (!x) return null;
+  if (x.providerID !== "vramless") {
+    const b = VR.bedrockOf(s, x), known = state.models.find(k => same(k, x));
+    return { name: b ? b.name : (known && known.name) || x.id, logo: VR.brand(x.id), why: x.providerID === BEDROCK ? "On Amazon Bedrock" : x.providerID === "opencode" ? "Hosted by opencode" : "Through " + x.providerID };
+  }
+  const own = VR.ownModel(s, x), { created = 0, completed = 0 } = m.time || {};
+  // A message starts with its request, and ends after its commands: the request nearest to its start is its own.
+  const r = completed && (t.answered || []).filter(r => r.at >= created - 1000 && r.at <= completed).sort((a, b) => Math.abs(a.at - created) - Math.abs(b.at - created))[0];
+  if (r && r.backend === "gpu") return own ? { name: own.family, logo: own.brand, why: "On your GPU" } : { name: "Your GPU", logo: null, why: x.id };
+  const f = r ? VR.frontierOf(s, r.model) || { id: r.model, name: r.model || x.id } : own ? null : served(s && s.frontier, x);
+  return f ? { name: f.name, logo: VR.frontierBrand(f), why: r && BECAUSE[r.reason] ? `Answered because ${BECAUSE[r.reason]}` : "Frontier model" } : null;
+};
+// Those of several messages, each once, in order.
+VR.whoAll = (state, t, msgs) => msgs.map(m => VR.whoAnswered(state, t, m)).filter(Boolean).filter((w, i, all) => all.findIndex(o => o.name === w.name) === i);
+
+// ---- the GPU's clock and the day's cost
+// The GPU is about to turn itself off: its last 3 minutes, or the last quarter of a short timeout.
+VR.soonOff = g => !!g && g.state === "ready" && g.idle_left != null && g.left > 0 && g.left <= Math.min(180, g.full / 4);
+// The daily limit, by UTC day as the costs are: {limit, spent, over, blocks}. blocks: nothing that costs goes on
+// until the person says so.
+VR.today = now => new Date(now || Date.now()).toISOString().slice(0, 10);
+VR.limitOf = (state, now) => {
+  const p = state.prefs, limit = p.limit || 0, spent = (state.gpu || {}).today_usd || 0, over = limit > 0 && spent >= limit;
+  return { limit, spent, over, blocks: over && !!p.limit_stop && state.passed !== VR.today(now) };
+};
+VR.costs = m => !!m && (m.providerID === "vramless" || m.providerID === BEDROCK); // on the AWS bill that the limit is about
 
 // ---- the setup screen
 // Where a model finds a GPU in a region: its best scored type, then the cheapest.

@@ -136,14 +136,7 @@ func (g *stackGPU) Status(ctx context.Context) app.GPUStatus {
 		var needs app.Needs
 		return app.GPUStatus{State: "unknown", Problem: out.Error(), SignIn: errors.As(out, &needs), TodayUSD: st.TodayUSD}
 	}
-	clients, err := g.env.awsClients(ctx, r.stack.Region)
-	if err != nil {
-		return unknown(err)
-	}
-	src, err := asg.New(asg.Config{
-		ASG: clients.ASG, EC2: clients.EC2, SSM: clients.SSM, Stack: r.name,
-		Port: g.env.agentPort, Logger: slog.New(slog.DiscardHandler),
-	})
+	clients, src, err := g.source(ctx, r)
 	if err != nil {
 		return unknown(err)
 	}
@@ -221,6 +214,50 @@ func (g *stackGPU) Status(ctx context.Context) app.GPUStatus {
 		g.idle(ctx, clients, r, src, polled.Instances, &st)
 	}
 	return st
+}
+
+// source reads the stack's GPU from AWS and from its agent.
+func (g *stackGPU) source(ctx context.Context, r stackRef) (*awsx.Clients, *asg.Source, error) {
+	clients, err := g.env.awsClients(ctx, r.stack.Region)
+	if err != nil {
+		return nil, nil, err
+	}
+	src, err := asg.New(asg.Config{
+		ASG: clients.ASG, EC2: clients.EC2, SSM: clients.SSM, Stack: r.name,
+		Port: g.env.agentPort, Logger: slog.New(slog.DiscardHandler),
+	})
+	return clients, src, err
+}
+
+// Keep gives a GPU that runs another whole idle timeout.
+func (g *stackGPU) Keep(ctx context.Context) error {
+	r, err := g.env.loadStack(g.flag)
+	if err != nil {
+		return err
+	}
+	if r.stack.NoGPU() {
+		return errors.New("this stack has no GPU")
+	}
+	clients, src, err := g.source(ctx, r)
+	if err != nil {
+		return g.orSignIn(ctx, err)
+	}
+	polled, err := src.Poll(ctx)
+	if err != nil {
+		return g.orSignIn(ctx, err)
+	}
+	i := slices.IndexFunc(polled.Instances, func(i asg.Instance) bool { return i.Health != nil })
+	if polled.State != wake.Ready || i < 0 {
+		return errors.New("the GPU isn't on any more")
+	}
+	key, err := awsx.ReadAPIKey(ctx, clients.SSM, r.name)
+	if err != nil {
+		return err
+	}
+	if err := src.Keep(ctx, polled.Instances[i], key); err != nil {
+		return fmt.Errorf("keep the GPU on: %w", err)
+	}
+	return nil
 }
 
 // notDeployed is the status of a stack that isn't in AWS: being created by

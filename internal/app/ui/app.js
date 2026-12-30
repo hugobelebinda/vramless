@@ -101,27 +101,46 @@
   // ---- the GPU card: its state, Start or Stop, the meter and what today cost.
   const cellWidth = g => 6 * Math.ceil(42 * Math.max(0, Math.min(1, (g.full ? g.left / g.full : 0)))) + "px";
   VR.gpuAction = async what => {
+    if (what === "start" && VR.limitOf(S).blocks) return VR.openDialog("limit", { go: () => VR.gpuAction(what) });
     try { await (what === "start" ? VR.api.gpuStart() : VR.api.gpuStop()); }
     catch (e) { return VR.connects(e, () => VR.gpuAction(what)) || VR.toast(e.message); }
     pollGpu(); // the answer comes fast while it starts or stops
   };
+  VR.keepGpu = async () => {
+    try { await VR.api.gpuKeep(); VR.toast(`On for ${Math.round((S.gpu.full || 0) / 60)} more minutes`); } catch (e) { VR.toast(e.message); }
+    pollGpu();
+  };
+  // What the person should hear about: the GPU is ready, or about to turn off, or the day costs more than they want.
+  let soon = false;
+  const gpuNews = was => {
+    const g = S.gpu, now = VR.soonOff(g);
+    if (was && was.state === "starting" && g.state === "ready") VR.tell("Your GPU is ready", "Your own model answers from now on.");
+    if (now && !soon) { VR.tell("Your GPU turns off soon", `In ${Math.max(1, Math.round(g.left / 60))} min, unless you keep it on in Vramless.`); VR.set({}); }
+    soon = now;
+    VR.watchLimit();
+  };
   let gpuTimer;
   const pollGpu = async () => {
     clearTimeout(gpuTimer);
-    if (!document.hidden || !S.gpu) {
+    // Nobody looks at a hidden window: it asks only while there can be news, and more slowly.
+    const news = S.gpu && (!["off", "none", "not_deployed"].includes(S.gpu.state) || Object.values(S.tasks).some(t => t.running));
+    if (!document.hidden || !S.gpu || news) {
+      const was = S.gpu;
       try {
         const g = await VR.api.gpu();
         VR.set({ gpu: Object.assign({}, g, { bar: g.boot ? VR.bootFill(S.gpu && S.gpu.bar, g.boot) : null, left: g.idle_left || 0, full: g.idle_full || 0, at: Date.now() }) });
+        gpuNews(was);
       } catch { /* keep the last status and try again */ }
     }
     const busy = S.gpu && ["starting", "stopping"].includes(S.gpu.state);
-    gpuTimer = setTimeout(() => pollGpu(), busy ? 3000 : 15000);
+    gpuTimer = setTimeout(() => pollGpu(), document.hidden ? 30000 : busy ? 3000 : 15000);
   };
   // The meter counts down each second between answers.
   setInterval(() => {
     const g = S.gpu;
     if (!g || document.hidden || g.state !== "ready" || g.left <= 0) return;
     g.left--;
+    if (VR.soonOff(g) !== soon) gpuNews(g);
     document.querySelectorAll("[data-left]").forEach(el => { el.textContent = VR.clock(g.left); });
     document.querySelectorAll("[data-cells]").forEach(el => { el.style.width = cellWidth(g); });
   }, 1000);
@@ -140,6 +159,7 @@
       : g.state === "off" || saved ? button("Start", "Start the GPU", () => VR.gpuAction("start"), true) : ["ready", "starting"].includes(g.state) && button("Stop", "Stop the GPU", () => VR.gpuAction("stop"));
     const counts = g.state === "ready" && g.idle_left != null;
     const note = g.state === "starting" ? (frontier ? frontier.name + " answers until then" : "Requests wait for it")
+      : counts && VR.soonOff(g) ? [h("span", { class: "grow" }, "Off in ", h("span", { "data-left": true, class: "num" }, VR.clock(g.left))), h("button", { class: "btn small", onclick: VR.keepGpu }, "Keep it on")]
       : counts ? ["Off in ", h("span", { "data-left": true, class: "num" }, VR.clock(g.left)), " without a request"] : g.state === "ready" && g.note ? g.note[0].toUpperCase() + g.note.slice(1) : null;
     const bar = g.state === "starting" && g.bar;
     const cells = bar ? h("div", { class: "cells boot", role: "progressbar", "aria-label": "Starting the GPU", "aria-valuemin": 0, "aria-valuemax": 100, "aria-valuenow": Math.round(100 * bar.fill) }, h("i", { style: `width:${6 * Math.floor(41 * bar.fill)}px` }), h("b", {}))
@@ -147,7 +167,7 @@
       : h("div", { class: "cells", "aria-hidden": "true" }, h("i", { "data-cells": true, style: "width:" + (counts ? cellWidth(g) : "252px") }));
     return h("section", { class: "gpu " + state, "aria-label": "GPU", title: g.state === "starting" && g.note ? g.note : null },
       h("div", { class: "row" }, h("span", { class: "lamp" }), h("div", { class: "grow", role: "status" }, h("div", { class: "word" }, word), place && h("div", { class: "l2 cut" }, place)), action),
-      note && [cells, bar && h("div", { class: "l2 step" }, h("span", { class: "grow cut" }, bar.text), bar.step > 1 && h("span", { class: "num" }, `${bar.step}/${bar.of}`)), h("div", { class: "l2 cut" }, note)],
+      note && [cells, bar && h("div", { class: "l2 step" }, h("span", { class: "grow cut" }, bar.text), bar.step > 1 && h("span", { class: "num" }, `${bar.step}/${bar.of}`)), h("div", { class: "l2 cut" + (counts && VR.soonOff(g) ? " soon" : "") }, note)],
       g.problem && !g.sign_in && h("div", { class: "l2 prob" }, g.problem[0].toUpperCase() + g.problem.slice(1)),
       h("div", { class: "foot" },
         h("button", { class: S.view === "usage" ? "on" : "", "aria-label": "Usage", title: "Usage", onclick: () => VR.openUsage() }, g.today_usd != null ? [h("b", { class: "num" }, VR.usd(g.today_usd)), " today"] : "Usage"),

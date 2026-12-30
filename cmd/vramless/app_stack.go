@@ -655,6 +655,26 @@ func (g *stackGPU) Usage(ctx context.Context, days int) (app.Usage, error) {
 	return v, nil
 }
 
+// Answered reads the gateway's rows of one opencode session.
+func (g *stackGPU) Answered(ctx context.Context, session string) ([]app.Answered, error) {
+	r, err := g.env.loadStack(g.flag)
+	if err != nil {
+		return nil, err
+	}
+	rows, _, err := usageRows(ctx, meter.Filter{Stack: r.name, Session: session})
+	if err != nil {
+		return nil, err
+	}
+	var out []app.Answered
+	for _, q := range rows {
+		if q.Status != 200 || q.Backend == meter.BackendNone {
+			continue
+		}
+		out = append(out, app.Answered{At: q.TS.UnixMilli(), Until: q.TS.Add(q.Duration).UnixMilli(), Backend: q.Backend, Model: q.FrontierModel, Reason: q.FallbackReason})
+	}
+	return out, nil
+}
+
 // frontierCost is a group's frontier cost: 0 when no frontier model answered,
 // nil when one did at a price that isn't known.
 func frontierCost(gr meter.Group) *float64 {

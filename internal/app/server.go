@@ -34,13 +34,14 @@ type serverConfig struct {
 	Release    string // the release's tag, or empty
 	UI         fs.FS  // the interface
 	Log        *slog.Logger
-	Stack      Stack                                 // nil: none
-	PickFolder func(context.Context) (string, error) // nil: no dialog
-	OpenURL    func(url string) error                // nil: no browser
-	UseProfile func(name string)                     // nil: the AWS profile isn't the app's to change
-	Opencode   *keeper                               // nil in the tests of the rest
-	SignIn     SignIn                                // nil: none
-	Command    Command                               // nil: none
+	Stack      Stack                                               // nil: none
+	PickFolder func(context.Context) (string, error)               // nil: no dialog
+	OpenURL    func(url string) error                              // nil: no browser
+	UseProfile func(name string)                                   // nil: the AWS profile isn't the app's to change
+	Notify     func(ctx context.Context, title, body string) error // nil: no notifications
+	Opencode   *keeper                                             // nil in the tests of the rest
+	SignIn     SignIn                                              // nil: none
+	Command    Command                                             // nil: none
 	Install    func(ctx context.Context, name string, progress func(done, total int64)) error
 	Life       context.Context                                                                 //nolint:containedctx // the window's life, for what outlives a request
 	Run        runFunc                                                                         // nil: runProgram
@@ -66,6 +67,7 @@ type server struct {
 	pickFolder func(context.Context) (string, error)
 	openURL    func(url string) error
 	useProfile func(name string)
+	notify     func(ctx context.Context, title, body string) error
 	run        runFunc
 	follow     func(ctx context.Context, line func(string), name string, args ...string) error
 	has        func(ctx context.Context, name string) bool
@@ -105,6 +107,7 @@ func newServer(c serverConfig) *server {
 		pickFolder: c.PickFolder,
 		openURL:    c.OpenURL,
 		useProfile: c.UseProfile,
+		notify:     c.Notify,
 		run:        c.Run,
 		follow:     c.Follow,
 		has:        c.Has,
@@ -238,6 +241,9 @@ func (s *server) appRoutes() map[string]appRoute {
 		"/api/app/gpu":            {func(w http.ResponseWriter, r *http.Request) { writeJSON(w, http.StatusOK, s.gpus.get(r.Context())) }, get},
 		"/api/app/gpu/start":      {func(w http.ResponseWriter, r *http.Request) { s.gpuAction(w, r, "start") }, post},
 		"/api/app/gpu/stop":       {func(w http.ResponseWriter, r *http.Request) { s.gpuAction(w, r, "stop") }, post},
+		"/api/app/gpu/keep":       {func(w http.ResponseWriter, r *http.Request) { s.gpuAction(w, r, "keep") }, post},
+		"/api/app/answered":       {s.answeredHandler, get},
+		"/api/app/notify":         {s.notifyHandler, post},
 		"/api/app/programs":       {s.programsHandler, []string{http.MethodGet, http.MethodPost}},
 		"/api/app/update":         {s.updateHandler, get},
 		"/api/app/command":        {s.commandHandler, post},
@@ -334,9 +340,12 @@ func (s *server) gpuAction(w http.ResponseWriter, r *http.Request, action string
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), gpuActionTimeout)
 	defer cancel()
 	var err error
-	if action == "start" {
+	switch action {
+	case "start":
 		err = s.gpus.start(ctx)
-	} else {
+	case "keep":
+		err = s.gpus.keep(ctx)
+	default:
 		err = s.gpus.stop(ctx)
 	}
 	if err != nil {

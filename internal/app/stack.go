@@ -17,6 +17,9 @@ type Stack interface {
 	Scores(ctx context.Context, fresh bool) (Scores, error) // asks AWS, or a recent copy
 	Save(ctx context.Context, c SetupChange) error          // returns once saved; a start goes on by itself
 	Usage(ctx context.Context, days int) (Usage, error)
+	// Answered lists the gateway's requests of one opencode session: which
+	// model really answered, the oldest first.
+	Answered(ctx context.Context, session string) ([]Answered, error)
 	Account(ctx context.Context) (Account, error)
 	// Remove deletes the stack from AWS, and with weights the model's files
 	// too. It returns once it is under way; the GPU's status says the rest.
@@ -162,6 +165,15 @@ type UsageTask struct {
 	Cost     *float64 `json:"cost"`
 }
 
+// Answered is one request the gateway served.
+type Answered struct {
+	At      int64  `json:"at"` // unix milliseconds, from its start to its end
+	Until   int64  `json:"until"`
+	Backend string `json:"backend"`          // gpu, or the frontier model's: bedrock, openrouter, api
+	Model   string `json:"model"`            // the catalog's name of the frontier model; empty for the GPU's
+	Reason  string `json:"reason,omitempty"` // why it answered in the GPU's place: cold, warming, draining, overload, gpu_failed
+}
+
 // Account is the AWS account and the profile that reaches it.
 type Account struct {
 	Account  string   `json:"account"` // the last 4 digits; empty when AWS didn't answer
@@ -175,11 +187,12 @@ type noStack struct{}
 
 var errNoStack = errors.New("the app runs without a stack")
 
-func (noStack) Setup(context.Context) (Setup, error)         { return Setup{}, errNoStack }
-func (noStack) Scores(context.Context, bool) (Scores, error) { return Scores{}, errNoStack }
-func (noStack) Save(context.Context, SetupChange) error      { return errNoStack }
-func (noStack) Usage(context.Context, int) (Usage, error)    { return Usage{}, errNoStack }
-func (noStack) Account(context.Context) (Account, error)     { return Account{}, errNoStack }
+func (noStack) Setup(context.Context) (Setup, error)                 { return Setup{}, errNoStack }
+func (noStack) Scores(context.Context, bool) (Scores, error)         { return Scores{}, errNoStack }
+func (noStack) Save(context.Context, SetupChange) error              { return errNoStack }
+func (noStack) Usage(context.Context, int) (Usage, error)            { return Usage{}, errNoStack }
+func (noStack) Answered(context.Context, string) ([]Answered, error) { return nil, errNoStack }
+func (noStack) Account(context.Context) (Account, error)             { return Account{}, errNoStack }
 
 func (noStack) Remove(context.Context, bool) error      { return errNoStack }
 func (noStack) ConnectOpenRouter(context.Context) error { return errNoStack }
@@ -282,6 +295,50 @@ func (s *server) usageHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	v, err := s.stack.Usage(r.Context(), days)
 	answer(w, v, err)
+}
+
+func (s *server) answeredHandler(w http.ResponseWriter, r *http.Request) {
+	id := r.URL.Query().Get("task")
+	if !ocID.MatchString(id) {
+		writeError(w, http.StatusBadRequest, errors.New("task: a session's id"))
+		return
+	}
+	v, err := s.stack.Answered(r.Context(), id)
+	if v == nil {
+		v = []Answered{}
+	}
+	answer(w, v, err)
+}
+
+// maxNotice is how many characters of a notification's line are shown.
+const maxNotice = 200
+
+// notifyHandler shows a desktop notification: {"title", "body"}. The page
+// asks for one when the person is elsewhere.
+func (s *server) notifyHandler(w http.ResponseWriter, r *http.Request) {
+	var in struct{ Title, Body string }
+	if !readJSON(w, r, &in) {
+		return
+	}
+	short := func(t string) string {
+		if c := []rune(t); len(c) > maxNotice {
+			return string(c[:maxNotice]) + "…"
+		}
+		return t
+	}
+	if s.notify == nil {
+		writeError(w, http.StatusNotImplemented, errors.New("no notifications on this system"))
+		return
+	}
+	if in.Title == "" {
+		writeError(w, http.StatusBadRequest, errors.New("a notification needs a title"))
+		return
+	}
+	if err := s.notify(r.Context(), short(in.Title), short(in.Body)); err != nil {
+		writeError(w, http.StatusConflict, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (s *server) accountHandler(w http.ResponseWriter, r *http.Request) {

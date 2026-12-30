@@ -113,3 +113,4 @@ func (g *recordingGPU) Status(ctx context.Context) GPUStatus {
 }
 func (g *recordingGPU) Start(context.Context) error { return nil }
 func (g *recordingGPU) Stop(context.Context) error  { return nil }
+func (g *recordingGPU) Keep(context.Context) error  { return nil }

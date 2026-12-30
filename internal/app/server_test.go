@@ -38,6 +38,7 @@ type fakeGPU struct {
 	statusCtxClean bool // the last Status call's context was not cancelled
 	startCtxClean  bool
 	stopCtxClean   bool
+	keepCalls      int
 
 	startErr error
 	stopErr  error
@@ -70,6 +71,13 @@ func (f *fakeGPU) Start(ctx context.Context) error {
 	defer f.mu.Unlock()
 	f.startCtxClean = ctx.Err() == nil
 	return f.startErr
+}
+
+func (f *fakeGPU) Keep(context.Context) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.keepCalls++
+	return f.stopErr
 }
 
 func (f *fakeGPU) Stop(ctx context.Context) error {
@@ -347,6 +355,9 @@ func TestServerGPUErrorIs409(t *testing.T) {
 	w = doReq(t, s2, "POST", "http://"+testHostPort+"/api/app/gpu/stop", "", hdr, nil)
 	if w.Code != http.StatusConflict {
 		t.Fatalf("a failing Stop answered %d, want 409", w.Code)
+	}
+	if w = doReq(t, s2, "POST", "http://"+testHostPort+"/api/app/gpu/keep", "", hdr, nil); w.Code != http.StatusConflict || gpu2.keepCalls != 1 {
+		t.Fatalf("a failing Keep answered %d after %d calls, want 409 after 1", w.Code, gpu2.keepCalls)
 	}
 }
 

@@ -58,6 +58,12 @@
   const say = text => h("p", { class: "muted" }, text);
   const wrong = text => text && h("p", { class: "err" }, text);
 
+  // The day costs more than the person wanted. Nothing goes on until they say so.
+  dialogs.limit = d => {
+    const l = VR.limitOf(S);
+    return { title: "You reached today's limit", body: [say(`Today cost ${VR.usd(l.spent)} so far, and your limit is ${VR.usd(l.limit)} a day.`), h("p", { class: "note" }, "A new day starts at midnight UTC. A model hosted by opencode still answers.")],
+      actions: [button("Change the limit", () => { VR.closeDialog(); VR.openSettings(); }), button("Go on today", () => { VR.goOnToday(); VR.closeDialog(); if (d.go) d.go(); }, true)] };
+  };
   dialogs.opencode = () => {
     const p = VR.program("opencode") || { state: "missing" }, close = () => VR.closeDialog();
     if (p.state === "installing" || p.state === "starting")

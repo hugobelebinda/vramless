@@ -35,6 +35,7 @@ type GPU interface {
 	Status(ctx context.Context) GPUStatus // never fails: a problem is in the status
 	Start(ctx context.Context) error      // returns once the start is under way
 	Stop(ctx context.Context) error
+	Keep(ctx context.Context) error // on for another whole idle timeout
 }
 
 // GPUStatus is what the GPU card of the interface shows.
@@ -81,13 +82,14 @@ type Options struct {
 
 	GPU        GPU
 	Stack      Stack
-	SignIn     SignIn                                      // to AWS; nil when it can't
-	Command    Command                                     // `vramless` in a terminal; nil when it isn't the app's to install
-	PickFolder func(ctx context.Context) (string, error)   // the folder dialog; nil when there is none
-	OpenURL    func(url string) error                      // opens the browser; nil when there is none
-	UseProfile func(name string)                           // changes the AWS profile
-	Dir        string                                      // ~/.vramless
-	Open       func(ctx context.Context, url string) error // opens the window; returns when the person closes it, or with its error
+	SignIn     SignIn                                              // to AWS; nil when it can't
+	Command    Command                                             // `vramless` in a terminal; nil when it isn't the app's to install
+	PickFolder func(ctx context.Context) (string, error)           // the folder dialog; nil when there is none
+	OpenURL    func(url string) error                              // opens the browser; nil when there is none
+	Notify     func(ctx context.Context, title, body string) error // a desktop notification; nil when there is none
+	UseProfile func(name string)                                   // changes the AWS profile
+	Dir        string                                              // ~/.vramless
+	Open       func(ctx context.Context, url string) error         // opens the window; returns when the person closes it, or with its error
 	Logger     *slog.Logger
 	Out        io.Writer // one line for the person
 }
@@ -170,6 +172,7 @@ func Run(ctx context.Context, o Options) error {
 		PickFolder: o.PickFolder,
 		OpenURL:    o.OpenURL,
 		UseProfile: o.UseProfile,
+		Notify:     o.Notify,
 		Life:       life,
 	})
 	opencode.use = handler.proxy.use
@@ -265,6 +268,7 @@ func (noopGPU) Status(context.Context) GPUStatus {
 }
 func (noopGPU) Start(context.Context) error { return errors.New("app: no GPU") }
 func (noopGPU) Stop(context.Context) error  { return errors.New("app: no GPU") }
+func (noopGPU) Keep(context.Context) error  { return errors.New("app: no GPU") }
 
 func randomHex(n int) (string, error) {
 	b := make([]byte, n)

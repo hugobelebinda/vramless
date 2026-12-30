@@ -501,3 +501,42 @@ test("which models read pictures", () => {
   s.models = [{ providerID: "v", id: "a", capabilities: { input: ["text", "image"] } }, { providerID: "v", id: "b", capabilities: { input: ["text"] } }, { providerID: "v", id: "c" }];
   same(["a", "b", "c", "d"].map(id => VR.seesPictures(s, { providerID: "v", id })), [true, false, false, false]);
 });
+
+test("who really answered comes from the gateway, not from what was asked", () => {
+  const s = VR.newState(), V = id => ({ providerID: "vramless", id });
+  s.setup = { gpu: true, models: [{ id: "muse-1", served: "vramless/muse", family: "Muse Glimmer", brand: "muse" }], frontier: [{ id: "ergo", served: "vramless/ergo", name: "Amazon Ergo 1.0" }], bedrock: [{ id: "kimi", name: "Kimi K3.1", ids: ["us.moonshot.kimi"] }] };
+  s.models = [{ providerID: "opencode", id: "free", name: "Free one" }];
+  const m = (id, created, completed) => ({ model: V(id), time: { created, completed } });
+  const t = { answered: [{ at: 1000, until: 2000, backend: "bedrock", model: "ergo", reason: "cold" }, { at: 2300, until: 2400, backend: "gpu", model: "" }, { at: 5000, until: 7000, backend: "gpu", model: "" }] };
+  same(VR.whoAnswered(s, t, m("vramless/muse", 990, 2010)), { name: "Amazon Ergo 1.0", logo: "amazon", why: "Answered because your GPU was off" });
+  assert.equal(VR.whoAnswered(s, t, m("vramless/muse", 990, 2290)).name, "Amazon Ergo 1.0", "its command ran on after the answer, and the next request came at once");
+  same(VR.whoAnswered(s, t, m("vramless/muse", 4990, 7010)), { name: "Muse Glimmer", logo: "muse", why: "On your GPU" });
+  assert.equal(VR.whoAnswered(s, t, m("vramless/muse", 9000, 9900)), null, "the GPU's model was asked for, and nobody knows who answered");
+  assert.equal(VR.whoAnswered(s, {}, m("vramless/ergo", 9000, 9900)).name, "Amazon Ergo 1.0");
+  assert.equal(VR.whoAnswered(s, t, { model: { providerID: "amazon-bedrock", id: "us.moonshot.kimi" } }).name, "Kimi K3.1");
+  assert.equal(VR.whoAnswered(s, t, { model: { providerID: "opencode", id: "free" } }).name, "Free one");
+  same(VR.whoAll(s, t, [m("vramless/muse", 990, 2010), m("vramless/muse", 4990, 7010), m("vramless/muse", 4990, 7010)]).map(w => w.name), ["Amazon Ergo 1.0", "Muse Glimmer"]);
+});
+
+test("the GPU's last minutes", () => {
+  const g = (left, full, more) => ({ state: "ready", idle_left: left, left, full, ...more });
+  same([[181, 1800], [180, 1800], [76, 300], [75, 300], [0, 300]].map(([l, f]) => VR.soonOff(g(l, f))), [false, true, false, true, false]);
+  assert.equal(VR.soonOff(g(60, 1800, { state: "stopping" })), false);
+  assert.equal(VR.soonOff(g(60, 1800, { idle_left: undefined })), false, "busy");
+});
+
+test("the daily limit warns, or blocks until the person goes on", () => {
+  const s = VR.newState(), noon = Date.UTC(2026, 11, 29, 12);
+  s.gpu = { today_usd: 5.2 };
+  assert.equal(VR.limitOf(s, noon).over, false, "no limit");
+  s.prefs.limit = 5;
+  same(VR.limitOf(s, noon), { limit: 5, spent: 5.2, over: true, blocks: false });
+  s.prefs.limit_stop = true;
+  assert.equal(VR.limitOf(s, noon).blocks, true);
+  s.passed = "2026-12-29";
+  assert.equal(VR.limitOf(s, noon).blocks, false);
+  assert.equal(VR.limitOf(s, noon + 864e5).blocks, true, "the next day asks again");
+  s.gpu = { today_usd: null };
+  assert.equal(VR.limitOf(s, noon + 864e5).over, false, "a cost that isn't known");
+  same([{ providerID: "vramless" }, { providerID: "amazon-bedrock" }, { providerID: "opencode" }, null].map(VR.costs), [true, true, false, false]);
+});

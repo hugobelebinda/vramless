@@ -118,3 +118,46 @@ func TestWaitIdleEndsWithTheApp(t *testing.T) {
 		t.Error("an opencode that doesn't answer counts as idle")
 	}
 }
+
+func (f *fakeStack) Answered(_ context.Context, session string) ([]Answered, error) {
+	if session != "ses_1" {
+		return nil, nil
+	}
+	return []Answered{{At: 1, Until: 2, Backend: "bedrock", Model: "ergo", Reason: "cold"}}, nil
+}
+
+func TestAnsweredRoute(t *testing.T) {
+	t.Parallel()
+	s := newStackServer(t, serverConfig{Stack: &fakeStack{}})
+	for task, want := range map[string]string{
+		"ses_1": `[{"at":1,"until":2,"backend":"bedrock","model":"ergo","reason":"cold"}]`, "ses_2": "[]",
+	} {
+		if w := ask(t, s, http.MethodGet, "/api/app/answered?task="+task, ""); w.Code != http.StatusOK || strings.TrimSpace(w.Body.String()) != want {
+			t.Errorf("%s: %d %s", task, w.Code, w.Body)
+		}
+	}
+	if w := ask(t, s, http.MethodGet, "/api/app/answered?task=a%20b", ""); w.Code != http.StatusBadRequest {
+		t.Errorf("not an id: %d", w.Code)
+	}
+}
+
+func TestNotifyRoute(t *testing.T) {
+	t.Parallel()
+	var got []string
+	s := newStackServer(t, serverConfig{Notify: func(_ context.Context, title, body string) error {
+		got = append(got, title+"|"+body)
+		return nil
+	}})
+	long := strings.Repeat("é", 300)
+	for in, want := range map[string]int{`{"title":"Fix","body":"` + long + `"}`: 204, `{"body":"no title"}`: 400} {
+		if w := ask(t, s, http.MethodPost, "/api/app/notify", in); w.Code != want {
+			t.Errorf("%.20s: %d, want %d", in, w.Code, want)
+		}
+	}
+	if len(got) != 1 || got[0] != "Fix|"+strings.Repeat("é", maxNotice)+"…" {
+		t.Errorf("shown: %q", got)
+	}
+	if w := ask(t, newStackServer(t, serverConfig{}), http.MethodPost, "/api/app/notify", `{"title":"x"}`); w.Code != http.StatusNotImplemented {
+		t.Errorf("without notifications: %d", w.Code)
+	}
+}

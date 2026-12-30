@@ -169,6 +169,9 @@ type Handover struct {
 	// fallbackProvider names where the fallback runs: Amazon Bedrock,
 	// OpenRouter or the user's API, as serve resolved it.
 	fallbackProvider string
+	// ReadySaid, when set and true, means that something else tells the user
+	// that the GPU is ready: the desktop app, while its window is open.
+	ReadySaid func() bool
 
 	mu            sync.Mutex
 	state         wake.State
@@ -265,6 +268,9 @@ func (h *Handover) State(s wake.State) {
 
 func (h *Handover) notify() {
 	h.log.Info("GPU model is ready; new requests use the GPU instead of the fallback")
+	if h.ReadySaid != nil && h.ReadySaid() {
+		return
+	}
 	h.send(GPUReadyTitle, GPUReadyMessage)
 }
 

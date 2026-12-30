@@ -282,6 +282,10 @@ request.`,
 			// fallback answered while it was starting (or being replaced),
 			// the next READY tells the user that new requests moved to it.
 			handover := notify.NewHandover(notify.New(env.goos, env.notifyRun), logger, frontierProviderLabel(frontierName))
+			if home, err := env.home(); err == nil {
+				dir := tf.StackDir(home, stackName)
+				handover.ReadySaid = func() bool { return appGateway(dir) == appOpen }
+			}
 			h, err := api.New(api.Config{
 				Router:     rt,
 				Auth:       clientAuth,

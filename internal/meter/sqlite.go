@@ -203,6 +203,10 @@ func (f Filter) requestWhere() (string, []any) {
 		conds = append(conds, "stack = ?")
 		args = append(args, f.Stack)
 	}
+	if f.Session != "" {
+		conds = append(conds, "session_id = ?")
+		args = append(args, f.Session)
+	}
 	if !f.Since.IsZero() {
 		conds = append(conds, "ts >= ?")
 		args = append(args, f.Since.UnixMilli())

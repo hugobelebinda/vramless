@@ -92,6 +92,12 @@ func (c *gpuCache) stop(ctx context.Context) error {
 	return err
 }
 
+func (c *gpuCache) keep(ctx context.Context) error {
+	err := c.gpu.Keep(ctx)
+	c.invalidate() // it has more time left
+	return err
+}
+
 func (c *gpuCache) invalidate() {
 	c.mu.Lock()
 	c.fresh = false

@@ -101,6 +101,8 @@ type Uptime struct {
 type Filter struct {
 	// Stack limits rows to one stack.
 	Stack string
+	// Session limits request rows to one coding session.
+	Session string
 	// Since and Until bound a request's TS to [Since, Until), and select
 	// the uptime rows that overlap that span.
 	Since, Until time.Time

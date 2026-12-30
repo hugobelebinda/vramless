@@ -289,7 +289,7 @@ func TestAppUsageByDayAndTask(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := store.Record(t.Context(), meter.Request{TS: now.Add(-time.Minute), Stack: "dev", Model: "vramless/ergo", Backend: meter.BackendBedrock,
-		PromptTokens: 1_000_000, Status: 200, SessionID: "ses_abc"}); err != nil {
+		PromptTokens: 1_000_000, Status: 200, SessionID: "ses_abc", Duration: 2 * time.Second, FallbackReason: "cold"}); err != nil {
 		t.Fatal(err)
 	}
 	_ = store.Close()
@@ -300,6 +300,12 @@ func TestAppUsageByDayAndTask(t *testing.T) {
 	task, ok := v.Tasks["ses_abc"]
 	if !ok || task.Cost == nil || *task.Cost <= 0 {
 		t.Errorf("the task's cost: %+v", v.Tasks)
+	}
+	if a, err := g.Answered(t.Context(), "ses_abc"); err != nil || len(a) != 1 || a[0].Backend != "bedrock" || a[0].Until-a[0].At != 2000 || a[0].Reason != "cold" {
+		t.Errorf("who answered: %+v, %v", a, err)
+	}
+	if a, err := g.Answered(t.Context(), "ses_other"); err != nil || len(a) != 0 {
+		t.Errorf("another task's: %+v, %v", a, err)
 	}
 }
 

@@ -178,14 +178,43 @@
   let changesTimer; // several tools can finish at once
   const changesSoon = folder => { clearTimeout(changesTimer); changesTimer = setTimeout(() => { loadGits([folder]); if (folder === here()) loadChanges(folder); }, 400); };
 
+  // Who really answered: only the gateway knows.
+  const loadAnswered = async t => { if (t.msgs.some(m => m.model && m.model.providerID === "vramless")) try { t.answered = await api.answered(t.id); } catch { /* the names it needs aren't shown */ } };
   const refreshTask = async t => {
     if (!t) return;
     const folder = dirOf(t);
     try { await loadMessages(t); } catch (e) { return fail(e); }
     VR.set({});
-    await Promise.all([loadModels(folder), loadChanges(folder), loadAsks(folder), loadGits([folder])]);
+    await Promise.all([loadModels(folder), loadChanges(folder), loadAsks(folder), loadGits([folder]), loadAnswered(t)]);
     VR.set({});
   };
+
+  // ---- what is said when the person is in another program, and the daily limit
+  VR.tell = (title, body) => { if (!S.prefs.quiet && !document.hasFocus()) api.notify(title, body).catch(() => {}); }; // where there are none, there are none
+  const finished = (t, e) => {
+    if (e.type === "session.execution.interrupted" || t.archived) return; // the person did it
+    const d = VR.deltaOf(S, t), where = VR.projectOf(S, t);
+    VR.tell(VR.titleOf(t), e.type === "session.execution.failed" ? "It stopped with an error" : VR.planned(t) ? "The plan is ready" : `Finished${where ? " in " + VR.base(where) : ""}` + (d.a + d.d > 0 ? `, +${d.a} −${d.d} lines` : ""));
+  };
+  const wants = (t, req) => VR.tell(VR.titleOf(t), "Needs your approval" + ((req.resources || []).length ? ": " + req.resources[0] : ""));
+  let warned = null; // the day the limit was said
+  VR.watchLimit = () => {
+    const l = VR.limitOf(S), day = VR.today();
+    if (!l.over) return;
+    if (warned !== day) {
+      warned = day;
+      const text = `Today cost ${VR.usd(l.spent)}, and your limit is ${VR.usd(l.limit)}.`;
+      if (document.hasFocus() && !l.blocks) VR.toast(text);
+      VR.tell("You reached today's limit", text + (l.blocks ? " Your GPU is turning off." : ""));
+      if (l.blocks) VR.openDialog("limit");
+    }
+    if (!l.blocks) return;
+    if (["ready", "starting"].includes((S.gpu || {}).state)) VR.gpuAction("stop");
+    for (const t of Object.values(S.tasks)) if (t.running && VR.costs(t.model)) VR.stopTask(t);
+  };
+  VR.goOnToday = () => { S.passed = VR.today(); };
+  // Over the limit a message for a model that costs doesn't go out.
+  const within = model => { if (VR.costs(model) && VR.limitOf(S).blocks) { VR.openDialog("limit"); throw new Error("You reached today's limit."); } };
 
   // ---- the screens
   VR.openTask = (id, panel) => {
@@ -242,6 +271,7 @@
       const chosen = VR.newModel();
       // Never without one: opencode would pick a model it hosts, and the code would leave this computer.
       if (!chosen) throw new Error(VR.expectsOwn(S.setup) ? "Your models aren't there yet. Try again in a moment, or choose another model." : "Choose a model first, or set up your GPU.");
+      within(chosen);
       const agent = S.newAgent, model = withEffort(chosen, S.prefs.effort), own = {};
       let directory = folder;
       if (!S.prefs.inplace && isRepo) {
@@ -294,6 +324,7 @@
     catch (e) { if (e.status === 400 && paths.length) return prompt(id, dir, text, { pics }); throw e; }
   };
   VR.sendPrompt = async (t, text, more) => {
+    within(t.model || S.defaultModel);
     t.error = null;
     if (t.revert) { t.msgs = VR.shownMsgs(t); t.revert = null; } // the message takes the place of what was undone
     if (VR.isSettled(S, t)) VR.settle(t, false); // it goes on
@@ -514,13 +545,15 @@
       const id = e.data && e.data.sessionID;
       if (e.type === "permission.replied") answered.add(e.data.requestID);
       if (e.type === "permission.asked" && S.tasks[id] && VR.branchAsk(S.tasks[id], e.data)) {
-        branches(S.tasks[id], e.data).then(done => { if (!done) { VR.applyEvent(S, e); VR.set({}); } });
+        branches(S.tasks[id], e.data).then(done => { if (!done) { VR.applyEvent(S, e); wants(S.tasks[id], e.data); VR.set({}); } });
         return;
       }
+      const summing = S.tasks[id] && S.tasks[id].compacting;
       VR.applyEvent(S, e);
       const t = S.tasks[id], shown = t && S.view === "task" && S.open === t.id;
-      if (e.type === "permission.asked" && !t && !S.children[id]) taskOf(id).then(o => o && loadAsks(dirOf(o)).then(() => VR.set({})), () => {});
-      if (ENDS.includes(e.type)) { if (t) (shown ? refreshTask(t) : loadGits([dirOf(t)])).then(() => giveBranch(t)); loadUsage(); } // the conversation and the changes come back whole
+      if (e.type === "permission.asked" && !t && !S.children[id]) taskOf(id).then(o => { if (o) { wants(o, e.data); return loadAsks(dirOf(o)).then(() => VR.set({})); } }).catch(() => {});
+      else if (e.type === "permission.asked") wants(t || S.tasks[S.children[id]], e.data);
+      if (ENDS.includes(e.type)) { if (t) (shown ? refreshTask(t) : loadGits([dirOf(t)])).then(() => { if (!summing) finished(t, e); return giveBranch(t); }); loadUsage(); } // the conversation and the changes come back whole
       else if (shown && e.type === "session.step.ended") loadMessages(t).then(() => VR.set({}), () => {}); // heals an event lost during a fetch
       if (t && /^session\.(compaction\.(ended|failed)|revert\.(committed|cleared))$/.test(e.type) && shown) loadMessages(t).then(() => VR.set({}), () => {});
       if (e.type === "vcs.branch.updated") loadGits();

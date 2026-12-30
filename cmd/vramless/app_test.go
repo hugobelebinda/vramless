@@ -174,8 +174,15 @@ func TestAppGPUOffAndReady(t *testing.T) {
 	if !strings.HasSuffix(st.Place, " in "+city(testRegion)) {
 		t.Errorf("Place = %q, want a tier in %s", st.Place, city(testRegion))
 	}
+	seen := len(h.agentSeen)
+	if err := g.Keep(ctx); err != nil || len(h.agentSeen) != seen+1 {
+		t.Errorf("Keep() = %v, and the agent saw %d requests, want 1", err, len(h.agentSeen)-seen)
+	}
 
 	h.mustDown()
+	if err := g.Keep(ctx); err == nil {
+		t.Error("Keep() on a GPU that is off worked")
+	}
 	st = g.Status(ctx)
 	if st.State != "off" {
 		t.Errorf("state = %q after down, want off", st.State)
