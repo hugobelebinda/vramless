@@ -1,0 +1,19 @@
+{
+  "group": "valid-json",
+  "messages": [
+    {
+      "role": "user",
+      "content": "The shop needs a cache. Before you write any code, ask me with the question tool whether to use Redis or an in-memory map."
+    }
+  ],
+  "expect": [
+    [
+      {
+        "tool": "question",
+        "match": {
+          "questions": "(?is)redis.*memory|memory.*redis"
+        }
+      }
+    ]
+  ]
+}

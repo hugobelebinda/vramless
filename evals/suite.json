@@ -1,0 +1,8 @@
+{
+  "limits": {
+    "conformance_min_share": 0.9,
+    "conformance_all_of": ["valid-json"]
+  },
+  "max_output_tokens": 4096,
+  "request_timeout_s": 300
+}
