@@ -58,8 +58,9 @@ type stackGPU struct {
 	signInLog  string  // why the credentials don't work, as last logged
 	failure    string  // why the last up failed, until the next Start or Stop
 	stopping   bool
-	restarting bool // stopping, to start again with other settings
-	copied     bool // this start has copied the weights into the bucket, or is at it
+	restarting bool   // stopping, to start again with other settings
+	moved      string // the stack the person moved to in the window; empty: none
+	copied     bool   // this start has copied the weights into the bucket, or is at it
 }
 
 func newStackGPU(env cloudEnv, load catalogLoader, flag string) *stackGPU {
@@ -113,7 +114,7 @@ func (g *stackGPU) startLog() (*os.File, error) {
 // Status never fails: a problem is in the status itself.
 func (g *stackGPU) Status(ctx context.Context) app.GPUStatus {
 	st := app.GPUStatus{}
-	r, err := g.env.loadStack(g.flag)
+	r, err := g.env.loadStack(g.which())
 	if err != nil {
 		st.State = "unknown"
 		st.Problem = err.Error()
@@ -169,13 +170,24 @@ func (g *stackGPU) Status(ctx context.Context) app.GPUStatus {
 	g.mu.Lock()
 	starting, stopping, restarting, failure := g.starting, g.stopping, g.restarting, g.failure
 	g.mu.Unlock()
+	away := g.away(r)
+	if r.stack.IsTeam() {
+		st.Team = "connected"
+		if away && !starting {
+			st.Team = "away"
+		}
+	}
 	switch {
 	case stopping:
 		state = "stopping"
 	case starting && (polled.State != wake.Ready || restarting):
 		// Our own up is under way; AWS agreeing changes nothing.
 		state = "starting"
-	case failure != "" && polled.State != wake.Ready:
+	case away && starting: // the GPU is on for the others, and this computer connects
+		state = "starting"
+	case away: // whatever it does for the others
+		state, st.Problem = "off", failure
+	case failure != "" && (polled.State != wake.Ready || r.stack.IsTeam()):
 		st.Problem = failure
 	}
 	st.State = state
@@ -214,7 +226,7 @@ func (g *stackGPU) Status(ctx context.Context) app.GPUStatus {
 			st.Place = capitalize(tier) + " in " + city(r.stack.Region)
 		}
 	}
-	if polled.State == wake.Ready {
+	if state == "ready" {
 		g.idle(ctx, clients, r, src, polled.Instances, &st)
 	}
 	return st
@@ -235,7 +247,7 @@ func (g *stackGPU) source(ctx context.Context, r stackRef) (*awsx.Clients, *asg.
 
 // Keep gives a GPU that runs another whole idle timeout.
 func (g *stackGPU) Keep(ctx context.Context) error {
-	r, err := g.env.loadStack(g.flag)
+	r, err := g.env.loadStack(g.which())
 	if err != nil {
 		return err
 	}
@@ -375,7 +387,7 @@ func (g *stackGPU) todayUSD(ctx context.Context, r stackRef) *float64 {
 // It isn't tied to ctx: closing the app must not stop the start.
 func (g *stackGPU) Start(ctx context.Context) error {
 	st := g.Status(ctx)
-	r, err := g.env.loadStack(g.flag)
+	r, err := g.env.loadStack(g.which())
 	if err != nil {
 		return err
 	}
@@ -428,7 +440,7 @@ const gatewayAtMost = 10 * time.Second
 // up runs `vramless up` in the background. It also creates the stack in AWS
 // the first time: only for a stack that the person set up.
 func (g *stackGPU) up() error {
-	r, err := g.env.loadStack(g.flag)
+	r, err := g.env.loadStack(g.which())
 	if err != nil {
 		return err
 	}
@@ -517,7 +529,7 @@ func modTime(path string) time.Time {
 // Stop kills a running start (that isn't a failure) and brings the stack
 // down, waiting for it or for ctx.
 func (g *stackGPU) Stop(ctx context.Context) error {
-	r, err := g.env.loadStack(g.flag)
+	r, err := g.env.loadStack(g.which())
 	if err != nil {
 		return err
 	}

@@ -276,6 +276,8 @@ func (s *server) appRoutes() map[string]appRoute {
 		"/api/app/github/connect": {s.ghConnectHandler, flow},
 		"/api/app/setup":          {s.setupHandler, []string{http.MethodGet, http.MethodPut}},
 		"/api/app/scores":         {s.scoresHandler, get},
+		"/api/app/teams":          {s.teamsHandler, get},
+		"/api/app/team":           {s.joinHandler, post},
 		"/api/app/usage":          {s.usageHandler, get},
 		"/api/app/account":        {s.accountHandler, get},
 		"/api/app/git":            {s.gitHandler, get},

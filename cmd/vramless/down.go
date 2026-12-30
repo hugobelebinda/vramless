@@ -115,6 +115,9 @@ func runDown(ctx context.Context, cmd *cobra.Command, env cloudEnv, o downOption
 	// stays for teammates and turns itself off when idle, and the membership
 	// and usage history stay. Only --remove deletes the stack (Phase 12).
 	if isTeam && !o.remove {
+		if err := os.Remove(filepath.Join(r.dir, appFile)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return fmt.Errorf("leave the gateway stopped: %w", err) // the app would connect them again
+		}
 		u.Linef("")
 		u.Notef("%s", say("The team's GPU stays for your teammates · `vramless up` reconnects",
 			"Your gateway is stopped. The team's GPU stays for teammates and turns itself off when idle; your membership and usage history stay. `vramless down --remove` deletes the whole team."))

@@ -9,7 +9,9 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/momoElbn/vramless/internal/awsx"
 	"github.com/momoElbn/vramless/internal/private"
+	"github.com/momoElbn/vramless/internal/team"
 	"github.com/momoElbn/vramless/internal/tf"
 	"github.com/momoElbn/vramless/internal/ui"
 	"github.com/momoElbn/vramless/internal/version"
@@ -140,7 +142,7 @@ func (g *stackGPU) claim(ctx context.Context, r stackRef) error {
 	if g.closed {
 		return errors.New("the app is closing")
 	}
-	if r.stack.IsTeam() || appGateway(r.dir) == "" && gatewayCurrent(ctx, g.env, r) {
+	if appGateway(r.dir) == "" && gatewayCurrent(ctx, g.env, r) {
 		return nil
 	}
 	return setAppGateway(r.dir, appOpen)
@@ -151,9 +153,24 @@ func (g *stackGPU) closeGateway(ctx context.Context) error {
 	g.gateway.Lock()
 	defer g.gateway.Unlock()
 	g.closed = true
-	r, err := g.env.loadStack(g.flag)
-	if err != nil || appGateway(r.dir) != appOpen {
+	r, err := g.env.loadStack(g.which())
+	if err != nil {
 		return err
+	}
+	return g.stopOwn(ctx, r)
+}
+
+// dropGateway stops the app's gateway of a stack that the window leaves.
+func (g *stackGPU) dropGateway(ctx context.Context, r stackRef) error {
+	g.gateway.Lock()
+	defer g.gateway.Unlock()
+	return g.stopOwn(ctx, r)
+}
+
+// stopOwn stops the stack's gateway if it is the app's. The caller holds g.gateway.
+func (g *stackGPU) stopOwn(ctx context.Context, r stackRef) error {
+	if appGateway(r.dir) != appOpen {
+		return nil
 	}
 	if err := setAppGateway(r.dir, appClosed); err != nil {
 		return err
@@ -161,21 +178,58 @@ func (g *stackGPU) closeGateway(ctx context.Context) error {
 	return g.env.services(r.home).Remove(ctx, r.name)
 }
 
+// comeBack takes a member's place on the team again, which closing the window
+// gave up. It is an error when teammates have taken it meanwhile.
+func (g *stackGPU) comeBack(ctx context.Context, r stackRef) error {
+	mem := r.stack.Team
+	if mem == nil {
+		return errors.New("this computer hasn't joined the team")
+	}
+	clients, err := g.env.awsClients(ctx, r.stack.Region)
+	if err != nil {
+		return err
+	}
+	res, err := team.NewDynamo(clients.DynamoDB, awsx.TeamTableName(r.name)).ChangeContext(ctx, mem.User, team.Context(mem.Context), currentCapacity(r.stack.Model))
+	if err != nil {
+		return fmt.Errorf("connect to the team: %w", err)
+	}
+	if res.Admitted {
+		return nil
+	}
+	err = errors.New("the team's GPU filled up while you were away. A place is free once a teammate disconnects")
+	if res.Fits512K {
+		err = errors.New("your teammates left room for 512K only. Change your context in the settings")
+	}
+	g.mu.Lock()
+	g.failure = err.Error()
+	g.mu.Unlock()
+	return err
+}
+
 // keepGateway has the gateway run while the app is open, whatever the GPU does,
-// so that the frontier models always answer. A team's is left alone: starting
-// it would connect the person to the team again.
+// so that the frontier models always answer. A member of a team is connected
+// while it runs: opening the app connects them again when closing it was what
+// disconnected them.
 func (g *stackGPU) keepGateway(ctx context.Context, restart bool) error {
 	g.gateway.Lock()
 	defer g.gateway.Unlock()
-	r, err := g.env.loadStack(g.flag)
+	r, err := g.env.loadStack(g.which())
 	if err != nil {
 		return err
 	}
 	env := g.env
 	env.timing = env.timing.withDefaults()
 	services := env.services(r.home)
-	if r.stack.IsTeam() || !services.Supported() {
+	if !services.Supported() {
 		return nil
+	}
+	if g.away(r) {
+		if appGateway(r.dir) != appClosed {
+			return nil // they disconnected, or join now
+		}
+		if err := g.comeBack(ctx, r); err != nil {
+			return err
+		}
 	}
 	if !r.stack.NoGPU() {
 		if _, isUp, err := tf.Deployed(r.dir); err != nil || !isUp {
@@ -183,7 +237,7 @@ func (g *stackGPU) keepGateway(ctx context.Context, restart bool) error {
 		}
 		// Without a gateway, and not because the app closed: `vramless down` took
 		// it away, and turned the GPU off on purpose.
-		if !services.Installed(r.name) && appGateway(r.dir) != appClosed {
+		if !r.stack.IsTeam() && !services.Installed(r.name) && appGateway(r.dir) != appClosed {
 			if err := holdGPU(r.dir); err != nil {
 				return err
 			}

@@ -372,7 +372,7 @@ request.`,
 					wg.Add(1)
 					go func() {
 						defer wg.Done()
-						runTeamInvites(ctx, clients, stack.Region, stackName, notify.New(env.goos, env.notifyRun), logger, teamInviteInterval)
+						runTeamInvites(ctx, clients, stack.Region, stackName, notify.New(env.goos, env.notifyRun), logger, teamInviteInterval, handover.ReadySaid)
 					}()
 				}
 			}

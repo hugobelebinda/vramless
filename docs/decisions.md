@@ -767,6 +767,20 @@ Why Vramless is built the way it is: each decision, the reason, and what was tur
 
 **Turned down.** Calling the first release of the app v1.0.0 (its live checks are open). Waiting for scale mode (it says nothing about whether the app is ready).
 
+## D66: The app finds the account's team and offers to join it
+
+**Decision.** (2026-12-30)
+- **It looks by itself.** Once AWS is connected, the app looks for a team in every region Vramless has GPUs in, while the person is at the steps in between. The GPU step then opens on "Join your team", next to "Your own GPU". It only reads.
+- **What a member chooses is theirs.** The context they reserve, the name teammates see, and their frontier model: fallback, hybrid, both or neither. The model, the region and the idle time are the team's, and still change only with `vramless up --team-update`.
+- **One window, one GPU.** The app is on the team's stack or on the person's own, and `~/.vramless/app-stack` remembers which. Moving to the team turns the person's own GPU off. Moving back disconnects them from the team, and the membership stays.
+- **Connected means the app is open.** Closing the window frees the place for teammates, and opening it takes it again, unless the GPU filled up meanwhile, which the card says. After Disconnect the app doesn't connect by itself.
+- **The Team GPU is always a team's.** Choosing it in the app makes a team that others in the account can join, not a big GPU for one person.
+- **A colleague's own GPU is left alone.** When the account already has a GPU for one person under the default name, the app asks whose it is, as `init` does.
+
+**Why.** Someone whose colleagues had a team wasn't told, and the app offered to rent a second big GPU or stopped with an error from the terminal's world. Only `vramless init` knew about teams. The look at AWS takes a moment, so it runs before it is needed.
+
+**Turned down.** Joining by default without asking (it shares a GPU and a name with others). Showing the team's GPU and one's own at the same time (opencode has one provider named vramless, and one gateway is what the card can explain). Changing the team's GPU in the app (it turns the GPU off for everyone).
+
 ---
 
 ## Research behind the decisions

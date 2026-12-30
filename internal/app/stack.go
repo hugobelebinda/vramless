@@ -16,6 +16,8 @@ type Stack interface {
 	Setup(ctx context.Context) (Setup, error)               // reads files only
 	Scores(ctx context.Context, fresh bool) (Scores, error) // asks AWS, or a recent copy
 	Save(ctx context.Context, c SetupChange) error          // returns once saved; a start goes on by itself
+	Teams(ctx context.Context) ([]Team, error)              // asks AWS in every region
+	Join(ctx context.Context, c TeamChange) error           // as Save; also changes a member's place
 	Usage(ctx context.Context, days int) (Usage, error)
 	// Answered lists the gateway's requests of one opencode session: which
 	// model really answered, the oldest first.
@@ -34,7 +36,8 @@ type Setup struct {
 	Stack      string          `json:"stack"`
 	Configured bool            `json:"configured"` // the person has set it up
 	Deployed   bool            `json:"deployed"`   // it is in AWS, so its region can't change
-	Team       bool            `json:"team"`       // a team's: changed in a terminal
+	Team       bool            `json:"team"`       // a team's, which the person is on
+	Own        *SetupOwn       `json:"own"`        // on a team, the GPU of their own that waits; null: none
 	GPU        bool            `json:"gpu"`        // false: a frontier model answers everything
 	Region     string          `json:"region"`
 	Model      string          `json:"model"`
@@ -142,6 +145,47 @@ type SetupChange struct {
 	Canada   bool   `json:"canada"`
 	Idle     int    `json:"idle"`
 	Start    bool   `json:"start"`
+	// Whose answers the need "whose": "mine", from another computer, or
+	// "other", a colleague's.
+	Whose string `json:"whose,omitempty"`
+}
+
+// SetupOwn is the person's own GPU while the app is on a team's.
+type SetupOwn struct {
+	SetupChange
+	Deployed bool `json:"deployed"`
+}
+
+// Team is a team's GPU in the person's AWS account.
+type Team struct {
+	Stack     string   `json:"stack"`
+	Region    string   `json:"region"`
+	City      string   `json:"city"`
+	Model     string   `json:"model"`
+	Name      string   `json:"name"` // the model's, as people know it
+	Brand     string   `json:"brand"`
+	GPU       string   `json:"gpu"`
+	VRAM      string   `json:"vram"`
+	On        bool     `json:"on"`        // it runs now
+	Connected []string `json:"connected"` // the others who are on it now
+	Fits      []string `json:"fits"`      // the contexts the person can reserve now: 1M, 512K
+	Member    bool     `json:"member"`    // this computer has joined it
+	Current   bool     `json:"current"`   // the app is on it
+	Context   string   `json:"context"`   // the one a member reserves
+	Username  string   `json:"username"`  // a member's, or a suggestion
+	Problem   string   `json:"problem,omitempty"`
+}
+
+// TeamChange joins a team, or changes a member's place on it.
+type TeamChange struct {
+	Stack    string `json:"stack"`
+	Region   string `json:"region"`
+	Context  string `json:"context"`  // 1M or 512K
+	Username string `json:"username"` // for a new member
+	Fallback string `json:"fallback"`
+	Hybrid   string `json:"hybrid"`
+	Canada   bool   `json:"canada"`
+	Start    bool   `json:"start"`
 }
 
 // Usage is what the stack cost, by UTC day and by opencode session. A cost is
@@ -191,6 +235,8 @@ var errNoStack = errors.New("the app runs without a stack")
 func (noStack) Setup(context.Context) (Setup, error)                 { return Setup{}, errNoStack }
 func (noStack) Scores(context.Context, bool) (Scores, error)         { return Scores{}, errNoStack }
 func (noStack) Save(context.Context, SetupChange) error              { return errNoStack }
+func (noStack) Teams(context.Context) ([]Team, error)                { return nil, errNoStack }
+func (noStack) Join(context.Context, TeamChange) error               { return errNoStack }
 func (noStack) Usage(context.Context, int) (Usage, error)            { return Usage{}, errNoStack }
 func (noStack) Answered(context.Context, string) ([]Answered, error) { return nil, errNoStack }
 func (noStack) Account(context.Context) (Account, error)             { return Account{}, errNoStack }
@@ -208,8 +254,8 @@ func answer(w http.ResponseWriter, v any, err error) {
 }
 
 // Needs is an error that the person can fix in the window: by signing in to AWS
-// ("aws"), connecting OpenRouter ("openrouter"), or choosing a GPU that the AWS
-// quota allows ("quota").
+// ("aws"), connecting OpenRouter ("openrouter"), choosing a GPU that the AWS
+// quota allows ("quota"), or saying whether the account's GPU is theirs ("whose").
 type Needs struct{ What, Text string }
 
 func (n Needs) Error() string { return n.Text }
@@ -244,10 +290,28 @@ func (s *server) setupHandler(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &c) {
 		return
 	}
-	// Saving goes on when the window closes, like a start.
+	s.change(w, r, func(ctx context.Context) error { return s.stack.Save(ctx, c) })
+}
+
+func (s *server) teamsHandler(w http.ResponseWriter, r *http.Request) {
+	v, err := s.stack.Teams(r.Context())
+	answer(w, v, err)
+}
+
+func (s *server) joinHandler(w http.ResponseWriter, r *http.Request) {
+	var c TeamChange
+	if !readJSON(w, r, &c) {
+		return
+	}
+	s.change(w, r, func(ctx context.Context) error { return s.stack.Join(ctx, c) })
+}
+
+// change saves something about the stack and answers with the setup as it is
+// then. It goes on when the window closes, like a start.
+func (s *server) change(w http.ResponseWriter, r *http.Request, save func(context.Context) error) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 3*time.Minute)
 	defer cancel()
-	err := s.stack.Save(ctx, c)
+	err := save(ctx)
 	s.gpus.invalidate()
 	if err != nil {
 		writeError(w, http.StatusConflict, err)

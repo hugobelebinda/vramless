@@ -3,12 +3,6 @@
   const S = VR.state, h = VR.h;
   const line = (name, sub, control) => h("div", { class: "kv" }, h("div", { class: "grow" }, name, sub && h("div", { class: "sub" }, sub)), control);
   const sect = (name, ...rows) => h("section", { class: "sect" }, h("div", { class: "row" }, h("h2", {}, name)), h("div", { class: "list" }, rows));
-  const HELP = [
-    { id: "fallback", name: "Fallback", sub: "Answers while your GPU starts or is busy" },
-    { id: "both", name: "Fallback and hybrid", sub: "Answers while your GPU starts, and plans" },
-    { id: "hybrid", name: "Hybrid only", sub: "Plans. Your GPU does everything else" },
-    { id: "none", name: "Neither", sub: "Every request waits for your GPU" }
-  ];
 
   // The menus that are here and elsewhere: a task's own, or what new tasks start with.
   VR.effortMenu = (model, value, pick) => {
@@ -25,11 +19,17 @@
   function gpuRows(s) {
     if (!s) return [line(S.setupError || "Reading your setup…")];
     const m = s.models.find(x => x.id === s.model), tier = m && s.tiers.find(t => t.id === m.tier), r = s.regions.find(x => x.id === s.region);
-    if (s.team) return [line(`Your team's ${tier ? tier.name : "GPU"} in ${r ? r.city : s.region}`, m && `${m.family}, ${m.context} context. Changed with vramless up --team-update in a terminal`)];
-    if (!s.gpu || !s.configured) return [line("No GPU", s.gpu ? "Choose one to start" : "A frontier model answers everything", h("button", { class: "btn", onclick: VR.openSetup }, "Add a GPU"))];
+    if (s.team) {
+      const t = VR.teamNow(S), at = s.own && VR.placeName({ ...s, ...s.own });
+      return [line(`Your team's GPU in ${r ? r.city : s.region}`, m && `${m.family} on ${tier.gpu}. ` + (t ? VR.whoIsOn(t) : "")),
+        t && line("Your context", "What you reserve on the team's GPU", VR.menu({ key: "team-context", label: "Your context", value: t.context, options: VR.contexts(t), pick: v => VR.saveTeam({ context: v }) })),
+        line("Your own GPU", at ? `${at}. Moving to it leaves your place to your teammates` : "A GPU that only you use", h("button", { class: "btn", onclick: () => VR.openSetup("own") }, at ? "Use it" : "Set up"))];
+    }
+    const join = VR.teamToJoin(S, s.canada), team = join && line("Your AWS account has a team", `${join.name} in ${join.city}. ${VR.whoIsOn(join)}`, h("button", { class: "btn primary", onclick: () => VR.openSetup("team") }, "Join"));
+    if (!s.gpu || !s.configured) return [team, line("No GPU", s.gpu ? "Choose one to start" : "A frontier model answers everything", h("button", { class: "btn", onclick: VR.openSetup }, "Add a GPU"))];
     const times = [5, 15, 30, 60];
     if (!times.includes(s.idle)) times.push(s.idle);
-    return [line(tier && r ? `${tier.name} in ${r.city}` : s.model, m && `${m.family}, ${m.context} context`, h("button", { class: "btn", onclick: VR.openSetup }, "Change")),
+    return [team, line(tier && r ? `${tier.name} in ${r.city}` : s.model, m && `${m.family}, ${m.context} context`, h("button", { class: "btn", onclick: VR.openSetup }, "Change")),
       line("Turn off after", "Without a request", VR.menu({ key: "idle", label: "Turn off after", value: s.idle, options: times.sort((a, b) => a - b).map(n => ({ id: n, name: n + " minutes" })), pick: v => VR.saveSetup({ idle: v }) })),
       s.deployed && line("Delete from AWS", "Everything Vramless made in your account", h("button", { class: "btn plain", onclick: () => VR.openDialog("remove") }, "Delete"))];
   }
@@ -56,14 +56,13 @@
       git && git.state !== "ready" && line("git", git.error || "For branches, and a separate copy for each task", install(git, "git"))];
   }
   function frontierRows(s) {
-    if (!s || s.team || !s.configured) return null;
+    if (!s || !s.configured) return null;
     const help = VR.helpOf(s), provider = s.providers.find(p => p.id === s.provider);
     const f = VR.frontierOf(s, s.fallback !== "off" ? s.fallback : s.hybrid), id = f ? f.id : s.default_frontier;
     return sect("Frontier model",
       line("Model", VR.frontierNote(s), VR.frontierMenu(s, VR.saveSetup)),
-      s.gpu && help !== "none" && line("What it does", HELP.find(x => x.id === help).sub, VR.menu({ key: "help", label: "What it does", value: help, options: HELP,
-        pick: v => VR.saveSetup({ fallback: ["both", "fallback"].includes(v) ? id : "off", hybrid: ["both", "hybrid"].includes(v) ? id : "off" }) })),
-      help !== "none" && !s.canada && line("Runs on", provider && provider.line, VR.menu({ key: "provider", label: "Runs on", value: s.provider, options: s.providers.map(p => ({ id: p.id, name: p.name, sub: p.line })), pick: v => VR.saveSetup({ provider: v }) })));
+      s.gpu && help !== "none" && line("What it does", VR.HELP.find(x => x.id === help).sub, VR.helpMenu(s, id, VR.saveSetup)),
+      help !== "none" && !s.canada && !s.team && line("Runs on", provider && provider.line, VR.menu({ key: "provider", label: "Runs on", value: s.provider, options: s.providers.map(p => ({ id: p.id, name: p.name, sub: p.line })), pick: v => VR.saveSetup({ provider: v }) })));
   }
 
   // Shown when there is something to free.

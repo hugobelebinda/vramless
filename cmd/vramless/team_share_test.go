@@ -404,7 +404,7 @@ func TestTeamInvitesRetryTheAccount(t *testing.T) {
 	defer cancel()
 	done := make(chan struct{})
 	go func() {
-		runTeamInvites(ctx, cloud.Clients(), testRegion, "mine", notifier, discardLogger(), time.Millisecond)
+		runTeamInvites(ctx, cloud.Clients(), testRegion, "mine", notifier, discardLogger(), time.Millisecond, nil)
 		close(done)
 	}()
 	time.Sleep(10 * time.Millisecond)

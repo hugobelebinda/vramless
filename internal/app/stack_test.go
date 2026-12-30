@@ -13,6 +13,7 @@ import (
 type fakeStack struct {
 	noStack
 	saved []SetupChange
+	team  []TeamChange
 	fail  error
 	fresh bool
 }
@@ -27,6 +28,15 @@ func (f *fakeStack) Save(ctx context.Context, c SetupChange) error {
 		return errors.New("a save must end")
 	}
 	f.saved = append(f.saved, c)
+	return f.fail
+}
+
+func (f *fakeStack) Teams(context.Context) ([]Team, error) { return []Team{{Stack: "dev"}}, nil }
+func (f *fakeStack) Join(ctx context.Context, c TeamChange) error {
+	if _, limited := ctx.Deadline(); !limited {
+		return errors.New("a save must end")
+	}
+	f.team = append(f.team, c)
 	return f.fail
 }
 
@@ -50,6 +60,10 @@ func TestSetupRoutes(t *testing.T) {
 		{http.MethodPost, "/api/app/setup", `{}`, 405},
 		{http.MethodGet, "/api/app/scores?fresh", "", 200},
 		{http.MethodPost, "/api/app/scores", "", 405},
+		{http.MethodGet, "/api/app/teams", "", 200},
+		{http.MethodPost, "/api/app/team", `{"stack":"dev","region":"us-west-2","context":"512K","username":"bob","start":true}`, 200},
+		{http.MethodPost, "/api/app/team", `{"stak":"dev"}`, 400},
+		{http.MethodGet, "/api/app/team", "", 405},
 		{http.MethodGet, "/api/app/usage?days=14", "", 409}, // this stack has none
 		{http.MethodGet, "/api/app/usage?days=0", "", 400},
 		{http.MethodGet, "/api/app/usage?days=91", "", 400},
@@ -63,6 +77,9 @@ func TestSetupRoutes(t *testing.T) {
 	}
 	if len(f.saved) != 1 || !f.saved[0].Start || !f.fresh {
 		t.Errorf("saved %+v, fresh %v", f.saved, f.fresh)
+	}
+	if len(f.team) != 1 || f.team[0].Context != "512K" || !f.team[0].Start {
+		t.Errorf("joined %+v", f.team)
 	}
 	f.fail = errors.New("sign in to AWS")
 	if w := ask(t, s, http.MethodPut, "/api/app/setup", `{"gpu":true}`); w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "sign in to AWS") {

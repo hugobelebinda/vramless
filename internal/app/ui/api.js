@@ -34,6 +34,8 @@ VR.api = (() => {
     savePrefs: prefs => send("/api/app/prefs", "PUT", prefs),
     setup: () => send("/api/app/setup"),
     saveSetup: change => send("/api/app/setup", "PUT", change),
+    teams: () => send("/api/app/teams"),
+    join: change => send("/api/app/team", "POST", change),
     scores: fresh => send("/api/app/scores" + (fresh ? "?fresh" : "")),
     usage: days => send("/api/app/usage?days=" + days),
     account: () => send("/api/app/account"),

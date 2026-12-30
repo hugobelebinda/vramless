@@ -124,7 +124,7 @@ func (g *stackGPU) orSignIn(ctx context.Context, err error) error {
 // ConnectOpenRouter has the person authorize Vramless at OpenRouter and stores
 // the key in SSM, as `vramless init --provider openrouter` does.
 func (g *stackGPU) ConnectOpenRouter(ctx context.Context) error {
-	r, err := g.env.loadStack(g.flag)
+	r, err := g.env.loadStack(g.which())
 	if err != nil {
 		return err
 	}
@@ -161,12 +161,12 @@ func (g *stackGPU) ConnectOpenRouter(ctx context.Context) error {
 // Remove runs `vramless down --remove`, or --purge with weights, in the
 // background. The status says "stopping" until it ends.
 func (g *stackGPU) Remove(ctx context.Context, weights bool) error {
-	r, err := g.env.loadStack(g.flag)
+	r, err := g.env.loadStack(g.which())
 	if err != nil {
 		return err
 	}
 	if r.stack.IsTeam() {
-		return errors.New("this GPU is your team's: `vramless down --remove` deletes it for everyone")
+		return errors.New("this GPU is your team's: `vramless down --remove --stack " + r.name + "` deletes it for everyone")
 	}
 	if out := g.signedOut(ctx); out != nil {
 		return out

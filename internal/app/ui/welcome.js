@@ -21,6 +21,11 @@
   };
   VR.nextGuide = () => VR.guide(VR.nextStep(S));
 
+  // What a step is about: its icon, its name, and one sentence.
+  VR.hero = (mark, title, lead) => h("div", { class: "hero" }, h("span", { class: "tile" }, mark.nodeType ? mark : I(mark, 24)), h("h1", {}, title), lead && h("p", { class: "lead" }, lead));
+  // The steps come up softly, each time another one is there.
+  VR.rise = () => VR.STEPS.findIndex(s => s.id === S.guide) % 2 ? " rise" : " rise again";
+
   // The top of every step: where the person is, and the way out.
   VR.guideHead = () => {
     const at = VR.STEPS.findIndex(s => s.id === S.guide);
@@ -34,7 +39,7 @@
   };
   const big = (text, fn, primary = true) => h("button", { class: "btn big " + (primary ? "primary" : "plain"), onclick: fn }, text);
   VR.guideSkip = () => h("button", { class: "btn plain big skip", onclick: VR.nextGuide }, "Skip for now");
-  VR.guideDone = (title, name, sub, ...more) => [h("h1", {}, title), h("div", { class: "list" }, h("div", { class: "kv" }, h("div", { class: "grow" }, name, h("div", { class: "sub" }, sub)), h("span", { class: "ok" }, I("check", 15)))),
+  VR.guideDone = (mark, title, name, sub, ...more) => [VR.hero(mark, title), h("div", { class: "list" }, h("div", { class: "kv" }, h("div", { class: "grow" }, name, h("div", { class: "sub" }, sub)), h("span", { class: "ok" }, I("check", 15)))),
     big("Continue", VR.nextGuide), more];
 
   const hello = () => h("div", { class: "hello" }, h("img", { src: "logo.svg", width: 128, height: 128, alt: "" }),
@@ -54,20 +59,20 @@
   }
   function toolsStep() {
     const list = VR.toolsOf(S.programs), left = list.some(p => ["missing", "failed"].includes(p.state)), busy = list.some(p => p.state === "installing");
-    return [h("h1", {}, "Your tools"), h("p", { class: "lead" }, "Vramless works on top of these. It installs what is missing."),
+    return [VR.hero("terminal", "Your tools", "Vramless works on top of these. It installs what is missing."),
       list.length ? h("div", { class: "list" }, list.map(tool)) : h("p", { class: "row muted wait" }, spinner(), "Looking for them"),
       list.length > 0 && big(left ? "Continue without" : "Continue", VR.nextGuide, !left),
       busy && !left && h("p", { class: "note center" }, "The install goes on in the meantime.")];
   }
   function githubStep() {
     const g = S.github, on = VR.gitHubLogin();
-    if (on) return [h("h1", {}, on.title), on.body, h("div", { class: "row acts" }, on.actions)];
-    if (!g) return [h("h1", {}, "Connect GitHub"), h("p", { class: "row muted wait" }, spinner(), "Checking GitHub")];
-    if (!g.sign_in && !g.problem) return VR.guideDone("GitHub is connected", "GitHub", "For pull requests, issues and pushing branches");
-    return [h("h1", {}, "Connect GitHub"), h("p", { class: "lead" }, "Start tasks from your issues, open pull requests and merge them, all in Vramless."),
+    if (on) return [VR.hero("git-pull", on.title), on.body, h("div", { class: "row acts" }, on.actions)];
+    if (!g) return [VR.hero("git-pull", "Connect GitHub"), h("p", { class: "row muted wait" }, spinner(), "Checking GitHub")];
+    if (!g.sign_in && !g.problem) return VR.guideDone("git-pull", "GitHub is connected", "GitHub", "For pull requests, issues and pushing branches");
+    return [VR.hero("git-pull", "Connect GitHub", "Start tasks from your issues, open pull requests and merge them, all in Vramless."),
       !g.sign_in && h("p", { class: "err" }, g.problem),
       g.sign_in ? big("Connect GitHub", VR.connectGitHub) : big("Try again", () => { VR.set({ github: null }); VR.loadGitHub(true); }), VR.guideSkip()];
   }
-  VR.views.welcome = () => ({ body: h("div", { class: "setup glow" }, VR.guideHead(),
-    h("div", { class: "body", "data-scroll": "welcome-" + S.guide }, S.guide === "github" || S.guide === "tools" ? h("div", { class: "form narrow" }, S.guide === "tools" ? toolsStep() : githubStep()) : hello())) });
+  VR.views.welcome = () => ({ body: h("div", { class: "setup" }, VR.guideHead(),
+    h("div", { class: "body", "data-scroll": "welcome-" + S.guide }, S.guide === "github" || S.guide === "tools" ? h("div", { class: "form narrow" + VR.rise() }, S.guide === "tools" ? toolsStep() : githubStep()) : hello())) });
 })();

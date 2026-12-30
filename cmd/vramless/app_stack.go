@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -56,7 +57,7 @@ var families = map[string][2]string{
 // Setup reads the config and the catalog; it asks AWS nothing.
 func (g *stackGPU) Setup(context.Context) (app.Setup, error) {
 	var v app.Setup
-	r, err := g.env.loadStack(g.flag)
+	r, err := g.env.loadStack(g.which())
 	if err != nil {
 		return v, err
 	}
@@ -81,6 +82,11 @@ func (g *stackGPU) Setup(context.Context) (app.Setup, error) {
 	}
 	if m, ok := cat.Find(r.stack.Model); ok {
 		v.Model = m.ID // the config may hold an older name of it
+	}
+	if own := ownName(r.cfg, r.path); v.Team && own != "" {
+		if v.Own, err = ownSetup(r, own); err != nil {
+			return v, err
+		}
 	}
 	for _, id := range config.Regions {
 		v.Regions = append(v.Regions, app.SetupRegion{ID: id, City: city(id)})
@@ -161,6 +167,25 @@ func (g *stackGPU) Setup(context.Context) (app.Setup, error) {
 		v.Frontier = append(v.Frontier, app.SetupFrontier{ID: n, Served: hybridServedName(n), Name: a.Model, Where: a.Location, Ready: true, Images: true})
 		if v.Fallback == n || v.Hybrid == n {
 			v.Provider = n
+		}
+	}
+	return v, nil
+}
+
+// ownSetup is the person's own GPU, which waits while the app is on a team's.
+func ownSetup(r stackRef, name string) (*app.SetupOwn, error) {
+	deployed, _, err := tf.Deployed(tf.StackDir(r.home, name))
+	if err != nil {
+		return nil, err
+	}
+	s := r.cfg.Stacks[name]
+	v := &app.SetupOwn{Deployed: deployed.Region != "", SetupChange: app.SetupChange{
+		Region: cmp.Or(deployed.Region, s.Region), Model: s.Model, GPU: !s.NoGPU(), Fallback: s.Fallback, Hybrid: s.Hybrid, Provider: string(s.Provider),
+		Canada: catalog.Country(s.Region) == "ca" && s.Routing == catalog.RoutingCountry, Idle: int(s.IdleTimeout.Std().Minutes()),
+	}}
+	for _, name := range []string{s.Fallback, s.Hybrid} {
+		if own := ownAPIName(r.cfg, name); own != "" {
+			v.Provider = own
 		}
 	}
 	return v, nil
@@ -249,12 +274,9 @@ func (g *stackGPU) Scores(ctx context.Context, fresh bool) (app.Scores, error) {
 func (g *stackGPU) Save(ctx context.Context, c app.SetupChange) error {
 	g.saving.Lock()
 	defer g.saving.Unlock()
-	r, err := g.env.loadStack(g.flag)
+	r, err := g.env.loadStack(g.which())
 	if err != nil {
 		return err
-	}
-	if r.stack.IsTeam() {
-		return errors.New("this GPU is your team's: change it with `vramless up --team-update` in a terminal")
 	}
 	cat, err := g.load()
 	if err != nil {
@@ -265,6 +287,20 @@ func (g *stackGPU) Save(ctx context.Context, c app.SetupChange) error {
 	}
 	if err := checkRegion(c.Region); err != nil {
 		return err
+	}
+	left := "" // the team the person leaves for a GPU of their own
+	if r.stack.IsTeam() || !config.Configured(r.path, r.name) {
+		if out := g.signedOut(ctx); out != nil {
+			return out
+		}
+		own, err := g.ownRef(ctx, r, c.Region, c.Whose)
+		if err != nil {
+			return err
+		}
+		if r.stack.IsTeam() && own.name != r.name {
+			left = r.name
+		}
+		r = own
 	}
 	deployed, _, err := tf.Deployed(r.dir)
 	if err != nil {
@@ -292,6 +328,11 @@ func (g *stackGPU) Save(ctx context.Context, c app.SetupChange) error {
 		if out := g.signedOut(ctx); out != nil {
 			return out
 		}
+		if m, _ := cat.Find(want.Model); moved && c.GPU && m.Tier == catalog.TierTeam {
+			if want, err = g.makeTeam(ctx, cat, want); err != nil {
+				return err
+			}
+		}
 		// Saved without a start, a GPU can wait for its quota.
 		if c.GPU && (c.Start || deployed.Region != "" && g.Status(ctx).State == "ready") {
 			if err := g.enoughQuota(ctx, cat, want); err != nil {
@@ -300,7 +341,7 @@ func (g *stackGPU) Save(ctx context.Context, c app.SetupChange) error {
 		}
 	}
 	was := ""
-	if !c.GPU {
+	if !c.GPU && left == "" {
 		was = g.Status(ctx).State
 	}
 	if moved {
@@ -311,14 +352,33 @@ func (g *stackGPU) Save(ctx context.Context, c app.SetupChange) error {
 	if err := g.write(r.name, want); err != nil {
 		return err
 	}
+	if g.env.stackName(g.which()) != r.name {
+		if err := g.use(r.name); err != nil {
+			return err
+		}
+	}
+	apply := func(ctx context.Context) error { return g.apply(ctx, r.name, c, deployed.Region != "", moved, was) }
+	if left == "" {
+		return apply(ctx)
+	}
+	return g.downThen(func() error {
+		if err := g.reload(); err != nil {
+			return err
+		}
+		return apply(context.WithoutCancel(ctx))
+	}, "--stack", left)
+}
+
+// apply has the GPU, or without one the gateway, do what was saved.
+func (g *stackGPU) apply(ctx context.Context, name string, c app.SetupChange, deployed, moved bool, was string) error {
 	switch state := g.Status(ctx).State; {
 	case !c.GPU:
-		return g.withoutGPU(r.name, was)
+		return g.withoutGPU(name, was)
 	case state == "ready" && moved:
 		return g.restart(ctx)
 	case state == "ready", c.Start && (state == "off" || state == "not_deployed"):
 		return g.up()
-	case deployed.Region != "" && state != "starting": // else the end of the start does it
+	case deployed && state != "starting": // else the end of the start does it
 		g.applySaved(ctx)
 	}
 	return nil
@@ -329,7 +389,7 @@ func (g *stackGPU) Save(ctx context.Context, c app.SetupChange) error {
 // `vramless up` does it. The settings are saved whatever comes of it, and the
 // next Start does the same.
 func (g *stackGPU) applySaved(ctx context.Context) {
-	if r, err := g.env.loadStack(g.flag); err == nil && !r.stack.NoGPU() && !r.stack.IsTeam() {
+	if r, err := g.env.loadStack(g.which()); err == nil && !r.stack.NoGPU() && !r.stack.IsTeam() {
 		if _, err := configureStack(ctx, g.env.opencodeEnv, g.load, r.cfg, r.name, r.stack, false, io.Discard, io.Discard); err != nil {
 			slog.Warn("opencode doesn't have the new settings yet", "error", err)
 		}
@@ -346,7 +406,12 @@ func (g *stackGPU) withoutGPU(name, was string) error {
 	if was != "ready" && was != "starting" {
 		return g.up()
 	}
-	ended, err := g.down("--stack", name, "--keep-gateway")
+	return g.downThen(g.up, "--stack", name, "--keep-gateway")
+}
+
+// downThen runs `vramless down` with args in the background, and next after it.
+func (g *stackGPU) downThen(next func() error, args ...string) error {
+	ended, err := g.down(args...)
 	if err != nil {
 		return err
 	}
@@ -356,7 +421,7 @@ func (g *stackGPU) withoutGPU(name, was string) error {
 		g.stopping = false
 		g.mu.Unlock()
 		if err == nil {
-			err = g.up()
+			err = next()
 		}
 		if err != nil {
 			g.mu.Lock()
@@ -500,6 +565,7 @@ func (g *stackGPU) write(name string, want config.Stack) error {
 	if cfg.Stacks == nil {
 		cfg.Stacks = map[string]config.Stack{}
 	}
+	dropDefault(cfg, path)
 	cfg.Stacks[name] = want
 	if err := cfg.Validate(); err != nil {
 		return err
@@ -608,7 +674,7 @@ func (g *stackGPU) restart(ctx context.Context) error {
 // Usage is the usage database's, by day and by opencode session.
 func (g *stackGPU) Usage(ctx context.Context, days int) (app.Usage, error) {
 	v := app.Usage{Days: []app.UsageDay{}, Tasks: map[string]app.UsageTask{}}
-	r, err := g.env.loadStack(g.flag)
+	r, err := g.env.loadStack(g.which())
 	if err != nil {
 		return v, err
 	}
@@ -657,7 +723,7 @@ func (g *stackGPU) Usage(ctx context.Context, days int) (app.Usage, error) {
 
 // Answered reads the gateway's rows of one opencode session.
 func (g *stackGPU) Answered(ctx context.Context, session string) ([]app.Answered, error) {
-	r, err := g.env.loadStack(g.flag)
+	r, err := g.env.loadStack(g.which())
 	if err != nil {
 		return nil, err
 	}
@@ -700,7 +766,7 @@ func (g *stackGPU) Account(ctx context.Context) (app.Account, error) {
 	if !slices.Contains(v.Profiles, v.Profile) {
 		v.Profiles = append([]string{v.Profile}, v.Profiles...)
 	}
-	r, err := g.env.loadStack(g.flag)
+	r, err := g.env.loadStack(g.which())
 	if err != nil {
 		return v, err
 	}

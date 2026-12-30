@@ -79,8 +79,16 @@ func teamModel(cat *catalog.Catalog, v *tf.Vars) (catalog.Model, bool) {
 	return cat.Models[i], true
 }
 
+// teamModelError says that a team serves a model that this version's catalog
+// doesn't have.
+type teamModelError struct{ stack, served, by string }
+
+func (e teamModelError) Error() string {
+	return fmt.Sprintf("team %s serves %s, set up by Vramless %s, and this version (%s) doesn't have that model: update Vramless, then run `vramless up` again", e.stack, e.served, e.by, releaseVersion())
+}
+
 func unknownTeamModel(stack string, v *tf.Vars) error {
-	return fmt.Errorf("team %s serves %s, set up by Vramless %s, and this version (%s) doesn't have that model: update Vramless, then run `vramless up` again", stack, v.ServedName, v.VramlessVersion, releaseVersion())
+	return teamModelError{stack: stack, served: v.ServedName, by: v.VramlessVersion}
 }
 
 // teamMembers lists a team's members; none when the up that made the team

@@ -36,10 +36,12 @@ const (
 )
 
 // InviteTitle and inviteBody are the desktop notification's text: a team GPU
-// is available, and the command that joins it.
+// is available, and how to join it: the command, or for someone who uses the
+// desktop app its settings.
 const (
 	InviteTitle = "Vramless"
 	inviteBody  = "A team GPU is available in your account (%s). Join with: vramless up --tier team --stack %s"
+	inviteInApp = "A team GPU is available in your account (%s). Join it in the settings, under GPU"
 )
 
 // teamMeter records a completion request to the local usage database and, for
@@ -103,6 +105,7 @@ type teamInvite struct {
 	stack    string // the stack this gateway serves; never invited
 	notifier notify.Notifier
 	logger   *slog.Logger
+	inApp    func() bool // the person uses the desktop app; nil: they don't
 
 	mu       sync.Mutex
 	notified map[string]bool
@@ -110,11 +113,13 @@ type teamInvite struct {
 
 // runTeamInvites looks the account up, again each interval until it can be
 // read (at login the network may not be there yet), then looks for teams.
-func runTeamInvites(ctx context.Context, clients *awsx.Clients, region, stack string, notifier notify.Notifier, logger *slog.Logger, interval time.Duration) {
+func runTeamInvites(ctx context.Context, clients *awsx.Clients, region, stack string, notifier notify.Notifier, logger *slog.Logger, interval time.Duration, inApp func() bool) {
 	for said := false; ; {
 		account, err := awsx.Account(ctx, clients.STS)
 		if err == nil {
-			newTeamInvite(clients, account, region, stack, notifier, logger).run(ctx, interval)
+			ti := newTeamInvite(clients, account, region, stack, notifier, logger)
+			ti.inApp = inApp
+			ti.run(ctx, interval)
 			return
 		}
 		if ctx.Err() == nil && !said {
@@ -185,7 +190,11 @@ func (ti *teamInvite) check(ctx context.Context) {
 			continue
 		}
 		ti.logger.Info("a team GPU is available", slog.String("stack", name))
-		if err := ti.notifier.Notify(ctx, InviteTitle, fmt.Sprintf(inviteBody, ti.region, name)); err != nil && !errors.Is(err, notify.ErrUnavailable) {
+		body := fmt.Sprintf(inviteBody, ti.region, name)
+		if ti.inApp != nil && ti.inApp() {
+			body = fmt.Sprintf(inviteInApp, city(ti.region))
+		}
+		if err := ti.notifier.Notify(ctx, InviteTitle, body); err != nil && !errors.Is(err, notify.ErrUnavailable) {
 			ti.logger.Warn("show the team notification", slog.String("error", err.Error()))
 		}
 	}

@@ -133,6 +133,10 @@
     VR.refreshGpu();
   } }, d.busy ? "Deleting" : "Delete")] });
 
+  // ---- the account has a GPU for one person already: theirs, or a colleague's
+  dialogs.whose = d => ({ title: "Is this GPU yours?", body: [say(d.text + "."), h("p", { class: "note" }, "A GPU like this works for one person. If it's a colleague's, yours is set up next to it.")],
+    actions: [button("Cancel", () => VR.closeDialog()), button("It's a colleague's", () => { VR.closeDialog(); d.pick("other"); }), button("It's mine", () => { VR.closeDialog(); d.pick("mine"); }, true)] });
+
   // ---- a new skill
   dialogs.skill = d => {
     const put = more => VR.set({ dialog: { ...S.dialog, error: null, ...more } }), name = VR.skillName(d.name || "");
@@ -156,6 +160,7 @@
   };
 
   // ---- AWS: a screen like the setup's
+  const mark = () => h("img", { src: "logos/amazon.svg", width: 26, height: 26, alt: "" });
   let awsTimer;
   const pollAws = async () => {
     clearTimeout(awsTimer);
@@ -170,6 +175,8 @@
     VR.set({});
     await Promise.all([VR.loadPrefs(), VR.loadAccount()]);
     VR.refreshGpu();
+    S.teams = null;
+    VR.lookAhead(); // a team, and where the GPUs are: the setup's last step has them ready
     if (!S.account.account) return VR.set({ aws: { state: "failed", error: S.account.problem || "AWS doesn't accept this sign-in." } });
     const { then, back } = S.connect || {};
     S.aws = { state: "idle" };
@@ -204,10 +211,9 @@
     const a = S.aws, c = S.connect || {}, others = ((S.account && S.account.profiles) || []).filter(p => p !== "default" || S.account.style);
     const row = (name, sub, control) => h("div", { class: "kv" }, h("div", { class: "grow" }, name, h("div", { class: "sub" }, sub)), control);
     const company = () => signIn({ how: "company", address: c.address || "" });
-    if (S.guide === "aws" && S.account && S.account.account && !c.other && a.state !== "failed") return VR.guideDone("Your AWS account is connected", "Account ········" + S.account.account, "Your GPU will run in it",
+    if (S.guide === "aws" && S.account && S.account.account && !c.other && a.state !== "failed") return VR.guideDone(mark(), "Your AWS account is connected", "Account ········" + S.account.account, "Your GPU will run in it",
       h("button", { class: "btn plain big skip", onclick: () => { c.other = true; VR.set({}); } }, "Use another account"));
-    return [h("h1", {}, "Connect your AWS account"),
-      h("p", { class: "lead" }, "Your GPU runs in your own AWS account. You sign in on AWS's page, and Vramless never sees your password."),
+    return [VR.hero(mark(), "Connect your AWS account", "Your GPU runs in your own AWS account. You sign in on AWS's page, and Vramless never sees your password."),
       a.state === "failed" && wrong(a.error),
       h("button", { class: "btn primary big", onclick: () => signIn({ how: "console" }) }, "Sign in with AWS"),
       h("div", { class: "list" },
@@ -223,7 +229,7 @@
         } }))), S.guide === "aws" && VR.guideSkip()];
   }
   function choices() {
-    return [h("h1", {}, "Choose an account"), h("p", { class: "lead" }, "Your GPU will run in it. Making it needs a role that may create resources."),
+    return [VR.hero(mark(), "Choose an account", "Your GPU will run in it. Making it needs a role that may create resources."),
       h("div", { class: "list" }, S.aws.roles.map(r => h("button", { class: "pick", onclick: async () => {
         VR.set({ aws: { state: "checking" } });
         try { await api.awsRole(r.account, r.role); } catch (e) { return VR.set({ aws: { state: "failed", error: e.message } }); }
@@ -232,14 +238,14 @@
       !S.aws.roles.length && h("p", { class: "err" }, "Your company gives you no AWS account yet. Ask whoever manages AWS there.")];
   }
   VR.views.connect = () => {
-    const a = S.aws, waiting = a.state === "browser", main = waiting ? [h("h1", {}, "Finish in your browser"), h("p", { class: "lead" }, "Sign in on AWS's page. This window goes on by itself."),
+    const a = S.aws, waiting = a.state === "browser", main = waiting ? [VR.hero(mark(), "Finish in your browser", "Sign in on AWS's page. This window goes on by itself."),
       h("p", { class: "row muted wait" }, spinner(), "Waiting for AWS"),
-      h("div", { class: "row" }, h("button", { class: "btn", onclick: () => api.awsPage().catch(e => VR.toast(e.message)) }, "Open the page again"), h("button", { class: "btn plain", onclick: stop }, "Cancel"))]
-      : a.state === "checking" ? [h("h1", {}, "Connect your AWS account"), h("p", { class: "row muted wait" }, spinner(), "Checking your AWS account")]
+      h("div", { class: "row acts" }, h("button", { class: "btn", onclick: () => api.awsPage().catch(e => VR.toast(e.message)) }, "Open the page again"), h("button", { class: "btn plain", onclick: stop }, "Cancel"))]
+      : a.state === "checking" ? [VR.hero(mark(), "Connect your AWS account"), h("p", { class: "row muted wait" }, spinner(), "Checking your AWS account")]
       : a.state === "choose" ? choices() : ways();
-    return { body: h("div", { class: "setup" + (S.guide ? " glow" : "") },
+    return { body: h("div", { class: "setup" },
       S.guide ? VR.guideHead() : h("header", { class: "head" }, h("img", { src: "logo.svg", width: 18, height: 18, alt: "" }), h("b", {}, "Vramless"), h("span", { class: "grow" }), h("button", { class: "btn plain", onclick: leave }, S.setup && S.setup.configured ? "Close" : "Not now")),
-      h("div", { class: "body", "data-scroll": "connect" }, h("div", { class: "form narrow" }, main))) };
+      h("div", { class: "body", "data-scroll": "connect" }, h("div", { class: "form narrow" + VR.rise() }, main))) };
   };
   VR.leaveConnect = leave;
 })();
