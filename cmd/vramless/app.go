@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"sync"
 	"syscall"
 	"time"
 
@@ -146,6 +147,18 @@ func runApp(ctx context.Context, out, errOut io.Writer, load catalogLoader, env 
 	gpu.coding = results.NewestCoding
 	gpu.started = changed
 	release := version.Version
+	ctx, cancel := context.WithCancel(ctx)
+	var gateways sync.WaitGroup
+	defer func() { // the window is closed, and the gateway goes with it
+		cancel()
+		gateways.Wait()
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+		defer cancel()
+		if err := gpu.closeGateway(ctx); err != nil {
+			fmt.Fprintf(out, "The gateway didn't stop: %v\n", err)
+		}
+	}()
+	life := ctx
 	return run(ctx, app.Options{
 		Version:      version.Get().String(),
 		Release:      release,
@@ -155,7 +168,13 @@ func runApp(ctx context.Context, out, errOut io.Writer, load catalogLoader, env 
 			environ, note := gpuEnviron(ctx, env, load, flag)
 			if note != "" {
 				fmt.Fprintln(out, note)
+				return environ
 			}
+			gateways.Go(func() { // opencode needn't wait for it
+				if err := gpu.keepGateway(life, false); err != nil && life.Err() == nil {
+					fmt.Fprintf(out, "The gateway didn't start: %v\n", err)
+				}
+			})
 			return environ
 		},
 		Reload:     reload,

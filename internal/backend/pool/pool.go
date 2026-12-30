@@ -44,6 +44,7 @@ const (
 // Member is one frontier model of the pool.
 type Member struct {
 	Name    string // the catalog's name for the model, such as glm-5
+	Title   string // its name for people: the system prompt then says it is this model; empty leaves the prompt alone
 	Backend backend.Backend
 }
 
@@ -147,7 +148,11 @@ func (p *Pool) Chat(ctx context.Context, req *backend.Request) (backend.Stream, 
 			if rounds == 0 && p.resting(i) {
 				continue
 			}
-			st, err := members[i].Backend.Chat(ctx, req)
+			own := *req
+			if members[i].Title != "" {
+				own.Body = backend.NameModel(req.Body, members[i].Title, members[i].Name)
+			}
+			st, err := members[i].Backend.Chat(ctx, &own)
 			if err == nil {
 				p.answered(i)
 				return &answered{Stream: st, name: members[i].Name}, nil

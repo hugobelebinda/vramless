@@ -32,6 +32,7 @@ import (
 	"github.com/momoElbn/vramless/internal/router"
 	"github.com/momoElbn/vramless/internal/team"
 	"github.com/momoElbn/vramless/internal/telemetry"
+	"github.com/momoElbn/vramless/internal/tf"
 	"github.com/momoElbn/vramless/internal/version"
 	"github.com/momoElbn/vramless/internal/wake"
 	"github.com/momoElbn/vramless/internal/wake/asg"
@@ -210,7 +211,11 @@ request.`,
 				}); err != nil {
 					return err
 				}
-				b, states = gpu.Backend(key), gpu
+				home, err := env.home()
+				if err != nil {
+					return fmt.Errorf("home directory: %w", err)
+				}
+				b, states = gpu.Backend(key), heldStates{StateSource: gpu, hold: holdPath(tf.StackDir(home, stackName))}
 				if stack.Fallback != config.FallbackOff {
 					if frontier, frontierName, err = frontierBackend(cmd.Context(), load, cfg, stackName, stack, clients, logger); err != nil {
 						return err
@@ -465,12 +470,16 @@ func frontierBackend(ctx context.Context, load catalogLoader, cfg *config.Config
 	if err != nil {
 		return nil, "", err
 	}
-	members := []pool.Member{{Name: stack.Fallback, Backend: first}}
+	cat, err := load()
+	if err != nil {
+		return nil, "", err
+	}
+	title := cat.Fallbacks[stack.Fallback].Name
+	if a, ok := cfg.APIs[stack.Fallback]; ok {
+		title = a.Model
+	}
+	members := []pool.Member{{Name: stack.Fallback, Title: title, Backend: first}}
 	if len(stack.Backups) > 0 {
-		cat, err := load()
-		if err != nil {
-			return nil, "", err
-		}
 		bs, err := backupRoutes(cat, stack)
 		if err != nil {
 			return nil, "", err
@@ -480,7 +489,7 @@ func frontierBackend(ctx context.Context, load catalogLoader, cfg *config.Config
 			if err != nil {
 				return nil, "", err
 			}
-			members = append(members, pool.Member{Name: b.Name, Backend: bb})
+			members = append(members, pool.Member{Name: b.Name, Title: b.Fallback.Name, Backend: bb})
 			logger.Info("backup", slog.String("model", b.Name), slog.String("profile", b.Route.ProfileID), slog.String("region", b.Route.Region))
 		}
 	}

@@ -297,6 +297,10 @@ func (g *stackGPU) Save(ctx context.Context, c app.SetupChange) error {
 			}
 		}
 	}
+	was := ""
+	if !c.GPU {
+		was = g.Status(ctx).State
+	}
 	if moved {
 		if err := g.runInit(ctx, r, want); err != nil {
 			return err
@@ -307,12 +311,40 @@ func (g *stackGPU) Save(ctx context.Context, c app.SetupChange) error {
 	}
 	switch state := g.Status(ctx).State; {
 	case !c.GPU:
-		return nil
+		return g.withoutGPU(r.name, was)
 	case state == "ready" && moved:
 		return g.restart(ctx)
 	case state == "ready", c.Start && (state == "off" || state == "not_deployed"):
 		return g.up()
 	}
+	return nil
+}
+
+// withoutGPU runs `vramless up` for a stack that has no GPU any more, or never
+// had one: it makes the key and the gateway that the frontier model answers
+// through. A GPU that is on, as was says, is turned off first.
+func (g *stackGPU) withoutGPU(name, was string) error {
+	if was != "ready" && was != "starting" {
+		return g.up()
+	}
+	ended, err := g.down("--stack", name, "--keep-gateway")
+	if err != nil {
+		return err
+	}
+	go func() {
+		err := <-ended
+		g.mu.Lock()
+		g.stopping = false
+		g.mu.Unlock()
+		if err == nil {
+			err = g.up()
+		}
+		if err != nil {
+			g.mu.Lock()
+			g.failure = err.Error()
+			g.mu.Unlock()
+		}
+	}()
 	return nil
 }
 

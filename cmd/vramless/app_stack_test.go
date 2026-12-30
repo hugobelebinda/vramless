@@ -343,3 +343,16 @@ func TestAppRemove(t *testing.T) {
 	fs.proc(1).release <- nil
 	waitGPU(t, "the end", func() bool { return g.Status(t.Context()).State == "not_deployed" })
 }
+
+// Without a GPU the frontier model needs a key and a gateway too: `up` makes them.
+func TestAppSaveWithoutAGPURunsUp(t *testing.T) {
+	g, fs := newTestStack(t, nil)
+	if err := g.Save(t.Context(), choice(func(c *app.SetupChange) { c.GPU = false })); err != nil {
+		t.Fatal(err)
+	}
+	if fs.count() != 1 || fs.args(0)[0] != "up" || !savedStack(t).NoGPU() {
+		t.Fatalf("ran %d programs, saved %+v", fs.count(), savedStack(t))
+	}
+	fs.proc(0).release <- errors.New("exit status 1")
+	waitGPU(t, "the problem", func() bool { st := g.Status(t.Context()); return st.State == "none" && st.Problem != "" })
+}

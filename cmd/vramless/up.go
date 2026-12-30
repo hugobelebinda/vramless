@@ -106,6 +106,8 @@ type upOptions struct {
 	// wait, premium (the premium tier) or stop. Empty asks on a terminal and
 	// waits otherwise.
 	onCapacity string
+	// gatewayKept: this is the desktop app's up, which runs the gateway itself.
+	gatewayKept bool
 	// gpu is "off" for a stack with no GPU (Phase 10D), "on" to give it one
 	// back; empty keeps the stack as it is.
 	gpu string
@@ -155,6 +157,8 @@ opencode ` + opencode.AgentModelsSince.String() + ` or later; an older one uses 
 	f.StringVar(&o.hybrid, "hybrid", "", "frontier model that answers opencode's plan agent (see `vramless models`), your API's name, or off")
 	f.BoolVarP(&o.yes, "yes", "y", false, "don't ask before creating or starting anything billed")
 	f.BoolVar(&o.noCode, "no-code", false, "stop before opening opencode")
+	f.BoolVar(&o.gatewayKept, "keep-gateway", false, "don't start a gateway again that is current")
+	_ = f.MarkHidden("keep-gateway") // the desktop app's; it exists: the line above made it
 	f.BoolVar(&o.chaos, "chaos", false, "add the FIS experiment that interrupts the GPU's Spot instance, to test the fallback; an up without it removes it")
 	f.BoolVar(&o.dryRun, "dry-run", false, "show the plan and what is billed, without applying")
 	f.IntVar(&o.daysPerWeek, "days-per-week", 0, "days a week you code with AI, for the cost estimate (default 5)")
@@ -1103,7 +1107,10 @@ func runUp(ctx context.Context, cmd *cobra.Command, load catalogLoader, env clou
 			planModel = "vramless/" + hybrid.ID
 		}
 	}
-	if err := startGateway(ctx, u, env, services, d); err != nil {
+	if err := gatewayForUp(ctx, u, env, d, o.gatewayKept); err != nil {
+		return err
+	}
+	if err := releaseGPU(d.dir); err != nil {
 		return err
 	}
 	// With the fallback taking cold requests, opencode needn't wait for the

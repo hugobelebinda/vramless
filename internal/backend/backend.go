@@ -39,7 +39,9 @@ type Request struct {
 	Model  string // the body's "model"
 	Stream bool   // the body's "stream"
 	// Body is the client's JSON body. On streamed calls the gateway has set
-	// stream_options.include_usage to true; nothing else is changed.
+	// stream_options.include_usage to true; nothing else is changed. A
+	// frontier model that answers in the GPU's place gets its own name in the
+	// system prompt (NameModel).
 	Body []byte
 }
 

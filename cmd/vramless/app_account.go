@@ -101,7 +101,13 @@ func (g *stackGPU) ConnectOpenRouter(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	return awsx.PutSecret(ctx, clients.SSM, awsx.OpenRouterKeyParam(r.name), "Vramless: the stack's OpenRouter key", r.name, version.Get().Version, key)
+	if err := awsx.PutSecret(ctx, clients.SSM, awsx.OpenRouterKeyParam(r.name), "Vramless: the stack's OpenRouter key", r.name, version.Get().Version, key); err != nil {
+		return err
+	}
+	if g.env.services(r.home).Installed(r.name) {
+		_ = g.keepGateway(ctx, true) // it reads the key when it starts; the next Start tries again
+	}
+	return nil
 }
 
 // Remove runs `vramless down --remove`, or --purge with weights, in the

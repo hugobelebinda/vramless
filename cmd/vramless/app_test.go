@@ -224,7 +224,7 @@ func TestAppGPUStartRunsUpAndWait(t *testing.T) {
 		fs.proc(0).release <- nil
 		waitGPU(t, "the start to finish", func() bool { return fs.proc(0).finished() })
 	}()
-	want := []string{"up", "--stack", "dev", "--yes", "--no-code", "--on-capacity", "wait"}
+	want := []string{"up", "--stack", "dev", "--yes", "--no-code", "--on-capacity", "wait", "--keep-gateway"}
 	if got := fs.args(0); !slices.Equal(got, want) {
 		t.Errorf("start args = %q, want %q", got, want)
 	}
@@ -293,8 +293,8 @@ func TestAppGPUStopKillsStartAndRunsDown(t *testing.T) {
 	stopped := make(chan error, 1)
 	go func() { stopped <- g.Stop(ctx) }()
 	waitGPU(t, "the down to start", func() bool { return fs.count() == 2 })
-	if got := fs.args(1); !slices.Equal(got, []string{"down", "--stack", "dev"}) {
-		t.Errorf("stop args = %q, want down --stack dev", got)
+	if got := fs.args(1); !slices.Equal(got, []string{"down", "--stack", "dev", "--keep-gateway"}) {
+		t.Errorf("stop args = %q, want down --stack dev --keep-gateway", got)
 	}
 	fs.proc(1).release <- nil
 	if err := <-stopped; err != nil {

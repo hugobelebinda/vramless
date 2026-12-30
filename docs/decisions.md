@@ -638,6 +638,24 @@ Why Vramless is built the way it is: each decision, the reason, and what was tur
 
 **Why.** The sidebar only grew, and what still needed the person was lost among what was done.
 
+## D54: The app runs the gateway while it is open, and Start and Stop are for the GPU
+
+**Decision** (2026-12-29).
+
+- **The gateway starts with the app and stops when its window closes.** If the window closes during a start of the GPU, the start goes on, without a gateway. In a stack's first start, opencode is connected as soon as the gateway is up, not only when the GPU is ready.
+- **Start and Stop turn the GPU on and off, and nothing else.** The frontier models answer in both cases. A Start doesn't cut an answer off: a gateway that is current is left running.
+- **A stopped GPU stays off.** Stop leaves a mark (`gpu-off` in the stack's directory), and while it is there the gateway doesn't wake the GPU by itself. Start, `vramless up`, or a message that the person sends in the app to the GPU's model turns it on.
+- **A terminal's gateway is the terminal's.** One that `vramless up` started in a terminal goes on after the app closes, since an editor may be using it, and `vramless down` stops it. `gateway-app` in the stack's directory says whose it is. A team's is left alone too: starting it would connect the person to the team again.
+- **A setup without a GPU** runs `vramless up` when it is saved in the app: the frontier model needs the key and the gateway too.
+
+**Why.** Stop removed the gateway, and Start brought it back only after AWS was prepared. A message sent meanwhile got "ECONNREFUSED", while the GPU card said that the frontier model answers. And closing the app left a gateway running that nobody used.
+
+## D55: The model that answers is told its own name
+
+**Decision** (2026-12-29). When a frontier model answers in the GPU's place, the gateway puts that model's name and ID in the part of opencode's system prompt called "Your Model". The rest of the request stays as it is, also what the person quotes.
+
+**Why.** opencode writes the name of the model it asked for. Amazon Ergo 1.0 read that it was Muse Glimmer, and said so when asked. The app and `X-Vramless-Backend` had it right, but the person had reason to doubt them.
+
 ---
 
 ## Research behind the decisions

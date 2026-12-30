@@ -396,3 +396,10 @@ test("only a branch command in the task's own folder is the app's to answer", ()
   assert.equal(VR.branchAsk({ ...t({ command }), msgs: [] }, req), null, "a command that isn't seen is asked");
   assert.equal(VR.branchAsk(t({ command }), { ...req, resources: [command, "x"] }), null);
 });
+
+test("a gateway that is starting isn't shown as an error", () => {
+  const retry = "ECONNREFUSED: Unable to connect. Is the computer able to access the url?";
+  assert.equal(VR.retryText({ model: { providerID: "vramless", id: "x" }, retry }), "Connecting to your models");
+  assert.equal(VR.retryText({ model: { providerID: "local", id: "x" }, retry }), "Trying again: " + retry);
+  assert.equal(VR.retryText({ model: { providerID: "vramless", id: "x" }, retry: "Too many requests" }), "Trying again: Too many requests");
+});

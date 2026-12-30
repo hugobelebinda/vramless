@@ -39,7 +39,9 @@ With GitHub connected you can start a task from an issue, open a pull request an
 
 The card at the bottom left shows whether your GPU is on, with **Start** and **Stop**, and what today cost. While it starts, a bar shows the step it is on: preparing AWS, copying the model (the first time only), waiting for a GPU, booting, downloading and loading the model. The GPU turns itself off after 15 minutes without a request, even if the app is closed or your computer is asleep.
 
-Closing the window ends the agents. It doesn't stop the GPU at once: press **Stop** first if you're done for the day.
+**Start** and **Stop** are for the GPU alone. While it is off, your frontier model answers, billed by use, and your next message to the GPU's model starts the GPU again.
+
+Closing the window ends the agents and the gateway they use. The GPU then turns itself off after its idle time: press **Stop** first if you're done for the day.
 
 ## Settings
 
@@ -60,7 +62,7 @@ The `vramless` command comes with the app and uses the same GPU and settings. In
 vramless up
 ```
 
-It opens opencode there. For another client, `vramless up --no-code` starts the gateway only: an OpenAI-compatible API on `127.0.0.1:4141`.
+It opens opencode there. The gateway it starts goes on when you close the app, until `vramless down`. For another client, `vramless up --no-code` starts the gateway only: an OpenAI-compatible API on `127.0.0.1:4141`.
 
 If you got the app from the disk image on macOS, install the command first: **Settings**, then **Your own editor**.
 

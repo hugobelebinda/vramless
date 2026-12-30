@@ -319,6 +319,8 @@ VR.branchAsk = (t, req) => {
   const here = !input.workdir || VR.sameFolder(input.workdir, VR.dirOf(t));
   return here && String(input.command || "").trim() === req.resources[0] ? req.resources[0] : null;
 };
+// Why there is no answer yet. Vramless's own gateway may just be starting.
+VR.retryText = t => t.model && t.model.providerID === "vramless" && /ECONNREFUSED|unable to connect/i.test(t.retry) ? "Connecting to your models" : "Trying again: " + t.retry;
 VR.statusOf = t => t.asks.length ? "needs-you" : t.running ? "running" : "idle";
 // The command that runs now, if any.
 VR.liveCommand = t => {

@@ -115,7 +115,7 @@
     if (t.running && !t.asks.length && !openText) {
       const thinks = t.retry ? "" : thought(t);
       if (thinks) add(h("div", { class: "thought" + (movingTool ? "" : " working") + (seen.turn ? " turned" : ""), title: thinks }, I("brain", 15), h("span", { class: "name" }, thinks)));
-      else if (!movingTool) add(h("div", { class: "working" }, h("span", { class: "name" }, t.retry ? "Trying again: " + t.retry : t.step || "Working")));
+      else if (!movingTool) add(h("div", { class: "working" }, h("span", { class: "name" }, t.retry ? VR.retryText(t) : t.step || "Working")));
     }
     if ((!t.running || t.asks.length) && S.changes.length) add(h("button", { class: "changed", onclick: () => VR.set({ panel: "changes" }) },
       h("span", { class: "grow" }, S.changes.length === 1 ? "1 file changed" : S.changes.length + " files changed"), VR.delta(...total(S.changes)), I("chevron-right", 14)));

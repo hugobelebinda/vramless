@@ -29,6 +29,7 @@ import (
 type downOptions struct {
 	stack              string
 	remove, purge, yes bool
+	keepGateway        bool // the frontier models go on answering (the desktop app)
 }
 
 func newDownCmd(env cloudEnv) *cobra.Command {
@@ -56,6 +57,8 @@ ask first; --yes answers.`,
 	f.BoolVar(&o.remove, "remove", false, "delete the AWS setup, keeping the weights bucket")
 	f.BoolVar(&o.purge, "purge", false, "delete the AWS setup and the weights bucket")
 	f.BoolVarP(&o.yes, "yes", "y", false, "don't ask before deleting")
+	f.BoolVar(&o.keepGateway, "keep-gateway", false, "turn only the GPU off")
+	_ = f.MarkHidden("keep-gateway") // the desktop app's; it exists: the line above made it
 	return cmd
 }
 
@@ -100,7 +103,8 @@ func runDown(ctx context.Context, cmd *cobra.Command, env cloudEnv, o downOption
 	}
 
 	services := env.services(r.home)
-	if services.Installed(r.name) {
+	keep := o.keepGateway && !o.remove && !isTeam
+	if services.Installed(r.name) && !keep {
 		if err := services.Remove(ctx, r.name); err != nil {
 			return fmt.Errorf("stop the gateway: %w", err)
 		}
@@ -141,6 +145,20 @@ func runDown(ctx context.Context, cmd *cobra.Command, env cloudEnv, o downOption
 	}
 	switch {
 	case deployed:
+		if keep {
+			// First the gateway, or it would wake the GPU again. One that can't
+			// be brought up to date is stopped.
+			err := holdGPU(r.dir)
+			if err == nil {
+				err = gatewayForApp(ctx, u, env, r)
+			}
+			if err != nil {
+				u.Alertf("The gateway is stopped too: %v", err)
+				if err := services.Remove(ctx, r.name); err != nil {
+					return fmt.Errorf("stop the gateway: %w", err)
+				}
+			}
+		}
 		if err := awsx.SetDesired(ctx, clients.ASG, group, 0); err != nil {
 			return err
 		}

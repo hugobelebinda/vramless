@@ -132,7 +132,7 @@ func runUpFrontierOnly(ctx context.Context, cmd *cobra.Command, env cloudEnv, o 
 	} else {
 		connect.Done(say("opencode connected", ""))
 	}
-	if err := startGateway(ctx, u, env, services, d); err != nil {
+	if err := gatewayForUp(ctx, u, env, d, o.gatewayKept); err != nil {
 		return err
 	}
 

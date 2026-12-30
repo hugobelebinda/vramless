@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -47,6 +48,8 @@ type stackGPU struct {
 	coding  codingLoader // the models' scores; nil: none
 	scoring sync.Mutex   // held while AWS is asked for the regions' scores
 	saving  sync.Mutex   // held while the settings are saved
+	gateway sync.Mutex   // held while the gateway is started or stopped
+	closed  bool         // the window is closing: no gateway is started; under gateway
 	started func()       // after an up that worked; nil: nothing to do
 
 	mu         sync.Mutex
@@ -118,6 +121,9 @@ func (g *stackGPU) Status(ctx context.Context) app.GPUStatus {
 	st.TodayUSD = g.todayUSD(ctx, r)
 	if r.stack.NoGPU() {
 		st.State = "none"
+		g.mu.Lock()
+		st.Problem = g.failure // the gateway didn't start
+		g.mu.Unlock()
 		return st
 	}
 	_, isUp, derr := tf.Deployed(r.dir)
@@ -350,13 +356,44 @@ func (g *stackGPU) Start(ctx context.Context) error {
 	if err := g.enoughQuota(ctx, cat, r.stack); err != nil {
 		return err
 	}
+	// The frontier model answers from now on, not only once AWS is prepared. A
+	// failure is up's to report.
+	kctx, cancel := context.WithTimeout(ctx, gatewayAtMost)
+	defer cancel()
+	_ = g.keepGateway(kctx, false)
 	return g.up()
 }
+
+// whenGateway calls do once the stack's gateway answers, unless ended comes first.
+func (g *stackGPU) whenGateway(r stackRef, ended <-chan struct{}, do func()) {
+	tick := time.NewTicker(cmp.Or(g.env.timing.step, 3*time.Second))
+	defer tick.Stop()
+	for {
+		select {
+		case <-ended:
+			return
+		case <-tick.C:
+			if gatewayCurrent(context.Background(), g.env, r) {
+				do()
+				return
+			}
+		}
+	}
+}
+
+// gatewayAtMost is how long a Start waits for the gateway.
+const gatewayAtMost = 10 * time.Second
 
 // up runs `vramless up` in the background. It also creates the stack in AWS
 // the first time: only for a stack that the person set up.
 func (g *stackGPU) up() error {
 	r, err := g.env.loadStack(g.flag)
+	if err != nil {
+		return err
+	}
+	g.gateway.Lock()
+	err = g.claim(context.Background(), r)
+	g.gateway.Unlock()
 	if err != nil {
 		return err
 	}
@@ -378,7 +415,7 @@ func (g *stackGPU) up() error {
 	if err != nil {
 		return failed(err)
 	}
-	args := []string{"up", "--stack", r.name, "--yes", "--no-code", "--on-capacity", "wait"}
+	args := []string{"up", "--stack", r.name, "--yes", "--no-code", "--on-capacity", "wait", "--keep-gateway"}
 	p, err := g.start(args, out)
 	if err != nil {
 		_ = out.Close()
@@ -393,8 +430,15 @@ func (g *stackGPU) up() error {
 	if stopped {
 		_ = p.Kill()
 	}
+	ended := make(chan struct{})
+	if g.started != nil && !g.env.services(r.home).Installed(r.name) {
+		// The first start: the gateway is there long before the GPU, and with it
+		// the frontier model.
+		go g.whenGateway(r, ended, g.started)
+	}
 	go func() {
 		werr := p.Wait()
+		close(ended)
 		_ = out.Close()
 		g.mu.Lock()
 		defer g.mu.Unlock()
@@ -432,7 +476,7 @@ func (g *stackGPU) Stop(ctx context.Context) error {
 	if derr != nil || !isUp {
 		return errors.New("the GPU isn't set up in AWS")
 	}
-	ended, err := g.down("--stack", r.name)
+	ended, err := g.down("--stack", r.name, "--keep-gateway")
 	if err != nil {
 		return err
 	}
