@@ -66,6 +66,13 @@
       help !== "none" && !s.canada && line("Runs on", provider && provider.line, VR.menu({ key: "provider", label: "Runs on", value: s.provider, options: s.providers.map(p => ({ id: p.id, name: p.name, sub: p.line })), pick: v => VR.saveSetup({ provider: v }) })));
   }
 
+  // Shown when there is something to free.
+  function copiesRow() {
+    const c = VR.spareCopies(S), n = c.dirs.length;
+    return n > 0 && line("Copies of settled tasks", `${n === 1 ? "1 copy takes" : n + " copies take"} ${VR.size(c.bytes)}. Branches stay, and a task you take up again gets its copy back. Files git ignores in them are deleted`,
+      h("button", { class: "btn", disabled: S.busy === "copies", onclick: VR.freeCopies }, S.busy === "copies" ? "Removing…" : "Remove"));
+  }
+
   VR.views.settings = () => {
     const s = S.setup, a = S.account, p = S.prefs;
     return { title: "Settings", body: h("div", { class: "body", "data-scroll": "settings" }, h("div", { class: "page" },
@@ -75,7 +82,8 @@
       sect("AWS", awsRows(a, p)),
       sect("Agents",
         line("Permissions", VR.accessById(p.access).sub, VR.accessMenu(false, p.access || "commands", v => VR.setAccess(null, v))),
-        line("Work in a separate copy", "Each new task gets its own git worktree of the latest default branch", VR.switch("Work in a separate copy", !p.inplace, () => VR.setPref({ inplace: !p.inplace })))),
+        line("Work in a separate copy", "Each new task gets its own git worktree of the latest default branch", VR.switch("Work in a separate copy", !p.inplace, () => VR.setPref({ inplace: !p.inplace }))),
+        copiesRow()),
       sect("This app", line("Notifications", "When a task finishes or needs you, and when your GPU is ready or about to turn off", VR.switch("Notifications", !p.quiet, () => VR.setPref({ quiet: !p.quiet })))),
       S.projects.length > 0 && sect("Projects", S.projects.map(f => line(VR.base(f), VR.shortPath(f, S.info && S.info.home), h("button", { class: "btn plain", title: "The folder stays on your computer", "aria-label": "Remove " + VR.base(f) + " from the list", onclick: () => VR.removeProject(f) }, "Remove")))),
       sect("Connected", programRows()),

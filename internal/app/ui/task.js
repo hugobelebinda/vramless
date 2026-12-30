@@ -178,7 +178,7 @@
     const effort = t ? (t.model && t.model.variant) || "default" : S.prefs.effort;
     const access = t ? VR.accessOf(t.permissions) : S.prefs.access;
     const look = el => VR.lookFor(key, el);
-    return [h("div", { class: "box" }, strip(key, pics, blind, pics.length && who.blind && who.now),
+    return [h("div", { class: "box" }, strip(key, pics, blind, pics.length > 0 && who.blind ? who.now : null),
       h("textarea", { rows: 1, "data-key": "box-" + key, "aria-label": "Message", placeholder, value,
         oninput: e => { S.drafts[key] = e.target.value; look(e.target); VR.set({}); },
         onclick: e => look(e.currentTarget),

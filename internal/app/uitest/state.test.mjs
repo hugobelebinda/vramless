@@ -540,3 +540,12 @@ test("the daily limit warns, or blocks until the person goes on", () => {
   assert.equal(VR.limitOf(s, noon + 864e5).over, false, "a cost that isn't known");
   same([{ providerID: "vramless" }, { providerID: "amazon-bedrock" }, { providerID: "opencode" }, null].map(VR.costs), [true, true, false, false]);
 });
+
+test("only the copies of settled tasks can be removed", () => {
+  const s = VR.newState ? VR.newState() : JSON.parse(JSON.stringify(VR.state));
+  const task = (id, directory, archived) => ({ id, msgs: [], asks: [], location: { directory }, archived, metadata: {}, running: false });
+  s.tasks = { a: task("a", "/c/shop/a", 1), b: task("b", "/c/shop/b", 0), c: task("c", "/c/shop/c", 1), d: task("d", "/c/shop/c", 0), e: task("e", "/home/shop", 1) };
+  s.copies = ["a", "b", "c", "x"].map(n => ({ dir: "/c/shop/" + n, bytes: 2e9 }));
+  assert.deepEqual(JSON.parse(JSON.stringify(VR.spareCopies(s))), { dirs: ["/c/shop/a"], bytes: 2e9 });
+  assert.equal(VR.size(2.34e9) + VR.size(5.2e6) + VR.size(10), "2.3 GB5 MB1 MB");
+});

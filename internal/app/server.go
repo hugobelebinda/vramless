@@ -12,6 +12,7 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -62,7 +63,8 @@ type server struct {
 	ui         fs.FS
 	log        *slog.Logger
 	fetches    fetches
-	dir        string // ~/.vramless
+	copying    sync.Mutex // one removal or restore of copies at a time
+	dir        string     // ~/.vramless
 	stack      Stack
 	pickFolder func(context.Context) (string, error)
 	openURL    func(url string) error
@@ -260,6 +262,7 @@ func (s *server) appRoutes() map[string]appRoute {
 		"/api/app/git":            {s.gitHandler, get},
 		"/api/app/changes":        {s.changesHandler, get},
 		"/api/app/copy":           {s.copyHandler, post},
+		"/api/app/copies":         {s.copiesHandler, []string{http.MethodGet, http.MethodPost}},
 		"/api/app/branch":         {s.branchHandler, post},
 		"/api/app/fetch":          {s.fetchHandler, post},
 		"/api/app/github":         {s.githubHandler, get},

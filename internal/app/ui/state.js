@@ -5,6 +5,7 @@ globalThis.VR = globalThis.VR || {};
 VR.newState = () => ({
   view: "new",            // "new" | "task" | "github" | "usage" | "settings" | "setup" | "connect" | "welcome"
   guide: null,            // the first run's step: "hello", or one of VR.STEPS
+  copies: null,           // the tasks' copies on the disk [{dir, bytes}], for Settings
   settled: false,         // it is known whether this is a first run
   side: true,             // the sidebar is shown
   panel: null,            // "changes" | "pr" | null
@@ -380,6 +381,14 @@ VR.pullOf = (state, t) => {
 VR.taskOfIssue = (state, i) => Object.values(state.tasks).find(t => ours(t).issue === i.url) || null;
 // Done with: the person checked it off, or its pull request is merged and they didn't take it up again.
 VR.isSettled = (state, t) => VR.statusOf(t) === "idle" && (!!t.archived || (!ours(t).active && (VR.pullOf(state, t) || {}).state === "merged"));
+// The copies on the disk that only settled tasks used, and what they take.
+VR.spareCopies = state => {
+  const used = new Set(), spare = new Set();
+  for (const t of Object.values(state.tasks)) (VR.isSettled(state, t) ? spare : used).add(plain(VR.dirOf(t)));
+  const list = (state.copies || []).filter(c => spare.has(plain(c.dir)) && !used.has(plain(c.dir)));
+  return { dirs: list.map(c => c.dir), bytes: list.reduce((n, c) => n + c.bytes, 0) };
+};
+VR.size = n => n >= 1e9 ? (n / 1e9).toFixed(1) + " GB" : Math.max(1, Math.round(n / 1e6)) + " MB";
 // What the agent is told in a copy of its own. It names the branch, since it knows the work.
 VR.branchNote = from => `You are in your own copy of this repository, at the latest ${from}, and no branch is checked out. Before you change a file, make a branch with this command alone: git switch -c <name>. Name it after the work: the way this project names its branches when its instructions say so, else like fix/cart-total. If you change nothing, make no branch. Don't mention this note.`;
 // A command that only makes a branch, asked for in the task's own folder. The app's server has the last word.

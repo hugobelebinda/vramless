@@ -696,7 +696,7 @@ Why Vramless is built the way it is: each decision, the reason, and what was tur
 
 **Known limits.** Not run on a GPU yet: the speeds and contexts in `bench/results/` are from text-only starts, and Glimmer at 1M on the Premium tier has the least memory to spare. A team's GPU reads pictures after `vramless up --team-update`. While the GPU is off, Amazon Ergo answers and can't see them: the app says so before the message is sent.
 
-**Turned down.** Video (it takes the most memory, and opencode sends none). Strata's reader on the GPU (it takes memory from the context on a 24 GB card). A switch in Settings (one more thing to understand, for a gigabyte).
+**Turned down.** Video (it takes more memory, and few tasks need it). Strata's reader on the GPU (it takes memory from the context on a 24 GB card). A switch in Settings (one more thing to understand, for a gigabyte).
 
 ---
 

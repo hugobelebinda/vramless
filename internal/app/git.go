@@ -62,6 +62,7 @@ type folderGit struct {
 	Copy     bool   `json:"copy"`               // a task's own copy (git worktree)
 	Add      int    `json:"add"`                // lines since the task started in a copy, else uncommitted
 	Del      int    `json:"del"`
+	Gone     bool   `json:"gone,omitempty"`   // a copy removed to free the disk; Branch is the one it had
 	Copies   string `json:"copies,omitempty"` // for a project: the folder its tasks' copies are in
 }
 
@@ -196,6 +197,10 @@ func (s *server) folderGit(ctx context.Context, dir string) folderGit {
 	var g folderGit
 	if g.Copy = s.isCopy(dir); !g.Copy {
 		g.Copies = s.copiesOf(dir)
+	}
+	if was, ok := s.gone(dir); ok {
+		g.Gone, g.Branch = true, was.Branch
+		return g
 	}
 	branch, err := s.git(ctx, dir, "symbolic-ref", "--quiet", "--short", "HEAD")
 	if err != nil {
@@ -515,6 +520,9 @@ func (s *server) newCopy(ctx context.Context, folder, name string) (taskCopy, er
 			dir += "-" + strconv.Itoa(i)
 		}
 		if _, err := os.Lstat(dir); err == nil {
+			continue
+		}
+		if _, err := os.Lstat(goneFile(dir)); err == nil { // a settled task's, which may come back
 			continue
 		}
 		if _, err := s.git(ctx, folder, "worktree", "add", "--detach", dir, commit); err != nil {

@@ -231,7 +231,7 @@
   };
   VR.openGitHub = tab => { VR.go("github", { tab, confirm: null }); loadGitHub(); };
   VR.openUsage = () => { VR.go("usage"); loadUsage(); };
-  VR.openSettings = () => { VR.go("settings"); if (!S.setup) VR.loadSetup(); if (!S.account || S.account.problem) loadAccount(); if (S.project && !S.models.length) loadModels(S.project); };
+  VR.openSettings = () => { VR.go("settings"); loadCopies(); if (!S.setup) VR.loadSetup(); if (!S.account || S.account.problem) loadAccount(); if (S.project && !S.models.length) loadModels(S.project); };
   VR.openPage = url => api.openPage(url).catch(e => VR.toast(e.message));
 
   // ---- tasks
@@ -329,6 +329,7 @@
     if (t.revert) { t.msgs = VR.shownMsgs(t); t.revert = null; } // the message takes the place of what was undone
     if (VR.isSettled(S, t)) VR.settle(t, false); // it goes on
     try {
+      await comeBack(t);
       const m = t.model;
       if (m && m.variant && knownModel(m) && !withEffort(m, m.variant).variant) await useModel(t, withEffort(m)); // chosen when the model had it
       await prompt(t.id, dirOf(t), text, more);
@@ -414,7 +415,28 @@
     Object.assign(t, { archived: on ? Date.now() : 0, metadata });
     VR.set({});
     try { await api.ocPatch("/session/" + t.id, { archived: on, metadata }); } catch (e) { [t.archived, t.metadata] = before; return fail(e); }
-    if (!on) loadGits([dirOf(t)]);
+    if (!on) comeBack(t).catch(fail).then(() => loadGits([dirOf(t)]));
+  };
+  // A settled task whose copy was removed gets it back before it goes on.
+  const coming = {}; // folder -> the restore that is under way
+  const comeBack = async t => {
+    const dir = dirOf(t);
+    if (!VR.within(dir, S.info && S.info.copies)) return;
+    if (!S.gits[dir]) await loadGits([dir]);
+    if (!(S.gits[dir] || {}).gone) return;
+    await (coming[dir] = coming[dir] || api.restoreCopy(dir).finally(() => delete coming[dir]));
+    await loadGits([dir]);
+  };
+  const loadCopies = async () => { try { VR.set({ copies: await api.copies() }); } catch { /* the row stays away */ } };
+  VR.freeCopies = async () => {
+    VR.set({ busy: "copies" });
+    try {
+      const r = await api.removeCopies(VR.spareCopies(S).dirs), many = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
+      VR.toast([r.removed && `Freed ${VR.size(r.bytes)}.`, r.kept.length && `Kept ${many(r.kept.length, "copy").replace("copys", "copies")}: ${[...new Set(r.kept.map(k => k.why))].join("; ")}.`].filter(Boolean).join(" "));
+      for (const k of r.kept) delete S.gits[k.dir];
+    } catch (e) { fail(e); }
+    VR.set({ busy: null });
+    loadCopies();
   };
   // An agent that changed files without making a branch: the task's title names one.
   const giveBranch = async t => {
