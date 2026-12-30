@@ -61,9 +61,9 @@ func panelHelper(mode string) {
 }
 
 // openHelper opens the window as Vramless.app does: the loading page first and
-// the app's page a second later. It prints how long the main thread was busy at
-// most once the app counts as open, then goes to another app and prints what that
-// made ready.
+// the app's page a second later, with the window in full screen from the start. It
+// prints how long the main thread was busy at most, then goes to another app and
+// prints what that made ready.
 func openHelper() {
 	if err := start(); err != nil {
 		fmt.Println(err)
@@ -73,6 +73,9 @@ func openHelper() {
 	post(func() { close(open) }) // runs when loop does
 	go func() {
 		<-open
+		time.AfterFunc(300*time.Millisecond, func() {
+			post(func() { win.Send(objc.RegisterName("toggleFullScreen:"), objc.ID(0)) })
+		})
 		time.AfterFunc(time.Second, func() { post(func() { show("about:blank") }) })
 		var longest time.Duration
 		for began := time.Now(); time.Since(began) < 5*time.Second; time.Sleep(20 * time.Millisecond) {
@@ -82,6 +85,8 @@ func openHelper() {
 			longest = max(longest, time.Since(asked))
 		}
 		post(func() {
+			const fullScreen = 1 << 14
+			fmt.Printf("full screen %t, page %t\n", objc.Send[uint](win, objc.RegisterName("styleMask"))&fullScreen != 0, view != 0)
 			fmt.Printf("busy %d ms, dialog ready %t\n", longest.Milliseconds(), warmed)
 			app.Send(objc.RegisterName("hide:"), objc.ID(0)) // the app behind it is the active one now
 		})
@@ -91,15 +96,13 @@ func openHelper() {
 			os.Exit(0)
 		})
 	}()
-	began := time.Now()
 	prepare(true)
-	fmt.Printf("prepared in %v\n", time.Since(began).Round(time.Millisecond))
 	loop()
 }
 
-// TestOpeningStaysFree: once the app counts as open, its main thread is free, or
-// macOS shows its spinning cursor. The window and WebKit are made before that,
-// and the folder dialog once the person is in another app.
+// TestOpeningStaysFree: from the moment there is a window its main thread is free,
+// or macOS shows its spinning cursor. The folder dialog, which stops it, is made
+// once the person is in another app.
 func TestOpeningStaysFree(t *testing.T) {
 	if os.Getenv("VRAMLESS_WINDOW_TEST") == "" {
 		t.Skip("set VRAMLESS_WINDOW_TEST=1 to open a window")
@@ -118,8 +121,11 @@ func TestOpeningStaysFree(t *testing.T) {
 	var busy int
 	if i := strings.Index(string(out), "busy "); i < 0 {
 		t.Error("it didn't say how long the main thread was busy")
-	} else if _, err := fmt.Sscanf(string(out[i:]), "busy %d ms", &busy); err != nil || busy > 1000 {
+	} else if _, err := fmt.Sscanf(string(out[i:]), "busy %d ms", &busy); err != nil || busy > 500 {
 		t.Errorf("the main thread was busy for %d ms after opening, %v", busy, err)
+	}
+	if !strings.Contains(string(out), "full screen true, page true") {
+		t.Error("the window isn't in full screen, or has no page")
 	}
 	if !strings.Contains(string(out), ", dialog ready false") {
 		t.Error("opening the window made a folder dialog")
