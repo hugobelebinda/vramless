@@ -332,7 +332,7 @@
       await VR.openTask(s.id);
     } catch (e) {
       spare = copy || spare;
-      if (S.sending === mine) VR.set({ sending: null, newError: e.message }); // the text goes back into the box, the error under it
+      if (S.sending === mine) VR.set({ sending: null, newError: e.message }); // the text goes back into the box, the error over it
       else VR.toast(e.message);
       throw e;
     }

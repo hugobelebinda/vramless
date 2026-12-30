@@ -922,6 +922,14 @@ Why Vramless is built the way it is: each decision, the reason, and what was tur
 
 ---
 
+## D78: A new task is written at the bottom of the window
+
+**Decision.** (2026-12-30) The text box of the New task page is at the bottom, where a task has it. The title and the issues to start from are in the middle, above it. Before, the box was high on the page with the issues below it.
+
+**Why.** The box stays at the same height when the task begins, instead of moving down as the message is sent. It is also where people know it from the chat of an editor. Its menus and lists open upward, as in a task.
+
+---
+
 ## Research behind the decisions
 
 What was checked, and when. These are notes of their date, not today's state: prices, quotas and the models on offer have changed since.
