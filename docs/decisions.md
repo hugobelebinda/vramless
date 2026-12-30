@@ -738,6 +738,8 @@ Why Vramless is built the way it is: each decision, the reason, and what was tur
 
 **Why.** Undo makes it safe to let an agent try. An answer is the model's text, which a web page or a file it read may have shaped: loading a picture it names would tell that server about the person, so the page's policy blocks it. A link needs a click, and its address is shown.
 
+**`#` names a pull request** (2026-12-30), from a list of the project's latest 500. The agent is told its number, title, state, branches and address in a note, not its text, which someone else may have written: it reads that itself with `gh`, a command that asks first unless the person allowed it. Everywhere in the app green is open, gray a draft, and purple closed, merged or not.
+
 **Known limit.** Undo restores files. What a command did elsewhere (a push, a database, a package) stays done.
 
 ## D64: Skills

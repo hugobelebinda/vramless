@@ -50,8 +50,9 @@
     return seen.text;
   }
 
-  // The text of a message, with the skills it asked for in blue.
-  const asked = m => { let at = 0; const out = []; for (const s of VR.skillsIn(m.text, [...(m.skills || []).map(id => ({ id })), ...VR.skillsOf()])) { out.push(m.text.slice(at, s.start), h("span", { class: "ref" }, s.text)); at = s.end; } return [...out, m.text.slice(at)]; };
+  // The text of a message: the skills it asked for in blue, its pull requests in the color of their state.
+  const asked = m => { let at = 0; const out = []; const refs = [...VR.skillsIn(m.text, [...(m.skills || []).map(id => ({ id })), ...VR.skillsOf()]), ...VR.pullsIn(m.text, VR.pullsOf())].sort((a, b) => a.start - b.start);
+    for (const { start, end, text, pull: p } of refs) { out.push(m.text.slice(at, start), p ? h("button", { class: "ref " + VR.prKind(p), title: `${VR.prSays(p)}\n${p.title}`, onclick: () => VR.openPage(p.url) }, text) : h("span", { class: "ref" }, text)); at = end; } return [...out, m.text.slice(at)]; };
   // What the person wrote, on the right, with its pictures. Undo takes it back, and all that came after it.
   const said = (t, m, can) => h("div", { class: "said" },
     h("div", { class: "you" }, m.pics && m.pics.length > 0 && VR.still(m.id + m.pics.length, "div", { class: "pics" }, () => m.pics.map(p => h("img", { src: p.uri, alt: p.name, title: p.name, onclick: e => e.currentTarget.classList.toggle("big") }))), asked(m)),
@@ -120,7 +121,7 @@
       branch && h("div", { class: "line", title: `${branch}, ` + (VR.within(VR.dirOf(t), S.info && S.info.copies) ? "in this task's own copy of the project" : "in the project's folder") }, I("git-branch", 14), h("span", { class: "grow cut" }, branch)),
       n > 0 && h("button", { class: "line", title: "Show the changes", onclick: () => VR.set({ panel: "changes" }) }, I("file", 14), h("span", { class: "grow cut" }, n === 1 ? "1 file" : n + " files"), VR.delta(...total(S.changes))),
       p && h("button", { class: "line", title: `${p.title}: ${p.draft && p.state === "open" ? "draft" : p.state}` + (failed ? `, ${failed} failed` : checks.length && !wait ? ", all checks passed" : checks.length ? ", checks running" : ""), onclick: () => VR.set({ panel: "pr", confirm: null }) },
-        h("span", { class: "pr " + p.state }, I("git-pull", 14)), h("span", { class: "grow cut" }, p.title), h("span", { class: "faint num" }, "#" + p.n),
+        h("span", { class: "pr " + VR.prKind(p) }, I("git-pull", 14)), h("span", { class: "grow cut" }, p.title), h("span", { class: "faint num" }, "#" + p.n),
         checks.length > 0 && h("span", { class: failed ? "bad" : wait ? "faint" : "good" }, I(failed ? "x" : wait ? "clock" : "check", 13))),
       agents.length > 0 && h("div", { class: "agents" },
         h("div", { class: "line top" }, I("agents", 14), h("span", { class: "grow" }, "Subagents"), h("span", { class: "faint num" }, busy ? `${busy} working` : agents.length)),
@@ -159,11 +160,14 @@
   const strip = (key, pics, blind, now) => h("div", { class: "strip" }, pics.map((p, i) => h("div", { class: "pic" }, VR.still(p.uri, "div", {}, () => h("img", { src: p.uri, alt: p.name })), h("button", { "aria-label": "Remove " + p.name, title: "Remove", onclick: () => { S.pics[key] = pics.filter((_, n) => n !== i); VR.set({}); } }, I("x", 11)))),
     blind && h("p", { class: "err" }, blind + " can't read pictures. Choose a model that can, or remove them."),
     !blind && now && h("p", { class: "note" }, now + " answers until your GPU is ready, and can't read pictures."));
-  // What "@" or "/" offers, over the box: files, or skills.
+  // What "@", "/" or "#" offers, over the box: files, skills or pull requests.
   function files(key) {
     const at = S.at;
     if (!at || at.key !== key || !(at.list.length || at.none)) return null;
-    if (at.skill) return h("div", { class: "files skills", role: "listbox", "aria-label": "Skills" }, at.none ? h("button", { onclick: () => VR.openSkills() }, I("plus", 14), h("span", { class: "grow" }, "No skills yet. Add one"))
+    if (at.none && at.none !== "skills") return h("div", { class: "files" }, h("p", { class: "none" }, at.none === "wait" ? [h("span", { class: "spin" }), "Looking"] : at.none));
+    if (at.kind === "pull") return h("div", { class: "files many", role: "listbox", "aria-label": "Pull requests", "data-scroll": "pulls" }, at.list.map((p, i) => h("button", { role: "option", tabindex: -1, "aria-selected": String(i === at.on), "aria-label": `${VR.prSays(p)}: ${p.title}`, class: i === at.on ? "on" : "", title: `${VR.prSays(p)}\n${p.title}\n${p.branch}`, onclick: () => VR.pickFile(key, p) },
+      h("span", { class: "pr " + VR.prKind(p) }, I("git-pull", 14)), h("span", { class: "num faint" }, "#" + p.n), h("span", { class: "title cut" }, p.title))));
+    if (at.kind === "skill") return h("div", { class: "files many", role: "listbox", "aria-label": "Skills" }, at.none ? h("button", { onclick: () => VR.openSkills() }, I("plus", 14), h("span", { class: "grow" }, "No skills yet. Add one"))
       : at.list.map((s, i) => h("button", { role: "option", tabindex: -1, "aria-selected": String(i === at.on), class: i === at.on ? "on" : "", title: s.description, onclick: () => VR.pickFile(key, s) }, I("skill", 14), h("span", { class: "cut" }, s.id), h("span", { class: "grow cut faint" }, s.description))));
     return h("div", { class: "files", role: "listbox", "aria-label": "Files" }, at.list.map((f, i) => { const parts = f.path.replace(/[\\/]+$/, "").split(/[\\/]/), name = parts.pop(); return h("button", { role: "option", tabindex: -1, "aria-selected": String(i === at.on), class: i === at.on ? "on" : "", title: f.path, onclick: () => VR.pickFile(key, f) }, I(f.type === "directory" ? "folder" : "file", 14), h("span", { class: "cut" }, name), h("span", { class: "grow cut faint" }, parts.join("/"))); }));
   }
@@ -171,11 +175,11 @@
     const value = S.drafts[key] || "", agent = t ? t.agent || "build" : S.newAgent, model = t ? t.model || S.defaultModel : VR.newModel(), who = VR.answers(S, model);
     const pics = S.pics[key] || [], blind = pics.length && model && S.models.length && !VR.seesPictures(S, model) ? who.text : null, ready = (value.trim() || pics.length) && onSend && !blind;
     const go = async () => {
-      const text = (S.drafts[key] || "").trim(), mine = S.pics[key] || [], picked = S.picked[key], skills = VR.skillsOf();
+      const text = (S.drafts[key] || "").trim(), mine = S.pics[key] || [], picked = S.picked[key], skills = VR.skillsOf(), pulls = VR.pullsOf();
       if (!(text || mine.length) || !onSend || blind) return;
       S.drafts[key] = ""; S.pics[key] = []; S.picked[key] = null; S.at = null; // at once: a second Enter must not send it twice
       VR.set({});
-      try { await onSend(text, { pics: mine, paths: VR.mentions(text, Object.keys(picked || {})), skills: VR.skillsIn(text, skills) }); }
+      try { await onSend(text, { pics: mine, paths: VR.mentions(text, Object.keys(picked || {})), skills: VR.skillsIn(text, skills), pulls: VR.pullsIn(text, pulls) }); }
       catch { if (!S.drafts[key]) { S.drafts[key] = text; S.picked[key] = picked; } if (!(S.pics[key] || []).length) S.pics[key] = mine; } // the caller shows the error; the message comes back
       VR.set({});
     };
@@ -191,7 +195,7 @@
           if (e.isComposing) return;
           if (S.at && S.at.key === key && S.at.list.length) {
             const n = S.at.list.length, step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
-            if (step) { e.preventDefault(); return VR.set({ at: { ...S.at, on: (S.at.on + step + n) % n } }); }
+            if (step) { e.preventDefault(); VR.set({ at: { ...S.at, on: (S.at.on + step + n) % n } }); return requestAnimationFrame(() => requestAnimationFrame(() => document.querySelector(".files .on")?.scrollIntoView({ block: "nearest" }))); }
             if (e.key === "Enter" || e.key === "Tab") { e.preventDefault(); return VR.pickFile(key, S.at.list[S.at.on]); }
             if (e.key === "Escape") { e.stopPropagation(); return VR.set({ at: null }); }
           }

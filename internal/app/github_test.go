@@ -214,6 +214,27 @@ func TestCreatePullCommitsPushesAndOpens(t *testing.T) {
 	}
 }
 
+func TestEveryPullRequestIsListed(t *testing.T) {
+	t.Parallel()
+	dir := project(t)
+	s, f := newGitServer(t, dir)
+	f.answers["pr list"] = `[{"number":58,"title":"Retry","url":"https://github.com/acme/shop/pull/58","state":"OPEN","isDraft":true,"headRefName":"retry","baseRefName":"main"},{"number":31,"title":"Cache","state":"MERGED"},{"number":30,"title":"No","state":"CLOSED"}]`
+	w := ask(t, s, http.MethodGet, "/api/app/github/pulls?dir="+url.QueryEscape(dir), "")
+	want := `[{"n":58,"title":"Retry","url":"https://github.com/acme/shop/pull/58","state":"open","draft":true,"branch":"retry","into":"main"},` +
+		`{"n":31,"title":"Cache","url":"","state":"merged","draft":false,"branch":"","into":""},{"n":30,"title":"No","url":"","state":"closed","draft":false,"branch":"","into":""}]`
+	if got := strings.TrimSpace(w.Body.String()); w.Code != http.StatusOK || got != want {
+		t.Errorf("%d %s", w.Code, got)
+	}
+	calls := len(f.calls)
+	if w := ask(t, s, http.MethodGet, "/api/app/github/pulls?dir="+url.QueryEscape(t.TempDir()), ""); w.Code != http.StatusBadRequest || len(f.calls) != calls {
+		t.Errorf("another folder: %d", w.Code)
+	}
+	delete(f.answers, "pr list")
+	if w := ask(t, s, http.MethodGet, "/api/app/github/pulls?dir="+url.QueryEscape(dir), ""); w.Code != http.StatusConflict {
+		t.Errorf("without gh: %d", w.Code)
+	}
+}
+
 func TestOnlyKnownFoldersAndPages(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()

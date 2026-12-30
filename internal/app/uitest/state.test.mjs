@@ -474,8 +474,8 @@ test("how full the conversation is", () => {
 });
 
 test("the files @ offers and the ones a text mentions", () => {
-  same(VR.atWord("see @src/to", 11), { start: 4, query: "src/to" });
-  same(VR.atWord("@", 1), { start: 0, query: "" });
+  same(VR.atWord("see @src/to", 11), { start: 4, query: "src/to", kind: "file" });
+  same(VR.atWord("@", 1), { start: 0, query: "", kind: "file" });
   assert.equal(VR.atWord("me@home", 7), null);
   assert.equal(VR.atWord("@a b", 4), null);
   same(VR.mentions("in @a.json and @a.js, or @b.js", ["a.js", "b.js", "c.js"]), [{ path: "a.js", start: 15, end: 20, text: "@a.js" }, { path: "b.js", start: 25, end: 30, text: "@b.js" }]);
@@ -562,8 +562,8 @@ test("the row about a new version", () => {
 });
 
 test("the skills / offers and the ones a text asks for", () => {
-  same(VR.slashWord("/rel", 4), { start: 0, query: "rel", skill: true });
-  same(VR.slashWord("use /", 5), { start: 4, query: "", skill: true });
+  same(VR.slashWord("/rel", 4), { start: 0, query: "rel", kind: "skill" });
+  same(VR.slashWord("use /", 5), { start: 4, query: "", kind: "skill" });
   for (const text of ["src/a", "/usr/bin", "1/2", "a /b c"]) assert.equal(VR.slashWord(text, text.length), null, text);
   const list = VR.ownSkills([{ id: "report", name: "Report", path: "skill://report/SKILL.md" }, { id: "release", name: "release", path: "/p/SKILL.md" }, { id: "a11y", name: "Pre-release checks", path: "/q/SKILL.md" }]);
   same(list.map(s => s.id), ["a11y", "release"], "opencode's own aren't offered");
@@ -580,4 +580,18 @@ test("the skills / offers and the ones a text asks for", () => {
 test("a skill the agent read is named", () => {
   same(VR.toolTitle("/p", { name: "skill", state: { status: "completed", input: { id: "x" }, metadata: { name: "Release" } } }), { verb: "Used the skill", what: "Release" });
   same(VR.toolTitle("/p", { name: "skill", state: { status: "running", input: { id: "x" } } }), { verb: "Reading the skill", what: "x" });
+});
+
+test("the pull requests # offers and the ones a text names", () => {
+  same(VR.wordAt("see (#12", 8), { start: 5, query: "12", kind: "pull" });
+  for (const text of ["a#1", "##", "# T", "#a b"]) assert.equal(VR.hashWord(text, text.length), null, text);
+  assert.equal(VR.wordAt("@a", 2).kind + VR.wordAt("/a", 2).kind, "fileskill");
+  const p = (n, title, state, draft) => ({ n, title, state, draft: !!draft, branch: "b" + n, into: "main", url: "https://x/" + n });
+  const list = [p(82, "The app", "open", true), p(81, "Fix total", "merged"), p(8, "Old total", "closed"), p(80, "Total again", "open")];
+  same(list.map(VR.prKind), ["draft", "closed", "closed", "open"]);
+  same(VR.findPulls(list, "").map(x => x.n), [80, 82, 81, 8], "what is open comes first");
+  same(VR.findPulls(list, "8").map(x => x.n), [8, 80, 81, 82]);
+  same(VR.findPulls(list, "TOTAL").map(x => x.n), [80, 81, 8]);
+  same(VR.pullsIn("Like #81, (#8) and #81 again, not #800, a#80 or #80px", list).map(x => [x.text, x.start, x.end]), [["#81", 5, 8], ["#8", 11, 13]]);
+  assert.match(VR.pullNote(VR.pullsIn("#82", list)), /- #82 "The app": a draft, branch b82 into main, https:\/\/x\/82\n/);
 });

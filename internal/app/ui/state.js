@@ -47,7 +47,8 @@ VR.newState = () => ({
   drafts: {},             // box text, by key
   pics: {},               // the pictures in a box, by key: {name, uri}
   picked: {},             // the files mentioned in a box, by key: path -> true
-  at: null,               // what @ or / offers: {key, start, query, list, on, skill}
+  at: null,               // what @, / or # offers: {key, start, query, list, on, kind: "file" | "skill" | "pull"}
+  pulls: {},              // project -> {at, list}: all its pull requests, for #
   skills: {},             // folder -> the skills that work there
   skillOpen: null,        // the skill whose text is shown
   passed: null,           // the day on which the person went on over the daily limit
@@ -333,9 +334,9 @@ VR.tokens = n => n >= 1e6 ? (n / 1e6).toFixed(n % 1e6 >= 5e4 ? 1 : 0) + "M" : n 
 VR.seesPictures = (state, m) => { const x = m && state.models.find(x => x.providerID === m.providerID && x.id === m.id); return !!x && ((x.capabilities || {}).input || []).includes("image"); };
 
 // ---- "@": the word being typed at the caret, and the files a text mentions.
-VR.atWord = (text, caret) => { const m = text.slice(0, caret).match(/(^|[\s(])@([^\s@]*)$/); return m && { start: caret - m[2].length - 1, query: m[2] }; };
+VR.atWord = (text, caret) => { const m = text.slice(0, caret).match(/(^|[\s(])@([^\s@]*)$/); return m && { start: caret - m[2].length - 1, query: m[2], kind: "file" }; };
 // ---- "/": the skills a message can ask for. The ones that come with opencode are about opencode, and aren't offered.
-VR.slashWord = (text, caret) => { const m = text.slice(0, caret).match(/(^|\s)\/([^\s/]*)$/); return m && { start: caret - m[2].length - 1, query: m[2], skill: true }; };
+VR.slashWord = (text, caret) => { const m = text.slice(0, caret).match(/(^|\s)\/([^\s/]*)$/); return m && { start: caret - m[2].length - 1, query: m[2], kind: "skill" }; };
 VR.ownSkills = list => (list || []).filter(s => !/^skill:/.test(s.path)).sort((a, b) => a.id < b.id ? -1 : 1);
 VR.findSkills = (list, query) => {
   const q = query.toLowerCase(), rank = s => s.id.toLowerCase().startsWith(q) ? 0 : (s.id + " " + s.name).toLowerCase().includes(q) ? 1 : 2;
@@ -350,6 +351,29 @@ VR.skillsIn = (text, list) => {
   }
   return out;
 };
+// ---- "#": the pull requests a message names.
+VR.hashWord = (text, caret) => { const m = text.slice(0, caret).match(/(^|[\s(])#([^\s#]*)$/); return m && { start: caret - m[2].length - 1, query: m[2], kind: "pull" }; };
+// The word being typed that asks for a list.
+VR.wordAt = (text, caret) => VR.atWord(text, caret) || VR.slashWord(text, caret) || VR.hashWord(text, caret);
+// Green is open, gray a draft, purple closed, merged or not.
+VR.prKind = p => p.state !== "open" ? "closed" : p.draft ? "draft" : "open";
+VR.prSays = p => `Pull request #${p.n}, ${p.state === "open" && p.draft ? "draft" : p.state}`;
+VR.findPulls = (list, query) => {
+  const q = query.toLowerCase(), order = { open: 0, draft: 1, closed: 2 };
+  if (/^\d+$/.test(q)) return list.filter(p => String(p.n).startsWith(q)).sort((a, b) => a.n - b.n);
+  return list.filter(p => (p.title + " " + p.branch).toLowerCase().includes(q)).sort((a, b) => order[VR.prKind(a)] - order[VR.prKind(b)] || b.n - a.n);
+};
+// Each once: {pull, start, end, text}.
+VR.pullsIn = (text, list) => {
+  const out = [];
+  for (const m of text.matchAll(/(^|[\s(])#(\d+)(?!\w)/g)) {
+    const pull = list.find(p => p.n === +m[2]), start = m.index + m[1].length;
+    if (pull && !out.some(x => x.pull === pull)) out.push({ pull, start, end: start + m[2].length + 1, text: "#" + pull.n });
+  }
+  return out;
+};
+// What the agent is told of them. Their text is someone else's: it reads that itself, with a command.
+VR.pullNote = list => "The pull requests my message names:\n" + list.map(({ pull: p }) => `- #${p.n} ${JSON.stringify(p.title)}: ${p.state === "open" && p.draft ? "a draft" : p.state}, branch ${p.branch} into ${p.into}, ${p.url}`).join("\n") + "\nRead one with: gh pr view <number> --comments, and gh pr diff <number>.";
 // A name as a skill's has to be: small letters, digits and single dashes.
 VR.skillName = text => text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 64).replace(/-$/, "");
 VR.mentions = (text, paths) => paths.map(path => {

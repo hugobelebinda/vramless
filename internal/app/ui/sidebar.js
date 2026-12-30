@@ -4,7 +4,7 @@
   const SHOW = [{ id: "all", name: "All tasks" }, { id: "needs-you", name: "Needs you" }, { id: "running", name: "Working" }];
 
   VR.titleOf = t => t.title || "New task";
-  VR.prMark = p => p && h("span", { class: "pr " + p.state, title: `Pull request #${p.n}, ${p.state}` }, I("git-pull", 12), "#" + p.n);
+  VR.prMark = p => p && h("span", { class: "pr " + VR.prKind(p), title: VR.prSays(p) }, I("git-pull", 12), "#" + p.n);
 
   // A task is one line: its title, its pull request, and how it stands. The rest is said by pointing at it.
   function row(t) {

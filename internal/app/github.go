@@ -250,6 +250,39 @@ func (s *server) githubHandler(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, s.github.view)
 }
 
+// maxPulls is how many pull requests "#" offers, the newest first.
+const maxPulls = "500"
+
+// pullsHandler lists the pull requests of one project, open or not, for "#" in
+// a message: without what the GitHub screens show of the latest ones.
+func (s *server) pullsHandler(w http.ResponseWriter, r *http.Request) {
+	dir := r.URL.Query().Get("dir")
+	if !s.folderOK(w, dir) {
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 45*time.Second)
+	defer cancel()
+	var pulls []ghPullJSON
+	if err := s.gh(ctx, filepath.Clean(dir), &pulls, "pr", "list", "--state", "all", "--limit", maxPulls, "--json", "number,title,url,state,isDraft,headRefName,baseRefName"); err != nil {
+		writeError(w, http.StatusConflict, err)
+		return
+	}
+	type pull struct {
+		Number int    `json:"n"`
+		Title  string `json:"title"`
+		URL    string `json:"url"`
+		State  string `json:"state"`
+		Draft  bool   `json:"draft"`
+		Branch string `json:"branch"`
+		Into   string `json:"into"`
+	}
+	out := make([]pull, 0, len(pulls))
+	for _, p := range pulls {
+		out = append(out, pull{p.Number, p.Title, p.URL, strings.ToLower(p.State), p.IsDraft, p.HeadRefName, p.BaseRefName})
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
 func (s *server) dropGitHub() {
 	s.github.mu.Lock()
 	s.github.at = time.Time{}

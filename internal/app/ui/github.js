@@ -2,7 +2,7 @@
 (() => {
   const S = VR.state, h = VR.h, I = VR.icon;
   VR.check = c => h("div", { class: "row" }, h("span", { class: { pass: "good", fail: "bad" }[c.state] || "faint" }, I({ pass: "check", fail: "x" }[c.state] || "clock", 14)), c.name, h("span", { class: "faint" }, { pass: "passed", fail: "failed" }[c.state] || "running"));
-  VR.prState = p => h("span", { class: "pr state " + p.state }, I("git-pull", 13), p.draft && p.state === "open" ? "Draft" : p.state[0].toUpperCase() + p.state.slice(1));
+  VR.prState = p => h("span", { class: "pr state " + VR.prKind(p) }, I("git-pull", 13), p.draft && p.state === "open" ? "Draft" : p.state[0].toUpperCase() + p.state.slice(1));
   // Merging asks once more, on the same button.
   VR.mergeButton = p => {
     const key = "merge-" + p.repo + p.n, sure = S.confirm === key, busy = S.busy === key;
@@ -24,7 +24,7 @@
       h("div", { class: "gh-top" }, VR.seg("Show", [["issues", "Issues"], ["prs", "Pull requests"]], S.tab, v => VR.set({ tab: v })),
         VR.menu({ key: "repo", label: "Repository", bare: true, value: S.repo, pick: v => VR.set({ repo: v }), options: [{ id: "", name: "All repositories" }, ...((gh && gh.repos) || []).map(r => ({ id: r.repo, name: r.repo.split("/")[1] }))] })),
       all.map(i => h("button", { class: "gh" + (x === i ? " on" : ""), "aria-pressed": String(x === i), onclick: () => VR.set({ pick: { ...S.pick, [S.tab]: id(i) }, confirm: null }) },
-        h("span", { class: prs ? "pr " + i.state : "faint" }, I(prs ? "git-pull" : "issue", 15)),
+        h("span", { class: prs ? "pr " + VR.prKind(i) : "faint" }, I(prs ? "git-pull" : "issue", 15)),
         h("span", { class: "grow" }, h("div", { class: "cut" }, i.title), h("div", { class: "sub cut" }, `${i.repo.split("/")[1]} #${i.n} · ${VR.ago(Date.parse(i.updated))}`, i.labels && i.labels.length > 0 && " · " + i.labels.join(", "))))),
       !all.length && h("p", { class: "note", style: "padding:0 10px" }, !gh ? "Asking GitHub…" : gh.problem || "Nothing here."), !all.length && VR.githubFix(gh));
     const own = x && task(x);

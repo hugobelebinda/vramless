@@ -47,6 +47,7 @@ VR.api = (() => {
     removeCopies: remove => send("/api/app/copies", "POST", { remove }),
     restoreCopy: restore => send("/api/app/copies", "POST", { restore }),
     github: fresh => send("/api/app/github" + (fresh ? "?fresh" : "")),
+    pulls: dir => send("/api/app/github/pulls?dir=" + encodeURIComponent(dir)),
     createPull: (folder, title, body) => send("/api/app/github/pr", "POST", { folder, title, body }),
     mergePull: (folder, n) => send("/api/app/github/merge", "POST", { folder, n }),
     programs: () => send("/api/app/programs"),

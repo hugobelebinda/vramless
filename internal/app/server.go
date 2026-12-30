@@ -286,6 +286,7 @@ func (s *server) appRoutes() map[string]appRoute {
 		"/api/app/fetch":          {s.fetchHandler, post},
 		"/api/app/github":         {s.githubHandler, get},
 		"/api/app/github/pr":      {s.pullHandler, post},
+		"/api/app/github/pulls":   {s.pullsHandler, get},
 		"/api/app/github/merge":   {s.mergeHandler, post},
 		"/api/app/folder":         {s.folderHandler, post},
 		"/api/app/open":           {s.openHandler, post},

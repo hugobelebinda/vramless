@@ -52,7 +52,7 @@ textarea.field { height: auto; padding: 8px 10px; resize: vertical; }
 
 /* the parts that have color */
 .pr { display: inline-flex; align-items: center; gap: 4px; font-size: var(--xs); font-variant-numeric: tabular-nums; flex: none; color: var(--good); }
-.pr.merged { color: var(--merged); }
+.pr.closed { color: var(--merged); } .pr.draft { color: var(--faint); }
 .delta { display: inline-flex; gap: 6px; font-size: var(--sm); flex: none; font-variant-numeric: tabular-nums; }
 .gpu { --c: var(--faint); flex: none; }
 .gpu.ready { --c: var(--good); } .gpu.starting { --c: var(--busy); } .gpu.stopping, .gpu.reclaimed { --c: var(--warn); }

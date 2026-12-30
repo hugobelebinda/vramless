@@ -187,8 +187,13 @@ button.who { max-width: 420px; } button.who:hover, button.who[aria-expanded="tru
 .gpu .l2.soon { display: flex; align-items: center; gap: 8px; color: var(--warn); } .gpu .soon .btn { color: var(--ink); }
 
 /* skills */
-.ref { color: #8ab8ff; }
-.files.skills { max-height: 264px; overflow-y: auto; }
+.ref { color: #8ab8ff; } button.ref { display: inline; font: inherit; } button.ref:hover { text-decoration: underline; text-underline-offset: 3px; }
+.ref.open { color: #62cf70; } .ref.closed { color: #b9a2ff; } .ref.draft { color: #a9b0bb; }
+.files .none { display: flex; align-items: center; gap: 9px; padding: 6px 10px; font-size: var(--md); color: var(--faint); }
+.files .num { flex: none; min-width: 34px; } .files .title { flex: 1; min-width: 0; max-width: none; text-align: left; }
+/* a new task's box is high on the page: its list goes down */
+.start .files { bottom: auto; top: calc(100% + 6px); }
+.files.many { max-height: 264px; overflow-y: auto; }
 .skills-top { gap: 8px; align-items: flex-start; } .skills-top .btn { flex: none; } .skills-top .note { margin: 4px 16px 0 0; } .skills-top + .note { margin-top: 24px; }
 .skills-top ~ .sect { margin-top: 26px; } .skills-top ~ .sect h2 { margin-bottom: 8px; }
 .skill .about { text-align: left; min-width: 0; } .skill .about .sub { display: block; } .skill .about[aria-expanded="true"] .turn { transform: rotate(90deg); }

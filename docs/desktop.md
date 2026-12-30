@@ -34,6 +34,7 @@ A new AWS account has no GPU quota. The setup says so and links to AWS's request
 - The box at the top right shows the task's branch, what it changed since it started, its pull request and its subagents. Press one to open it.
 - The changes, the pull request and a terminal open next to the task. In the changes, press a line to write a comment on it for the agent.
 - Type `@` to name a file. Paste or drop a picture, such as a screenshot: Qwen4 and Muse Glimmer read them, and so do some frontier models. The app says so when the model you chose can't.
+- Type `#` to name a pull request, and pick it from the list: green is open, gray a draft, purple closed or merged. The agent gets its title, branch and address, and reads the rest with `gh`.
 - Type `/` to ask for a skill (see below).
 - **Undo** next to one of your messages takes the task and its files back to before it. What a command did outside the folder stays done.
 - When a plan is ready, **Start building** hands it to Build.

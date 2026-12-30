@@ -334,7 +334,8 @@
     VR.set({ busy: null });
   };
   // A message with what goes with it: the files it mentions, and the pictures.
-  const prompt = async (id, dir, text, { pics = [], paths = [], skills = [] } = {}) => {
+  const prompt = async (id, dir, text, { pics = [], paths = [], skills = [], pulls = [] } = {}) => {
+    if (pulls.length) await api.ocPost(`/session/${id}/synthetic`, { text: VR.pullNote(pulls), description: pulls.map(p => p.text).join(", "), resume: false });
     const files = [...paths.map(m => ({ uri: VR.fileURL(dir, m.path), name: m.path, mention: { start: m.start, end: m.end, text: m.text } })), ...pics.map(p => ({ uri: p.uri, name: p.name }))];
     const body = { text };
     if (files.length) body.files = files;
@@ -433,20 +434,38 @@
     finally { VR.set({ picking: false }); }
   };
 
-  // ---- "@", "/" and pictures
+  // ---- "#": the project's pull requests, the latest at once and then all of them
+  const pullPlace = () => S.view === "task" ? VR.projectOf(S, S.tasks[S.open]) : S.project;
+  VR.pullsOf = () => { const f = pullPlace(); return (S.pulls[f] || {}).list || ((S.github && S.github.prs) || []).filter(p => VR.sameFolder(p.folder, f)); };
+  const loadPulls = async () => {
+    const f = pullPlace(), have = S.pulls[f];
+    if (!f || (have && Date.now() - have.at < 60000)) return;
+    S.pulls[f] = { at: Date.now(), list: have && have.list };
+    try { S.pulls[f] = { at: Date.now(), list: await api.pulls(f) }; }
+    catch (e) { S.pulls[f] = have; S.pullsWhy = (S.github && S.github.problem) || (/git remotes/.test(e.message) ? "This project isn't on GitHub" : e.message); }
+  };
+
+  // ---- "@", "/", "#" and pictures
   const boxOf = key => document.querySelector(`[data-key="box-${CSS.escape(key)}"]`);
   const caretAt = (el, caret) => { if (el) { el.focus(); el.setSelectionRange(caret, caret); } };
   const focusBox = (key, caret) => requestAnimationFrame(() => requestAnimationFrame(() => caretAt(boxOf(key), caret)));
   let asks = 0;
   VR.lookFor = async (key, el) => {
-    const word = el.selectionStart === el.selectionEnd && (VR.atWord(el.value, el.selectionStart) || VR.slashWord(el.value, el.selectionStart)), folder = here(), mine = ++asks;
-    if (!word || !folder || !VR.ocReady()) { if (S.at) VR.set({ at: null }); return; }
-    const was = S.at && S.at.key === key && S.at.start === word.start && S.at.skill === word.skill ? S.at : null;
+    const word = el.selectionStart === el.selectionEnd && VR.wordAt(el.value, el.selectionStart), folder = here(), mine = ++asks;
+    if (!word || !folder || (word.kind !== "pull" && !VR.ocReady())) { if (S.at) VR.set({ at: null }); return; }
+    const was = S.at && S.at.key === key && S.at.start === word.start && S.at.kind === word.kind ? S.at : null;
     if (was && was.query === word.query) return;
-    if (word.skill) { // the known ones at once, then what opencode has now
-      const offer = () => VR.set({ at: { key, ...word, list: VR.findSkills(VR.skillsOf(), word.query), on: 0, none: skillPlaces().every(f => S.skills[f]) && !VR.skillsOf().length } });
-      offer();
-      if (!was) { await Promise.all(skillPlaces().map(loadSkills)); if (S.at && S.at.skill && S.at.key === key && S.at.start === word.start) { word.query = S.at.query; offer(); } }
+    if (word.kind !== "file") { // the known ones at once, then what there is now
+      const pull = word.kind === "pull", offer = ready => {
+        const all = pull ? VR.pullsOf() : VR.skillsOf(), list = pull ? VR.findPulls(all, word.query) : VR.findSkills(all, word.query), on = S.at && list.findIndex(x => x === S.at.list[S.at.on] || (pull && S.at.list[S.at.on] && x.n === S.at.list[S.at.on].n));
+        VR.set({ at: { key, ...word, list, on: ready && on > 0 ? on : 0, none: all.length ? null : !ready && !was ? "wait" : !ready ? was.none : pull ? S.pullsWhy || "This project has no pull requests yet" : "skills" } });
+      };
+      offer(false);
+      if (!was) {
+        S.pullsWhy = null;
+        await (pull ? loadPulls() : Promise.all(skillPlaces().map(loadSkills)));
+        if (S.at && S.at.kind === word.kind && S.at.key === key && S.at.start === word.start) { word.query = S.at.query; offer(true); }
+      }
       return;
     }
     S.at = { key, ...word, list: was ? was.list : [], on: 0 };
@@ -458,9 +477,9 @@
     } catch { /* it's only a help */ }
   };
   VR.pickFile = (key, f) => {
-    const { start, query, skill } = S.at, text = S.drafts[key] || "", path = skill ? f.id : f.path.replace(/\\/g, "/"), rest = text.slice(start + 1 + query.length), caret = start + path.length + 2;
-    S.drafts[key] = text.slice(0, start) + (skill ? "/" : "@") + path + (/^\s/.test(rest) ? "" : " ") + rest;
-    if (!skill && f.type !== "directory") S.picked[key] = { ...S.picked[key], [path]: true }; // a folder's name is enough for the agent
+    const { start, query, kind } = S.at, text = S.drafts[key] || "", path = kind === "skill" ? f.id : kind === "pull" ? String(f.n) : f.path.replace(/\\/g, "/"), rest = text.slice(start + 1 + query.length), caret = start + path.length + 2;
+    S.drafts[key] = text.slice(0, start) + { skill: "/", pull: "#", file: "@" }[kind] + path + (/^\s/.test(rest) ? "" : " ") + rest;
+    if (kind === "file" && f.type !== "directory") S.picked[key] = { ...S.picked[key], [path]: true }; // a folder's name is enough for the agent
     asks++;
     const el = boxOf(key);
     if (el) { el.value = S.drafts[key]; caretAt(el, caret); } // at once: more may be typed before the page is drawn
