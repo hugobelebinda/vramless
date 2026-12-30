@@ -3,7 +3,6 @@
 package main
 
 import (
-	_ "embed"
 	"fmt"
 	"os"
 	"runtime"
@@ -52,10 +51,13 @@ var (
 	app      objc.ID // NSApplication
 	delegate objc.ID // alloc'd once and never released, so it outlives the process
 	win      objc.ID
-	view     objc.ID // the WKWebView
+	logo     objc.ID // what the window shows until its page is drawn
+	splash   objc.ID // the logo by itself on the screen, until the window can be there
+	view     objc.ID // the WKWebView; 0 until it is made
 
-	shown  bool // the window is on the screen
-	warmed bool // a folder dialog was made
+	shown  bool   // the window is on the screen
+	wanted string // the page to open once there is a view
+	warmed bool   // a folder dialog was made
 
 	sels map[string]objc.SEL // every selector, registered once in start()
 
@@ -64,14 +66,8 @@ var (
 )
 
 func start() error {
-	libs := []string{cocoa, webkit}
-	if tray {
-		libs = libs[:1]
-	}
-	for _, lib := range libs {
-		if _, err := purego.Dlopen(lib, purego.RTLD_GLOBAL|purego.RTLD_LAZY); err != nil {
-			return fmt.Errorf("load %s: %w", lib, err)
-		}
+	if err := load(cocoa); err != nil {
+		return err
 	}
 	registerSelectors()
 
@@ -101,6 +97,13 @@ func start() error {
 	delegate = objc.ID(class).Send(sel("alloc")).Send(sel("init"))
 	app.Send(sel("setDelegate:"), delegate)
 	buildMenuBar()
+	return nil
+}
+
+func load(lib string) error {
+	if _, err := purego.Dlopen(lib, purego.RTLD_GLOBAL|purego.RTLD_LAZY); err != nil {
+		return fmt.Errorf("load %s: %w", lib, err)
+	}
 	return nil
 }
 
@@ -178,11 +181,18 @@ func registerSelectors() {
 		"setTitle:", "setContentMinSize:", "setAppearance:", "setBackgroundColor:",
 		"setTitlebarAppearsTransparent:", "setTabbingMode:", "center",
 		"setFrameAutosaveName:", "setContentView:", "makeKeyAndOrderFront:",
-		"makeFirstResponder:",
+		"orderFrontRegardless", "orderOut:", "setOpaque:", "setHasShadow:", "setIgnoresMouseEvents:", "setFrameOrigin:",
+		"makeFirstResponder:", "contentView",
+		// NSView, NSImageView
+		"bounds", "setFrame:", "setAutoresizingMask:", "addSubview:", "setHidden:",
+		// the splash's animation
+		"setWantsLayer:", "layer", "animationWithKeyPath:", "setToValue:", "setDuration:",
+		"setAutoreverses:", "setRepeatCount:", "addAnimation:forKey:", "numberWithDouble:",
+		"sharedWorkspace", "accessibilityDisplayShouldReduceMotion",
 		// NSScreen
 		"mainScreen", "visibleFrame",
 		// NSAppearance, NSColor
-		"appearanceNamed:", "blackColor",
+		"appearanceNamed:", "blackColor", "clearColor",
 		// NSMenu, NSMenuItem
 		"setSubmenu:", "addItem:", "separatorItem", "setAction:",
 		"setKeyEquivalent:", "setKeyEquivalentModifierMask:",
@@ -191,7 +201,7 @@ func registerSelectors() {
 		// WebKit
 		"setWebsiteDataStore:", "nonPersistentDataStore",
 		"initWithFrame:configuration:", "setUnderPageBackgroundColor:",
-		"setValue:forKey:", "numberWithBool:", "loadRequest:", "loadHTMLString:baseURL:",
+		"setValue:forKey:", "numberWithBool:", "loadRequest:", "estimatedProgress",
 		// NSURL, NSURLRequest
 		"URLWithString:", "requestWithURL:",
 		// NSAlert, NSOpenPanel
@@ -303,9 +313,6 @@ func runPosted(_ objc.ID, _ objc.SEL, _ objc.ID) {
 }
 
 func loop() {
-	if !tray {
-		app.Send(sel("activateIgnoringOtherApps:"), true)
-	}
 	app.Send(sel("run"))
 }
 
@@ -314,49 +321,128 @@ func quit() {
 	os.Exit(0)                              // a dialog that is still open can refuse to terminate
 }
 
-// loading is the page until the app sends its own: the logo on black.
-//
-//go:embed loading.html
-var loading string
-
-// prepare makes the window. That and WebKit's start hold the main thread for a
-// second or two. Before loop, macOS counts the app as opening, with its icon
-// bouncing in the Dock; later it would show its spinning cursor.
+// prepare starts all that a page needs, behind the logo by itself on the screen
+// (D77). The window comes when the app's page is in it: starting WebKit and opening
+// the page stop the main thread, several times and for longer on a computer that just
+// started, and with the window there the person would get the spinning cursor for that.
 func prepare(visible bool) {
-	makeWindow()
-	view.Send(sel("loadHTMLString:baseURL:"), nsString(loading), objc.ID(0))
-	if visible {
-		front()
-	}
+	post(func() {
+		if visible {
+			showSplash()
+		}
+		post(func() {
+			if win == 0 {
+				makeWindow()
+			}
+			go func() { // loading a library needs no main thread
+				if err := load(webkit); err != nil {
+					post(func() { alert(err.Error()); quit() })
+					return
+				}
+				post(makeView)
+			}()
+		})
+	})
 }
 
+// showSplash shows the logo in the middle of the screen. It has no edges and lets
+// clicks through, so the cursor is never over a window that doesn't answer.
+func showSplash() {
+	if splash != 0 || shown {
+		return
+	}
+	const side = 96
+	whole := NSRect{Size: NSSize{Width: side, Height: side}}
+	splash = objc.ID(objc.GetClass("NSWindow")).Send(sel("alloc")).Send(sel("initWithContentRect:styleMask:backing:defer:"), whole, 0, 2, false) // borderless, buffered
+	splash.Send(sel("setReleasedWhenClosed:"), false)
+	splash.Send(sel("setOpaque:"), false)
+	splash.Send(sel("setBackgroundColor:"), objc.ID(objc.GetClass("NSColor")).Send(sel("clearColor")))
+	splash.Send(sel("setHasShadow:"), false)
+	splash.Send(sel("setIgnoresMouseEvents:"), true)
+	image := allocInit("NSImageView")
+	image.Send(sel("setImage:"), icon(side))
+	image.Send(sel("setFrame:"), whole)
+	splash.Send(sel("contentView")).Send(sel("addSubview:"), image)
+	if screen := objc.ID(objc.GetClass("NSScreen")).Send(sel("mainScreen")); screen != 0 {
+		free := objc.Send[NSRect](screen, sel("visibleFrame")) // center would put it higher
+		splash.Send(sel("setFrameOrigin:"), NSPoint{X: free.Origin.X + (free.Size.Width-side)/2, Y: free.Origin.Y + (free.Size.Height-side)/2})
+	}
+	splash.Send(sel("orderFrontRegardless"))
+	app.Send(sel("activateIgnoringOtherApps:"), true)
+
+	still := objc.Send[bool](objc.ID(objc.GetClass("NSWorkspace")).Send(sel("sharedWorkspace")), sel("accessibilityDisplayShouldReduceMotion"))
+	if still {
+		return
+	}
+	// macOS runs this one itself, also while the main thread is busy.
+	breathe := objc.ID(objc.GetClass("CABasicAnimation")).Send(sel("animationWithKeyPath:"), nsString("opacity"))
+	breathe.Send(sel("setToValue:"), objc.ID(objc.GetClass("NSNumber")).Send(sel("numberWithDouble:"), 0.6))
+	breathe.Send(sel("setDuration:"), 1.2)
+	breathe.Send(sel("setAutoreverses:"), true)
+	breathe.Send(sel("setRepeatCount:"), float32(1e6))
+	image.Send(sel("setWantsLayer:"), true)
+	image.Send(sel("layer")).Send(sel("addAnimation:forKey:"), breathe, nsString("breathe"))
+}
+
+// front puts the window on the screen, in the splash's place.
 func front() {
-	shown = true
 	win.Send(sel("makeKeyAndOrderFront:"), objc.ID(0))
-	win.Send(sel("makeFirstResponder:"), view)
+	win.Send(sel("makeFirstResponder:"), view) // what the person types goes to the page
+	app.Send(sel("activateIgnoringOtherApps:"), true)
+	if shown {
+		return
+	}
+	shown = true
+	if splash != 0 {
+		splash.Send(sel("orderOut:"), objc.ID(0))
+	}
+	// The page covers the logo, but not while the window grows.
+	time.AfterFunc(3*time.Second, func() { post(func() { logo.Send(sel("setHidden:"), true) }) })
 }
 
 func show(url string) {
-	if win == 0 {
-		makeWindow()
+	if !shown {
+		showSplash() // the app's own window (--pipe) has none yet
 	}
-	// Never log the url: it holds a key.
-	request := objc.ID(objc.GetClass("NSURLRequest")).Send(sel("requestWithURL:"),
-		objc.ID(objc.GetClass("NSURL")).Send(sel("URLWithString:"), nsString(url)))
-	view.Send(sel("loadRequest:"), request)
-	if !shown { // or the person may be in another app by now
-		front()
-		app.Send(sel("activateIgnoringOtherApps:"), true)
+	wanted = url
+	openWanted()
+}
+
+// openWanted opens the app's page, once there is one and a view for it, and then
+// the window.
+func openWanted() {
+	if wanted == "" || view == 0 {
+		return
+	}
+	open(wanted)
+	wanted = ""
+	if !shown {
+		began := time.Now()
+		var wait func()
+		wait = func() {
+			// A page that doesn't come is still a window the person can close.
+			if objc.Send[float64](view, sel("estimatedProgress")) >= 1 || time.Since(began) > 10*time.Second {
+				front()
+				return
+			}
+			time.AfterFunc(20*time.Millisecond, func() { post(wait) })
+		}
+		post(wait)
 	}
 }
 
+// open has the view open url. Never log it: the app's holds a key.
+func open(url string) {
+	view.Send(sel("loadRequest:"), objc.ID(objc.GetClass("NSURLRequest")).Send(sel("requestWithURL:"),
+		objc.ID(objc.GetClass("NSURL")).Send(sel("URLWithString:"), nsString(url))))
+}
+
 func toFront() {
-	if win == 0 {
+	if !shown { // it is on its way
 		return
 	}
 	win.Send(sel("deminiaturize:"), objc.ID(0))
 	front()
-	app.Send(sel("activateIgnoringOtherApps:"), true)
 }
 
 var trayMenu, trayText objc.ID // the menu, and the line that says who is connected
@@ -366,13 +452,10 @@ func setTray(text string) {
 		trayText.Send(sel("setTitle:"), nsString(text))
 		return
 	}
-	icon := objc.ID(objc.GetClass("NSStatusBar")).Send(sel("systemStatusBar")).Send(sel("statusItemWithLength:"), float64(-1)) // as wide as it needs
-	icon.Send(sel("retain"))
-	data := objc.ID(objc.GetClass("NSData")).Send(sel("dataWithBytes:length:"), unsafe.Pointer(&window.Icon[0]), uint(len(window.Icon)))
-	image := objc.ID(objc.GetClass("NSImage")).Send(sel("alloc")).Send(sel("initWithData:"), data)
-	image.Send(sel("setSize:"), NSSize{Width: 18, Height: 18})
-	button := icon.Send(sel("button"))
-	button.Send(sel("setImage:"), image)
+	item := objc.ID(objc.GetClass("NSStatusBar")).Send(sel("systemStatusBar")).Send(sel("statusItemWithLength:"), float64(-1)) // as wide as it needs
+	item.Send(sel("retain"))
+	button := item.Send(sel("button"))
+	button.Send(sel("setImage:"), icon(18))
 	button.Send(sel("setToolTip:"), nsString("Vramless"))
 
 	trayMenu = allocInit("NSMenu")
@@ -391,7 +474,7 @@ func setTray(text string) {
 	trayMenu.Send(sel("addItem:"), objc.ID(objc.GetClass("NSMenuItem")).Send(sel("separatorItem")))
 	add(window.TrayOpen, "vramlessOpen:")
 	add(window.TrayOff, "vramlessOff:")
-	icon.Send(sel("setMenu:"), trayMenu)
+	item.Send(sel("setMenu:"), trayMenu)
 }
 
 func makeWindow() {
@@ -414,15 +497,50 @@ func makeWindow() {
 	w.Send(sel("center"))
 	w.Send(sel("setFrameAutosaveName:"), nsString("Vramless")) // after center: size and place are remembered
 
+	const side = 72
+	content := w.Send(sel("contentView"))
+	size := objc.Send[NSRect](content, sel("bounds")).Size
+	logo = allocInit("NSImageView")
+	logo.Send(sel("setImage:"), icon(side))
+	logo.Send(sel("setFrame:"), NSRect{Origin: NSPoint{X: (size.Width - side) / 2, Y: (size.Height - side) / 2}, Size: NSSize{Width: side, Height: side}})
+	logo.Send(sel("setAutoresizingMask:"), 1|4|8|32) // its margins: it stays in the middle
+	content.Send(sel("addSubview:"), logo)
+	win = w
+}
+
+// makeView makes the web view, over the logo. Its steps are posted one by one, so
+// that the app still answers macOS between them.
+func makeView() {
 	config := allocInit("WKWebViewConfiguration")
 	config.Send(sel("setWebsiteDataStore:"), objc.ID(objc.GetClass("WKWebsiteDataStore")).Send(sel("nonPersistentDataStore")))
-	v := objc.ID(objc.GetClass("WKWebView")).Send(sel("alloc")).Send(sel("initWithFrame:configuration:"), rect, config)
-	// Black from the first frame, so the window never flashes white.
-	v.Send(sel("setUnderPageBackgroundColor:"), black)
-	v.Send(sel("setValue:forKey:"), objc.ID(objc.GetClass("NSNumber")).Send(sel("numberWithBool:"), false), nsString("drawsBackground"))
-	w.Send(sel("setContentView:"), v)
+	post(func() {
+		content := win.Send(sel("contentView"))
+		v := objc.ID(objc.GetClass("WKWebView")).Send(sel("alloc")).Send(sel("initWithFrame:configuration:"),
+			objc.Send[NSRect](content, sel("bounds")), config)
+		// Black from the first frame, so the window never flashes white.
+		v.Send(sel("setUnderPageBackgroundColor:"), objc.ID(objc.GetClass("NSColor")).Send(sel("blackColor")))
+		v.Send(sel("setValue:forKey:"), objc.ID(objc.GetClass("NSNumber")).Send(sel("numberWithBool:"), false), nsString("drawsBackground"))
+		v.Send(sel("setAutoresizingMask:"), 2|16) // as wide and as high as the window
+		post(func() {
+			v.Send(sel("setFrame:"), objc.Send[NSRect](content, sel("bounds")))
+			content.Send(sel("addSubview:"), v)
+			view = v
+			post(func() {
+				if wanted == "" { // the app is starting: have WebKit's other processes start too
+					open("about:blank")
+				}
+				openWanted()
+			})
+		})
+	})
+}
 
-	win, view = w, v
+// icon is Vramless's logo, that many points high and wide.
+func icon(side float64) objc.ID {
+	data := objc.ID(objc.GetClass("NSData")).Send(sel("dataWithBytes:length:"), unsafe.Pointer(&window.Icon[0]), uint(len(window.Icon)))
+	image := objc.ID(objc.GetClass("NSImage")).Send(sel("alloc")).Send(sel("initWithData:"), data)
+	image.Send(sel("setSize:"), NSSize{Width: side, Height: side})
+	return image
 }
 
 func alert(text string) {

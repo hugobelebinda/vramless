@@ -27,7 +27,7 @@ import (
 // they are called in this order: start, prepare, then post or loop.
 //
 //	start() error                   makes the application; no window yet
-//	prepare(visible bool)           does the window's slow work before loop, where the system waits for it (macOS)
+//	prepare(visible bool)           makes the window, and starts what a page needs (macOS)
 //	post(f func())                  runs f on the main thread, from any goroutine
 //	loop()                          runs until quit, or until the person closes the window
 //	show(url string)                opens the window at url, in front
@@ -73,13 +73,15 @@ func run(args []string) error {
 		loop()
 		return nil
 	}
-	conn, err := launch()
-	if err != nil {
-		post(func() { alert(err.Error()); quit() })
-	} else {
-		go follow(conn, "Vramless didn't start. The reason is in ~/.vramless/app.log.")
-		prepare(true) // the CLI starts meanwhile
-	}
+	go func() { // macOS checks a new version's program before it runs, which can take a while
+		conn, err := launch()
+		if err != nil {
+			post(func() { alert(err.Error()); quit() })
+			return
+		}
+		follow(conn, "Vramless didn't start. The reason is in ~/.vramless/app.log.")
+	}()
+	prepare(true)
 	loop()
 	return nil
 }

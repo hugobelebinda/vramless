@@ -257,6 +257,6 @@
     if (e.key === "Escape" && !e.target.closest?.(".term")) { if (S.panel && innerWidth < 1000) VR.set({ panel: null }); else if (S.term) VR.set({ term: false }); }
   });
 
-  addEventListener("resize", () => VR.set({ menu: null }));
+  addEventListener("resize", () => { if (S.menu) VR.set({ menu: null }); });
   VR.mount = () => { document.body.append(layer, toast); render(); };
 })();

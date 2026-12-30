@@ -908,6 +908,18 @@ Why Vramless is built the way it is: each decision, the reason, and what was tur
 
 **Turned down.** Passing Antigravity's models on to opencode through a local endpoint: it would keep one agent, and the terms forbid it. Doing the same for Claude Code, Codex and Copilot now: their plans work through opencode, with one set of tools and permissions. The protocol's client is there if that changes. A separate window or tab for Antigravity: people look for their task, not for the agent under it.
 
+## D77: On a Mac, the logo first and then a window that is ready
+
+**Decision.** (2026-12-30) Vramless.app shows its logo by itself in the middle of the screen while it starts. The window comes when the app's page is in it. Before, the window came first, with a page of its own that showed the logo until the app's was there.
+
+**Why.** macOS runs a window and the engine that draws its page on one thread. Starting the engine stops that thread, and whoever pointed at the window got the spinning cursor. The page with the logo was the second cause: its glow was redrawn all the time, and going to full screen meanwhile waited for it. An empty window and one without that page never did, on the same computers.
+
+- **The logo isn't a window one can point at.** It has no edges and lets clicks through. macOS moves it by itself, so it keeps moving while the thread is busy, and it stays still for people who ask for less motion.
+- **A page that doesn't come doesn't hide the app.** After a while the window comes anyway, so that it can be closed.
+- **CI opens the window, puts it in full screen at once and measures how long it didn't answer.** It fails above a limit.
+
+**Turned down.** The window at once, with the engine started in small steps: the stops were shorter, and full screen still stuttered. Starting Vramless at login to have the engine ready: people didn't ask for a program that always runs.
+
 ---
 
 ## Research behind the decisions
