@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -118,6 +119,11 @@ func runApp(ctx context.Context, out, errOut io.Writer, load catalogLoader, env 
 	if exe, err := env.executable(); err == nil {
 		if err := misplaced(exe); err != nil {
 			return err
+		}
+		if strings.HasSuffix(exe, ".app"+bundleCLI) {
+			if err := app.RemoveSpareBundle(home); err != nil {
+				fmt.Fprintf(errOut, "The older Vramless in your own Applications folder is still there: %v\n", err)
+			}
 		}
 	}
 	dir := filepath.Join(home, ".vramless")

@@ -101,7 +101,7 @@ On a team's stack, `--remove` and `--purge` delete it for everyone. To leave a t
 
 Your settings, your usage history and the tasks' own copies of your code are in `~/.vramless`. Delete that folder last if you don't want them; look in `~/.vramless/worktrees` first for work you haven't pushed.
 
-If you ran the app from an archive, there is also `~/Applications/Vramless.app` on a Mac, and on Linux `~/.local/share/applications/vramless.desktop` and `~/.local/share/icons/hicolor/256x256/apps/vramless.png`.
+If you only ran the app from an archive, there is also `~/Applications/Vramless.app` on a Mac, and on Linux `~/.local/share/applications/vramless.desktop` and `~/.local/share/icons/hicolor/256x256/apps/vramless.png`.
 
 On Windows, Vramless also registers its name and icon for notifications. To remove that, in PowerShell:
 
