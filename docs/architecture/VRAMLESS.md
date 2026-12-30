@@ -28,7 +28,7 @@ There are five ways to run it:
 | **Hybrid** | As Solo, and opencode's *plan* agent always uses a frontier model | The same |
 | **Frontier only** | No GPU: every request goes to a frontier model, billed per token | Nothing |
 | **Team** | One 96 GB GPU shared by several people | The same as Solo |
-| **Scale** (planned for v1.0) | A pool of GPUs behind a load balancer | The load balancer |
+| **Scale** (planned, after v1.0) | A pool of GPUs behind a load balancer | The load balancer |
 
 **What it is not.** It is not a hosted service, and its maker never sees your prompts or code. It is not cheaper than hosted APIs for open models: they win on price. It is for people who want their code to stay in their own cloud account, or who have AWS credits to spend.
 

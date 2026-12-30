@@ -27,12 +27,13 @@
 </p>
 
 <p align="center">
-  <img src="docs/assets/app.png" alt="The Vramless app with sample projects: a task that waits for the approval of a command, its changes, and the GPU, which is ready." width="900">
+  <img src="docs/assets/app.png" alt="The Vramless app with sample projects: a task that waits for the approval of a command, its branch, pull request and changes, and the GPU, which is ready." width="900">
 </p>
 
 Good coding models need a big GPU. You can rent one all month and pay for the hours you sleep, or send your code to someone else's API. **Vramless is the third way:** a private GPU in your AWS account, with a desktop app for coding agents on top, that costs nothing but storage when you're not using it.
 
 - **One app for all of it.** Your projects, tasks, diffs, pull requests and your GPU, on macOS, Windows and Linux. The agent is [opencode](https://opencode.ai).
+- **From an issue to a merged change.** Agents work on several tasks at once, each in its own copy of your project. You approve the commands, comment on the diff and merge.
 - **Pay only while you code.** The GPU turns itself off after 15 minutes without a request, even if your laptop is asleep.
 - **Keep your code in your account.** There is no Vramless server, no sign-up and no telemetry.
 - **Don't wait for the GPU.** A frontier model on Amazon Bedrock answers while it starts, or if AWS takes it back.
@@ -113,7 +114,7 @@ Each speed is from its own test, so compare them loosely. The Budget and Premium
 | **Hybrid** | A frontier model plans, your GPU writes the code | `vramless up --hybrid ergo` |
 | **Frontier only** | No GPU: you pay per token | `vramless up --gpu off` |
 | **Team** | One GPU for 5 people at 1M context, or 10 at 512K | `vramless up --tier team` |
-| **Scale** | A pool of GPUs for a department | *Planned for v1.0* |
+| **Scale** | A pool of GPUs for a department | *Later* |
 
 ## How it works
 
@@ -211,13 +212,14 @@ It is early software, tested on a real AWS account: the <a href="docs/live-check
 - [x] US regions
 - [x] Muse Glimmer 1.5 on every GPU tier
 - [x] Notifications on Windows
-- [ ] The desktop app, in its first version
-- [ ] [Scale mode](https://github.com/momoElbn/vramless/issues/62), a pool of GPUs for a department
+- [x] The desktop app, in its first version
+- [ ] Signed installers for macOS and Windows
 - [ ] [Faster cold starts](https://github.com/momoElbn/vramless/issues/64)
 - [ ] [Dashboards and traces](https://github.com/momoElbn/vramless/issues/65)
 - [ ] [Coding tests for each model](https://github.com/momoElbn/vramless/issues/66)
+- [ ] Later: [Scale mode](https://github.com/momoElbn/vramless/issues/62), a pool of GPUs for a department
 
-Everything planned for v1.0.0 is in [its milestone](https://github.com/momoElbn/vramless/milestone/1).
+v1.0.0 is when someone new can install the app, sign in and finish a task without help. The rest of its work is in [its milestone](https://github.com/momoElbn/vramless/milestone/1).
 
 ## Contributing
 

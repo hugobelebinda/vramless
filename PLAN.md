@@ -7,7 +7,7 @@ This is the build plan. **One phase = one pull request**, always with CI tests. 
 
 ## Where things stand
 
-As of 2026-12-27, the latest release is **v0.5.8**. Live checks are the 🟠 boxes: tests on a real AWS account.
+As of 2026-12-30, the latest release is **v0.5.8** and the next is **v0.6.0**, the desktop app. Live checks are the 🟠 boxes: tests on a real AWS account.
 
 | Phase | What | Built | Live checks still open |
 |---|---|---|---|
@@ -25,16 +25,16 @@ As of 2026-12-27, the latest release is **v0.5.8**. Live checks are the 🟠 box
 | 11C | Windows | Yes | The full run on Windows 11; WinGet waits for Microsoft's review |
 | 11D | One stack on several computers | Yes | Parts were run (docs/live-checks.md); no box is ticked yet |
 | 11E | Windows notifications | Yes | A real handover, and Do Not Disturb |
-| 11F | Desktop app, the main way in | In progress | Both |
+| 11F | Desktop app, the main way in | Yes | All of them |
 | 12 | Team mode | Yes | None |
 | 12A | Tier picker | Yes | None |
 | 12B | More models | In part | Mistral 5 Nano on Team |
 | 13 | Benchmarks of the solo and team tiers | Yes | None |
-| 13A | Scale mode | No | |
-| 13B | Benchmarks of scale mode | No | |
+| 13A | Scale mode (after v1.0.0) | No | |
+| 13B | Benchmarks of scale mode (after v1.0.0) | No | |
 | 14–17 | Faster cold starts, observability, evals, launch | No | |
 
-**Next:** v1.0.0, whose work is in [its milestone](https://github.com/momoElbn/vramless/milestone/1), one issue per phase. The open live checks have [issues](https://github.com/momoElbn/vramless/issues) too, for anyone with the machine or the account they need.
+**Next:** v0.6.0, then v0.6.x for what the first people who install it run into. After that v1.0.0, which means that the app is solid for one person or a small team (D65). The rest of its work is in [its milestone](https://github.com/momoElbn/vramless/milestone/1), one issue per phase. The open live checks have [issues](https://github.com/momoElbn/vramless/issues) too, for anyone with the machine or the account they need.
 
 ---
 
@@ -633,7 +633,9 @@ No Bedrock request is needed for the default frontier model or its backups (D23)
 | **v0.2** | 2026-12-18 | Windows, with Scoop | 11C |
 | **v0.3** | 2026-12-19 | One stack on several computers; then the Premium tier, the tier picker, and desktop notifications on macOS and Linux (v0.3.2) | 11D, 12A, 10C |
 | **v0.5** | 2026-12-24 to 2026-12-27 | Team mode, Muse Glimmer 1.5 and one coding score (v0.5.0); the team questions (v0.5.1); a GPU of one's own (v0.5.2); US regions and `vramless scores` (v0.5.3); Kimi K2.5 and GLM 5 removed (v0.5.4); Muse Glimmer 1.5 on Team, and at 512K on Premium (v0.5.5); on Budget, and each model's measured speed (v0.5.6); a faster Glimmer for teams, and `init` asks for the region of any stack that isn't in AWS (v0.5.7); notifications on Windows (v0.5.8). v0.4 was skipped | 12, 12B, 11B, 13, 11E |
-| **v1.0** | planned | Scale mode with its benchmarks, faster cold starts, evals, docs generated from result files, dashboards, and the launch | 13A, 13B, 14–17 |
+| **v0.6** | next | The desktop app for macOS, Windows and Linux, with its installers (v0.6.0). Then, in v0.6.x: signed installers, and fixes from the first people who install it | 11F |
+| **v1.0** | planned | The app is solid for one person or a small team (D65): someone new installs it, signs in and finishes a task without help, on each system. With faster cold starts, evals, docs generated from result files, dashboards, and the launch | 14–17 |
+| **Later** | no date | Scale mode with its benchmarks | 13A, 13B |
 
 A release is a tag `vX.Y.Z` on `main`, pushed only when the person asks. `release.yml` tests, builds, publishes the archives and updates Homebrew, Scoop and the WinGet pull request. After it, check that the release has its 20 files (13 until v0.5.8; the installers came with Phase 11F), that `checksums.txt` matches, and that the program reports the version.
 
@@ -1414,7 +1416,7 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
 
 ### Phase 11F — Desktop app, the main way in
 
-**Status:** in progress.
+**Status:** built (2026-12-30, pull request #82), for v0.6.0. Every live check is open.
 
 **Goal:** a person downloads Vramless as an app and does everything in its window, without a terminal: connect AWS, install opencode, set up the GPU, add a folder, describe a change, watch the agent work, approve its commands, read the diff, and start or stop the GPU. The design is `mockup/` (`mockup/DESIGN.md`).
 
@@ -1448,10 +1450,10 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
 - [x] Tests: no cookie, a wrong key, another `Host` and another `Origin` are refused; the proxy adds the password, lets only its list through and streams events without waiting; preferences are written for their owner only; opencode ends when the app ends; the GPU's states come from a fake AWS; Start refuses a stack that isn't set up; a copy, a pull request (with a local repository in GitHub's place) and the setup's saves.
 - [x] A task on a real opencode and a local model, in the interface: a prompt, an edit, a command that asks, its approval, and the diff.
 - [x] The first run on a computer with nothing: the window opens, installs the real opencode 2.6.7, signs in to a pretend AWS, sets up and does a task. Tests: both AWS sign-ins against a pretend AWS, the files they write, a changed download refused, opencode missing, too old, failing and restarted.
-- [ ] The installers, in CI: `Vramless.app` from the disk image and from the cask, the Windows setup and its removal, and the Linux package each open the app with nothing else installed.
-- [ ] The window's program opens a page, sees the end of the app and ends, on a real macOS and on Linux with a virtual screen (CI, `cmd/vramless-window`).
-- [ ] The app updates itself in CI on a real macOS and Windows: the release's own installer over the open app, which then opens again (`TestRealInstaller`).
-- [ ] `make lint test` passes.
+- [x] The installers, in CI: `Vramless.app` from the disk image and from the cask, the Windows setup and its removal, and the Linux package each open the app with nothing else installed.
+- [x] The window's program opens a page, sees the end of the app and ends, on a real macOS and on Linux with a virtual screen (CI, `cmd/vramless-window`).
+- [x] The app updates itself in CI on a real macOS and Windows: the release's own installer over the open app, which then opens again (`TestRealInstaller`).
+- [x] `make lint test` passes.
 
 **🟠 Live checks**
 - [ ] A picture is read by each GPU model that is offered (Glimmer on the g7.2xlarge and the g7.4xlarge first, where memory is short), next to its drafter and its whole context, at about the speed in the catalog (D59).
@@ -1669,7 +1671,7 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
 - [ ] Fake-AWS tests: a request for a class with no instance wakes exactly that class's ASG once under concurrent requests; the members' reservations hold across the instances of a class.
 - [ ] A plan test of `scale = true`: the ALB, the listener rule on `X-Vramless-Class` for every class, one ASG and target group per class, no NAT gateway, the ALB's security group limited to the members' addresses, tags on everything.
 - [ ] `terraform validate`, tflint and checkov pass with `scale = true`.
-- [ ] The website's Scale card changes from "Coming" to what is released, and the site's checks pass.
+- [ ] The website's Scale card changes from "Later" to what is released, and the site's checks pass.
 
 **🟠 Live check:** with two laptops, a load generator drives a class from zero to two instances and back. A 1M-context session and a short-context session land on different classes; a scale-in drops no stream; the cost report names the load balancer separately. The run is recorded in Phase 13B's `scale-*.json`.
 
@@ -1767,7 +1769,7 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
 - Grow the Phase 11 page in `site/` into the docs site (vramless.com): quickstart, how it works (the three diagrams), security and privacy, costs (generated from result files), team and hybrid guides, FAQ.
 - A GIF of a real session in the README.
 - Ads #2 "Scale to zero" and #3 "Spot node reclaimed", built only from result files.
-- **Issues for what's coming** (done 2026-12-25): one for each phase of v1.0.0 and each open contribution, linked from the README's roadmap, with `CONTRIBUTING.md`, `SECURITY.md`, a code of conduct and templates. Left: the same links on the site.
+- **Issues for what's coming** (done 2026-12-25): one for each phase still to build and each open contribution, linked from the README's roadmap, with `CONTRIBUTING.md`, `SECURITY.md`, a code of conduct and templates. Left: the same links on the site.
 
 **Done when**
 - [ ] The docs-source CI check passes on the site.

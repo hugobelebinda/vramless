@@ -193,7 +193,7 @@ await test("a command block has a Copy button that copies the commands", async (
   await page.goto(base + "/install/");
   await page.locator("#quickstart").scrollIntoViewIfNeeded();
   await page.getByRole("button", { name: "Copy the commands" }).first().click();
-  const copied = await page.evaluate(() => navigator.clipboard.readText());
+  const copied = (await page.evaluate(() => navigator.clipboard.readText())).replaceAll("\r\n", "\n"); // the Windows clipboard's line ends
   assert.match(copied, /^brew install momoelbn\/tap\/vramless\nvramless init\nvramless up$/);
   await ctx.close();
 });

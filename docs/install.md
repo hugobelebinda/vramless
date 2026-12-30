@@ -78,7 +78,7 @@ Expand-Archive vramless.zip -DestinationPath "$HOME\vramless"
 
 ## Upgrade
 
-The app says when there is a new version. Close it, then install the new one the way you installed the first:
+The app says when there is a new version. From the macOS disk image or the Windows setup program, press it: the app updates itself and opens again. Otherwise close the app, then install the new one the way you installed the first:
 
 ```sh
 brew upgrade vramless      # on Windows: scoop update vramless, or the new setup program
