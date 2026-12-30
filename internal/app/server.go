@@ -89,6 +89,8 @@ type server struct {
 	life       context.Context //nolint:containedctx // see serverConfig
 	github     ghCache
 	ghLogin    ghConnect
+	accounts   accountConnect
+	pace       time.Duration // between two looks at a sign-in
 	installs   installing
 	updates    updates
 	slow       patience
@@ -131,6 +133,7 @@ func newServer(c serverConfig) *server {
 		upgrade:    c.Upgrade,
 		quit:       c.Quit,
 		life:       c.Life,
+		pace:       500 * time.Millisecond,
 	}
 	if s.life == nil {
 		s.life = context.Background()
@@ -257,43 +260,48 @@ func (s *server) appRoutes() map[string]appRoute {
 	get, post := []string{http.MethodGet}, []string{http.MethodPost}
 	flow := []string{http.MethodGet, http.MethodPost, http.MethodDelete}
 	return map[string]appRoute{
-		"/api/app/info":           {s.infoHandler, []string{http.MethodGet, http.MethodHead}},
-		"/api/app/prefs":          {s.prefsHandler, []string{http.MethodGet, http.MethodHead, http.MethodPut}},
-		"/api/app/gpu":            {func(w http.ResponseWriter, r *http.Request) { writeJSON(w, http.StatusOK, s.gpus.get(r.Context())) }, get},
-		"/api/app/gpu/start":      {func(w http.ResponseWriter, r *http.Request) { s.gpuAction(w, r, "start") }, post},
-		"/api/app/gpu/stop":       {func(w http.ResponseWriter, r *http.Request) { s.gpuAction(w, r, "stop") }, post},
-		"/api/app/gpu/keep":       {func(w http.ResponseWriter, r *http.Request) { s.gpuAction(w, r, "keep") }, post},
-		"/api/app/answered":       {s.answeredHandler, get},
-		"/api/app/notify":         {s.notifyHandler, post},
-		"/api/app/programs":       {s.programsHandler, []string{http.MethodGet, http.MethodPost}},
-		"/api/app/update":         {s.updateHandler, []string{http.MethodGet, http.MethodPost}},
-		"/api/app/command":        {s.commandHandler, post},
-		"/api/app/aws":            {s.awsHandler, flow},
-		"/api/app/aws/page":       {s.awsPageHandler, post},
-		"/api/app/aws/role":       {s.awsRoleHandler, post},
-		"/api/app/openrouter":     {s.openRouterHandler, post},
-		"/api/app/setup/remove":   {s.removeHandler, post},
-		"/api/app/github/connect": {s.ghConnectHandler, flow},
-		"/api/app/setup":          {s.setupHandler, []string{http.MethodGet, http.MethodPut}},
-		"/api/app/scores":         {s.scoresHandler, get},
-		"/api/app/teams":          {s.teamsHandler, get},
-		"/api/app/team":           {s.joinHandler, post},
-		"/api/app/usage":          {s.usageHandler, get},
-		"/api/app/account":        {s.accountHandler, get},
-		"/api/app/git":            {s.gitHandler, get},
-		"/api/app/changes":        {s.changesHandler, get},
-		"/api/app/copy":           {s.copyHandler, post},
-		"/api/app/copies":         {s.copiesHandler, []string{http.MethodGet, http.MethodPost}},
-		"/api/app/branch":         {s.branchHandler, post},
-		"/api/app/fetch":          {s.fetchHandler, post},
-		"/api/app/github":         {s.githubHandler, get},
-		"/api/app/github/pr":      {s.pullHandler, post},
-		"/api/app/github/pulls":   {s.pullsHandler, get},
-		"/api/app/github/merge":   {s.mergeHandler, post},
-		"/api/app/github/ready":   {s.readyHandler, post},
-		"/api/app/folder":         {s.folderHandler, post},
-		"/api/app/open":           {s.openHandler, post},
-		"/api/app/skills":         {s.skillsHandler, post},
+		"/api/app/info":                {s.infoHandler, []string{http.MethodGet, http.MethodHead}},
+		"/api/app/prefs":               {s.prefsHandler, []string{http.MethodGet, http.MethodHead, http.MethodPut}},
+		"/api/app/gpu":                 {func(w http.ResponseWriter, r *http.Request) { writeJSON(w, http.StatusOK, s.gpus.get(r.Context())) }, get},
+		"/api/app/gpu/start":           {func(w http.ResponseWriter, r *http.Request) { s.gpuAction(w, r, "start") }, post},
+		"/api/app/gpu/stop":            {func(w http.ResponseWriter, r *http.Request) { s.gpuAction(w, r, "stop") }, post},
+		"/api/app/gpu/keep":            {func(w http.ResponseWriter, r *http.Request) { s.gpuAction(w, r, "keep") }, post},
+		"/api/app/answered":            {s.answeredHandler, get},
+		"/api/app/notify":              {s.notifyHandler, post},
+		"/api/app/programs":            {s.programsHandler, []string{http.MethodGet, http.MethodPost}},
+		"/api/app/update":              {s.updateHandler, []string{http.MethodGet, http.MethodPost}},
+		"/api/app/command":             {s.commandHandler, post},
+		"/api/app/aws":                 {s.awsHandler, flow},
+		"/api/app/aws/page":            {s.awsPageHandler, post},
+		"/api/app/aws/role":            {s.awsRoleHandler, post},
+		"/api/app/openrouter":          {s.openRouterHandler, post},
+		"/api/app/setup/remove":        {s.removeHandler, post},
+		"/api/app/github/connect":      {s.ghConnectHandler, flow},
+		"/api/app/accounts":            {s.accountsHandler, get},
+		"/api/app/accounts/connect":    {s.accountConnectHandler, flow},
+		"/api/app/accounts/disconnect": {s.accountDropHandler, post},
+		"/api/app/accounts/page":       {s.accountPageHandler, post},
+		"/api/app/local":               {s.localHandler, get},
+		"/api/app/setup":               {s.setupHandler, []string{http.MethodGet, http.MethodPut}},
+		"/api/app/scores":              {s.scoresHandler, get},
+		"/api/app/teams":               {s.teamsHandler, get},
+		"/api/app/team":                {s.joinHandler, post},
+		"/api/app/usage":               {s.usageHandler, get},
+		"/api/app/account":             {s.accountHandler, get},
+		"/api/app/git":                 {s.gitHandler, get},
+		"/api/app/changes":             {s.changesHandler, get},
+		"/api/app/copy":                {s.copyHandler, post},
+		"/api/app/copies":              {s.copiesHandler, []string{http.MethodGet, http.MethodPost}},
+		"/api/app/branch":              {s.branchHandler, post},
+		"/api/app/fetch":               {s.fetchHandler, post},
+		"/api/app/github":              {s.githubHandler, get},
+		"/api/app/github/pr":           {s.pullHandler, post},
+		"/api/app/github/pulls":        {s.pullsHandler, get},
+		"/api/app/github/merge":        {s.mergeHandler, post},
+		"/api/app/github/ready":        {s.readyHandler, post},
+		"/api/app/folder":              {s.folderHandler, post},
+		"/api/app/open":                {s.openHandler, post},
+		"/api/app/skills":              {s.skillsHandler, post},
 	}
 }
 
@@ -412,6 +420,9 @@ func (s *server) prefsHandler(w http.ResponseWriter, r *http.Request) {
 		if s.useProfile != nil && saved.Profile != before.Profile {
 			s.useProfile(saved.Profile)
 			s.gpus.invalidate()
+		}
+		if s.opencode != nil && !sameModels(saved, before) {
+			go s.opencode.Refresh(s.life) // with the new models, once no task works
 		}
 		writeJSON(w, http.StatusOK, saved)
 	default:

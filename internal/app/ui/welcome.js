@@ -16,7 +16,8 @@
     if (step === "aws") return VR.openConnect({ then: () => { if (S.guide === "aws") VR.guide(VR.nextStep(S)); } });
     if (step === "gpu") return VR.openSetup();
     VR.go("welcome");
-    if (step === "tools") VR.pollPrograms();
+    if (step === "tools" || step === "models") VR.pollPrograms();
+    if (step === "models") VR.loadAccounts();
     if (step === "github" && (!S.github || S.github.sign_in)) VR.loadGitHub(true);
   };
   VR.nextGuide = () => VR.guide(VR.nextStep(S));
@@ -44,7 +45,7 @@
 
   const hello = () => h("div", { class: "hello" }, h("img", { src: "logo.svg", width: 128, height: 128, alt: "" }),
     h("h1", {}, "Welcome to Vramless"), h("p", { class: "lead" }, "Your own AI coding agent, on a GPU in your own AWS account."),
-    big("Get Started", VR.nextGuide), h("p", { class: "note" }, "Four short steps: your tools, AWS, GitHub and your GPU."));
+    big("Get Started", VR.nextGuide), h("p", { class: "note" }, "Your tools, the models you have, AWS, GitHub and your GPU. Skip what you don't need."));
 
   const WHAT = { opencode: ["opencode", "The open source agent that runs your tasks"], gh: ["GitHub CLI (gh)", "For pull requests, issues and pushing branches"], git: ["git", "For branches, and a separate copy for each task"] };
   function tool(p) {
@@ -64,6 +65,13 @@
       list.length > 0 && big(left ? "Continue without" : "Continue", VR.nextGuide, !left),
       busy && !left && h("p", { class: "note center" }, "The install goes on in the meantime.")];
   }
+  // What the person has already. With it, a GPU in AWS is a choice.
+  function modelsStep() {
+    const done = VR.stepDone(S, "models");
+    return [VR.hero("agents", "Models you already have", "Use an AI account you pay for, or a model on your own computer. Or skip this, and use a GPU in AWS."),
+      h("div", { class: "list" }, VR.accountRows(), VR.localRow()),
+      done ? [big("Start working", () => VR.guide(null)), h("button", { class: "btn plain big skip", onclick: VR.nextGuide }, "Set up a GPU in AWS too")] : VR.guideSkip()];
+  }
   function githubStep() {
     const g = S.github, on = VR.gitHubLogin();
     if (on) return [VR.hero("git-pull", on.title), on.body, h("div", { class: "row acts" }, on.actions)];
@@ -74,5 +82,5 @@
       g.sign_in ? big("Connect GitHub", VR.connectGitHub) : big("Try again", () => { VR.set({ github: null }); VR.loadGitHub(true); }), VR.guideSkip()];
   }
   VR.views.welcome = () => ({ body: h("div", { class: "setup" }, VR.guideHead(),
-    h("div", { class: "body", "data-scroll": "welcome-" + S.guide }, S.guide === "github" || S.guide === "tools" ? h("div", { class: "form narrow" + VR.rise() }, S.guide === "tools" ? toolsStep() : githubStep()) : hello())) });
+    h("div", { class: "body", "data-scroll": "welcome-" + S.guide }, ["github", "tools", "models"].includes(S.guide) ? h("div", { class: "form narrow" + VR.rise() }, S.guide === "tools" ? toolsStep() : S.guide === "models" ? modelsStep() : githubStep()) : hello())) });
 })();

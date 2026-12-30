@@ -34,7 +34,7 @@
   VR.fixProgram = p => p.name === "opencode" && p.state === "failed" && last === "start" ? VR.startOpencode() : VR.installProgram(p.name);
 
   // ---- pop-ups. One is open at a time, over everything else.
-  const dialogs = {};
+  const dialogs = VR.dialogs = {};
   let before = null; // what had the focus
   const shade = h("div", { id: "shade" });
   VR.openDialog = (kind, extra) => { if (!S.dialog) before = document.activeElement; VR.set({ menu: null, dialog: { kind, ...extra } }); };

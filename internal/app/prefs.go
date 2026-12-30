@@ -55,6 +55,9 @@ type Prefs struct {
 	// watches it: LimitStop turns the GPU off then, else it only says so.
 	Limit     float64 `json:"limit"`
 	LimitStop bool    `json:"limit_stop"`
+	// Helper is the model that a task's helpers run on (D69); nil: the task's own.
+	Helper *ModelRef `json:"helper"`
+	Local  *Local    `json:"local"` // the person's own model server (D68); nil: none
 }
 
 // ModelRef is one model of the catalog: the provider and the model's id.
@@ -107,7 +110,7 @@ func parsePrefs(data []byte, path string) (Prefs, error) {
 	if !validAccess(p.Access) {
 		return Prefs{}, fmt.Errorf("%w: %s: unknown access %q", errBroken, path, p.Access)
 	}
-	if !p.Model.valid() || !p.Plan.valid() {
+	if !p.Model.valid() || !p.Plan.valid() || !p.Helper.valid() {
 		return Prefs{}, fmt.Errorf("%w: %s: model needs providerID and id", errBroken, path)
 	}
 	for _, proj := range p.Projects {
@@ -133,7 +136,7 @@ var errBroken = errors.New("broken preferences")
 // was saved before may be gone since (an unplugged drive): it stays, or nothing
 // else could be saved.
 func validatePrefs(p Prefs, before []string) (Prefs, error) {
-	out := Prefs{Projects: []string{}, Model: p.Model, Plan: p.Plan, PlanAt: p.PlanAt, Access: p.Access, Effort: p.Effort, InPlace: p.InPlace, Profile: p.Profile, Quiet: p.Quiet, Limit: p.Limit, LimitStop: p.LimitStop}
+	out := Prefs{Projects: []string{}, Model: p.Model, Plan: p.Plan, PlanAt: p.PlanAt, Access: p.Access, Effort: p.Effort, InPlace: p.InPlace, Profile: p.Profile, Quiet: p.Quiet, Limit: p.Limit, LimitStop: p.LimitStop, Helper: p.Helper, Local: p.Local}
 	if p.Limit < 0 || p.Limit > maxLimit {
 		return Prefs{}, fmt.Errorf("a daily limit is between $0 and $%d", maxLimit)
 	}
@@ -171,7 +174,10 @@ func validatePrefs(p Prefs, before []string) (Prefs, error) {
 		}
 		out.Projects = append(out.Projects, proj)
 	}
-	if !out.Model.valid() || !out.Plan.valid() {
+	if err := out.Local.check(); err != nil {
+		return Prefs{}, err
+	}
+	if !out.Model.valid() || !out.Plan.valid() || !out.Helper.valid() {
 		return Prefs{}, errors.New("model needs providerID and id")
 	}
 	return out, nil

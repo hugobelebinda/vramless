@@ -783,9 +783,9 @@ Why Vramless is built the way it is: each decision, the reason, and what was tur
 
 ## D67: The person's own accounts, through opencode
 
-**Decision.** (2026-12-30) The app connects the Claude, ChatGPT, Gemini and GitHub Copilot accounts that a person has. The sign-in and the requests are opencode's, or for Claude those of Claude Code itself. Vramless makes no request to these services of its own, and its gateway stays out of it.
+**Decision.** (2026-12-30) The app connects the Claude, OpenAI, Google and GitHub Copilot accounts that a person has, and takes an API key for xAI, Mistral and DeepSeek. The sign-in and the requests are opencode's, or for Claude those of Claude Code itself. Vramless makes no request to these services of its own, and its gateway stays out of it.
 - **Vramless never keeps the secret.** A sign-in stays in opencode's or Claude Code's own store. A pasted API key passes through the app's local server once, to opencode's store, and is never logged or written by Vramless. These keys aren't in SSM, since they must work without AWS: `CLAUDE.md` gets that exception with Phase 11G.
-- **The app says where the code goes.** These models are outside the person's cloud. They are never a default, never the fallback, and have a heading of their own.
+- **The app says where the code goes.** These models are outside the person's cloud. They are never the fallback, and a new task starts on one only if the person chose it or has no other model. Each account has a heading of its own in the model menu, since people look for "Claude" and not for the program that reaches it.
 
 **Why.** People already pay for these plans, and T3 Code and opencode let them use them. An app that can't would be a second app next to the first.
 
@@ -802,7 +802,7 @@ Why Vramless is built the way it is: each decision, the reason, and what was tur
 
 ## D68: The person's own hardware is a place like AWS
 
-**Decision.** (2026-12-30) The setup offers "My own computer" next to a GPU in AWS and a team's. Vramless finds a model server that runs there and uses it. It doesn't install, start or tune one.
+**Decision.** (2026-12-30) The first run and the settings offer the person's own hardware before a GPU in AWS. Vramless finds a model server that runs there and uses it. It doesn't install, start or tune one. The choice is in the app's preferences, not in `config.yaml`: it belongs to this computer, and there may be no stack.
 
 **Why.** Someone with a good graphics card needs the app, not a rented GPU, and the app without AWS is the shortest way to try Vramless. Model servers differ by card, driver and system, and people who have one have chosen it.
 

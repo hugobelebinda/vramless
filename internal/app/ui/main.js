@@ -8,7 +8,7 @@
 
   // An action failed: say so once. Only when the server or opencode itself is gone (502) does the whole app say so.
   const fail = e => {
-    if (e instanceof TypeError || e.status === 502) S.ocDown = true;
+    if (e instanceof TypeError || e.status === 502) lost();
     VR.toast(e.message);
     VR.set({});
   };
@@ -80,8 +80,8 @@
     // The settled ones apart, or many of them would leave no room for the others.
     const list = query => Promise.all(["false", "true"].map(archived => api.oc("/session", query + "&parentID=null&limit=50&order=desc&archived=" + archived).then(r => r.data.forEach(takeSession))));
     try {
-      const own = list(q(folder)), at = await api.oc("/location", q(folder)), id = at.project && at.project.id;
-      await Promise.all([own, id && id !== "global" && list("?project=" + encodeURIComponent(id))]);
+      const [, at] = await Promise.all([list(q(folder)), api.oc("/location", q(folder))]), id = at.project && at.project.id;
+      await (id && id !== "global" && list("?project=" + encodeURIComponent(id)));
     } catch (e) { fail(e); }
   };
   const loadActive = async () => { // which sessions are working right now
@@ -241,7 +241,7 @@
   };
   VR.openGitHub = tab => { VR.go("github", { tab, confirm: null }); loadGitHub(); };
   VR.openUsage = () => { VR.go("usage"); loadUsage(); };
-  VR.openSettings = () => { VR.go("settings"); if (!S.teams || (S.setup && S.setup.team)) VR.loadTeams(); loadCopies(); if (!S.setup) VR.loadSetup(); if (!S.account || S.account.problem) loadAccount(); if (S.project && !S.models.length) loadModels(S.project); };
+  VR.openSettings = () => { VR.go("settings"); VR.loadAccounts(); if (!S.teams || (S.setup && S.setup.team)) VR.loadTeams(); loadCopies(); if (!S.setup) VR.loadSetup(); if (!S.account || S.account.problem) loadAccount(); if (S.project && !S.models.length) loadModels(S.project); };
   // ---- a new version
   const lookForUpdate = async () => { try { const u = await api.update(); VR.set({ update: u && u.version ? u : null }); } catch { /* offline, or not a release */ } };
   // What a restart would lose or cut off.
@@ -636,6 +636,14 @@
   };
 
   // ---- the settings
+  // After an account is connected its models take a moment: opencode loads them for each folder.
+  VR.awaitModels = async has => {
+    for (const until = Date.now() + 25000; Date.now() < until; await new Promise(r => setTimeout(r, 700))) {
+      if (here()) await loadModels(here());
+      if (S.models.some(m => has.includes(m.providerID))) return true;
+    }
+    return false;
+  };
   VR.setPref = async patch => { try { await savePrefs(patch); } catch (e) { return fail(e); } VR.set({}); };
   VR.saveSetup = async patch => {
     const before = S.setup, team = VR.teamNow(S);
@@ -677,6 +685,18 @@
   VR.installCommand = async () => {
     try { await api.command(); await loadInfo(); VR.toast("Installed. Open a new terminal to use it."); } catch (e) { VR.toast(e.message); }
     VR.set({});
+  };
+  // A request was cut off. opencode starts again after some settings, and is there a moment later:
+  // only when it still isn't does the page say so.
+  let looking = null, cameBack = 0;
+  const lost = () => {
+    if (S.ocDown || looking) return;
+    if (Date.now() - cameBack < 3000) { S.ocDown = true; return; }
+    looking = setTimeout(async () => {
+      try { await api.oc("/session/active"); cameBack = Date.now(); VR.retry(); } catch { S.ocDown = true; }
+      looking = null;
+      VR.set({});
+    }, 800);
   };
   VR.retry = () => { S.ocDown = false; loadAll(); if (S.view === "task") refreshTask(S.tasks[S.open]); else if (S.project) loadModels(S.project); };
 
@@ -720,7 +740,7 @@
   // opencode is there: at the start, or once it was installed.
   VR.ocStarted = () => {
     listed.clear(); // it reads every folder again
-    loadInfo().then(() => VR.set({})); connect();
+    loadInfo().then(() => VR.set({})); connect(); VR.loadAccounts();
   };
 
   (async () => {

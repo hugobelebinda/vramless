@@ -234,3 +234,9 @@ button.who { max-width: 420px; } button.who:hover, button.who[aria-expanded="tru
 .skill .text { padding: 4px 16px 14px; border-top: 1px solid var(--line); background: var(--raise); max-height: 420px; overflow-y: auto; font-size: var(--md); }
 .dialog .ask-for + .note { margin: 6px 0 -4px; }
 .ask-for { display: block; margin-top: 14px; font-size: var(--sm); color: var(--muted); } .ask-for .field { display: block; width: 100%; margin-top: 6px; color: var(--ink); } .ask-for textarea.field { height: auto; padding: 9px 11px; line-height: 1.5; resize: vertical; }
+
+/* AI accounts and the person's own hardware */
+.layer .group .goes { margin-left: auto; padding-left: 16px; font-weight: 400; color: var(--faint); }
+.kv .named { display: flex; align-items: center; gap: 10px; } .kv .named .sub { margin-top: 1px; }
+.kv .named .mlogo { flex: none; }
+.dialog .or { margin-top: 14px; } .dialog .list.models { max-height: 260px; overflow-y: auto; }

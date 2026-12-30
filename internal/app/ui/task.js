@@ -152,13 +152,26 @@
   // ---- the message box. Enter sends, Shift+Enter is a new line. While the agent works
   // and the box is empty, the button stops it.
   const idOf = m => m ? m.providerID + "/" + m.id : null;
-  function modelOptions() {
-    const g = VR.modelGroups(S.setup, S.models), option = (group, name, sub, brand) => m => ({ id: idOf(m), group, name: name(m) || m.name || m.id, sub: sub(m), logo: brand(m) || VR.brand(m.id) });
-    const own = m => VR.ownModel(S.setup, m), bed = m => VR.bedrockOf(S.setup, m), front = m => m.providerID === "vramless" && S.setup && S.setup.frontier.find(f => f.served === m.id || f.id === m.id);
+  // The models under their headings. An account's newest come first, and the rest on request.
+  const modelOptions = VR.modelOptions = chosen => {
+    const g = VR.modelGroups(S.setup, S.models), option = (group, name, sub, brand) => m => ({ id: idOf(m), group, name: name(m) || m.name || m.id, sub: sub(m), logo: brand(m) || VR.brand(m.id) || VR.brand(m.name) });
+    const own = m => VR.ownModel(S.setup, m), bed = m => VR.bedrockOf(S.setup, m), front = m => m.providerID === "vramless" && S.setup && S.setup.frontier.find(f => f.served === m.id || f.id === m.id), none = () => null;
     return [...g.vramless.map(option("Vramless", m => (own(m) || {}).family || (bed(m) || front(m) || {}).name,
       m => own(m) ? "Your GPU" : bed(m) ? "Amazon Bedrock, on your AWS bill" + (bed(m).ready ? "" : ". Needs a request to AWS") : "Frontier model", m => (own(m) || {}).brand)),
-    ...g.opencode.map(option("opencode", () => null, m => m.providerID === "opencode" ? "Hosted by opencode: your code leaves this computer" : (m.providerName || m.providerID) + ", from your opencode settings", () => null))];
-  }
+    ...g.computer.map(option("Your computer", none, () => "Your own hardware: your code stays there", none)),
+    ...g.accounts.flatMap(a => {
+      const { main, more } = VR.mainModels(a.models, chosen), all = S.allOf[a.id], head = { groupLogo: a.logo || a.id, groupNote: "Your code goes to " + a.maker };
+      return [...(all ? a.models : main).map(m => ({ ...option(a.name, none, () => VR.paidBy(S, m), none)(m), ...head })),
+        more > 0 && !all && { id: "all:" + a.id, group: a.name, name: `Show all ${a.models.length}`, stay: true }].filter(Boolean);
+    }),
+    ...g.opencode.map(option("opencode", none, m => m.providerID === "opencode" ? "Hosted by opencode: your code leaves this computer" : (m.providerName || m.providerID) + ", from your opencode settings", none))];
+  };
+  // What a menu with these options does with a choice.
+  const pickModel = VR.pickModel = choose => v => {
+    if (v.startsWith("all:")) { S.allOf[v.slice(4)] = true; return VR.set({}); }
+    const m = S.models.find(x => idOf(x) === v);
+    if (m) choose({ providerID: m.providerID, id: m.id });
+  };
   // The pictures that go with the message. It is always there, so that the text under it keeps the caret.
   const strip = (key, pics, blind, now) => h("div", { class: "strip" }, pics.map((p, i) => h("div", { class: "pic" }, VR.still(p.uri, "div", {}, () => h("img", { src: p.uri, alt: p.name })), h("button", { "aria-label": "Remove " + p.name, title: "Remove", onclick: () => { S.pics[key] = pics.filter((_, n) => n !== i); VR.set({}); } }, I("x", 11)))),
     blind && h("p", { class: "err" }, blind + " can't read pictures. Choose a model that can, or remove them."),
@@ -208,8 +221,7 @@
       h("div", { class: "tools-row" },
         VR.seg("Mode", [["build", "Build"], ["plan", "Plan"]], agent, v => VR.setAgent(t, v)), h("span", { class: "grow" }),
         VR.menu({ key: "model", label: "Model", title: who.why, who: true, text: who.text, aside: who.now && who.now + " for now", logo: who.logo, value: idOf(model),
-          options: modelOptions(),
-          pick: v => { const m = S.models.find(x => idOf(x) === v); VR.setModel(t, { providerID: m.providerID, id: m.id }); } }),
+          options: modelOptions(model), pick: pickModel(m => VR.setModel(t, m)) }),
         t && t.running && !t.asks.length && !value.trim() && !pics.length ? h("button", { class: "send", "aria-label": "Stop", title: "Stop the agent", onclick: () => VR.stopTask(t) }, I("stop", 16))
           : h("button", { class: "send", "aria-label": "Send", title: "Send (Enter)", disabled: !ready, onclick: go }, I("arrow-up", 16))), files(key)),
       h("div", { class: "under" }, VR.effortMenu(model, effort, v => VR.setEffort(t, v)), VR.accessMenu(true, access, v => VR.setAccess(t, v)), under)];
