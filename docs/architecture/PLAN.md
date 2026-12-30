@@ -9,7 +9,7 @@ This is the build plan. **One phase = one pull request**, always with CI tests. 
 
 ## Where things stand
 
-As of 2026-12-30, the latest release is **v0.5.8** and the next is **v0.6.0**, the desktop app. Live checks are the 🟠 boxes: tests on a real AWS account.
+As of 2026-12-30, the latest release is **v0.6.0**, the desktop app. Live checks are the 🟠 boxes: tests on a real AWS account.
 
 | Phase | What | Built | Live checks still open |
 |---|---|---|---|
@@ -36,7 +36,7 @@ As of 2026-12-30, the latest release is **v0.5.8** and the next is **v0.6.0**, t
 | 13B | Benchmarks of scale mode (after v1.0.0) | No | |
 | 14–17 | Faster cold starts, observability, evals, launch | No | |
 
-**Next:** v0.6.0, then v0.6.x for what the first people who install it run into. After that v1.0.0, which means that the app is solid for one person or a small team (D65). The rest of its work is in [its milestone](https://github.com/momoElbn/vramless/milestone/1), one issue per phase. The open live checks have [issues](https://github.com/momoElbn/vramless/issues) too, for anyone with the machine or the account they need.
+**Next:** v0.6.x, for what the first people who install it run into. After that v1.0.0, which means that the app is solid for one person or a small team (D65). The rest of its work is in [its milestone](https://github.com/momoElbn/vramless/milestone/1), one issue per phase. The open live checks have [issues](https://github.com/momoElbn/vramless/issues) too, for anyone with the machine or the account they need.
 
 ---
 
@@ -637,7 +637,7 @@ No Bedrock request is needed for the default frontier model or its backups (D23)
 | **v0.2** | 2026-12-18 | Windows, with Scoop | 11C |
 | **v0.3** | 2026-12-19 | One stack on several computers; then the Premium tier, the tier picker, and desktop notifications on macOS and Linux (v0.3.2) | 11D, 12A, 10C |
 | **v0.5** | 2026-12-24 to 2026-12-27 | Team mode, Muse Glimmer 1.5 and one coding score (v0.5.0); the team questions (v0.5.1); a GPU of one's own (v0.5.2); US regions and `vramless scores` (v0.5.3); Kimi K2.5 and GLM 5 removed (v0.5.4); Muse Glimmer 1.5 on Team, and at 512K on Premium (v0.5.5); on Budget, and each model's measured speed (v0.5.6); a faster Glimmer for teams, and `init` asks for the region of any stack that isn't in AWS (v0.5.7); notifications on Windows (v0.5.8). v0.4 was skipped | 12, 12B, 11B, 13, 11E |
-| **v0.6** | next | The desktop app for macOS, Windows and Linux, with its installers (v0.6.0). Then, in v0.6.x: signed installers, and fixes from the first people who install it | 11F |
+| **v0.6** | 2026-12-30 | The desktop app for macOS, Windows and Linux, with its installers (v0.6.0). Next, in v0.6.x: signed installers, and fixes from the first people who install it | 11F |
 | **v1.0** | planned | The app is solid for one person or a small team (D65): someone new installs it, signs in and finishes a task without help, on each system. With faster cold starts, evals, docs generated from result files, dashboards, and the launch | 14–17 |
 | **Later** | no date | Scale mode with its benchmarks | 13A, 13B |
 
@@ -1420,7 +1420,7 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
 
 ### Phase 11F — Desktop app, the main way in
 
-**Status:** built (2026-12-30, pull request #82), for v0.6.0. Every live check is open.
+**Status:** built and released in v0.6.0 (2026-12-30, pull requests #82 and #89). Every live check is open.
 
 **Goal:** a person downloads Vramless as an app and does everything in its window, without a terminal: connect AWS, install opencode, set up the GPU, add a folder, describe a change, watch the agent work, approve its commands, read the diff, and start or stop the GPU. The design is `mockup/` (`mockup/DESIGN.md`).
 
