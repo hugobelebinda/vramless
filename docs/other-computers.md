@@ -40,5 +40,5 @@ Vramless only listens on private addresses, and never opens a port in your route
 - **After you close the window** on the computer with your projects, the app goes on for the others, also while the screen is locked. Its icon in the tray, or in a Mac's menu bar, says who is connected. **Turn off** in its menu ends that. Windows first puts a new icon behind the arrow **^**: drag it next to the clock to see it all the time. On Linux the icon needs `libayatana-appindicator3` and a desktop with a tray.
 - **After a restart** it starts once you sign in to that computer. Signing out ends it.
 - **The computer has to be on.** Turn off its automatic sleep: Vramless can't wake it.
-- **Signing in** to AWS, Claude, OpenAI or OpenRouter is done on the computer that uses the account. GitHub and Copilot work from both.
+- **Signing in** to AWS, Claude, OpenAI, Google or OpenRouter is done on the computer that uses the account. GitHub and Copilot work from both.
 - **It doesn't connect?** Check that both are on the same network, that the network isn't a guest one, and that the firewall allows Vramless on port 47821.

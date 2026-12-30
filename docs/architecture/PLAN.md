@@ -9,7 +9,7 @@ This is the build plan. **One phase = one pull request**, always with CI tests. 
 
 ## Where things stand
 
-As of 2026-12-30, the latest release is **v0.6.0**, the desktop app. Live checks are the 🟠 boxes: tests on a real AWS account.
+As of 2026-12-30, the latest release is **v0.8.0**: the desktop app with the person's own AI accounts and hardware, and from another computer. Live checks are the 🟠 boxes: tests on a real AWS account.
 
 | Phase | What | Built | Live checks still open |
 |---|---|---|---|
@@ -28,7 +28,7 @@ As of 2026-12-30, the latest release is **v0.6.0**, the desktop app. Live checks
 | 11D | One stack on several computers | Yes | Parts were run (docs/live-checks.md); no box is ticked yet |
 | 11E | Windows notifications | Yes | A real handover, and Do Not Disturb |
 | 11F | Desktop app, the main way in | Yes | All of them |
-| 11G | The models you already have: accounts, your own hardware, helpers | Yes | All of them, and Anthropic's answer before a release |
+| 11G | The models you already have: accounts, your own hardware, helpers | Yes | All of them |
 | 11H | The app on another computer | Yes | All of them |
 | 11I | Without a GPU, from the first screen or later | Yes | All of them |
 | 11J | A Google account, through Antigravity | Yes | All of them |
@@ -40,7 +40,7 @@ As of 2026-12-30, the latest release is **v0.6.0**, the desktop app. Live checks
 | 13B | Benchmarks of scale mode (after v1.0.0) | No | |
 | 14–17 | Faster cold starts, observability, evals, launch | No | |
 
-**Next:** v0.6.x, for what the first people who install it run into. Then Phase 11G (v0.7.0), and Phases 11H, 11I and 11J (v0.8.0), so that the app also works with accounts and hardware the person already has. After that v1.0.0, which means that the app is solid for one person or a small team (D65). The rest of its work is in [its milestone](https://github.com/momoElbn/vramless/milestone/1), one issue per phase. The open live checks have [issues](https://github.com/momoElbn/vramless/issues) too, for anyone with the machine or the account they need.
+**Next:** v0.8.x, for what the first people who install it run into. After that v1.0.0, which means that the app is solid for one person or a small team (D65). The rest of its work is in [its milestone](https://github.com/momoElbn/vramless/milestone/1), one issue per phase. The open live checks have [issues](https://github.com/momoElbn/vramless/issues) too, for anyone with the machine or the account they need.
 
 ---
 
@@ -667,7 +667,8 @@ No Bedrock request is needed for the default frontier model or its backups (D23)
 | **v0.2** | 2026-12-18 | Windows, with Scoop | 11C |
 | **v0.3** | 2026-12-19 | One stack on several computers; then the Premium tier, the tier picker, and desktop notifications on macOS and Linux (v0.3.2) | 11D, 12A, 10C |
 | **v0.5** | 2026-12-24 to 2026-12-27 | Team mode, Muse Glimmer 1.5 and one coding score (v0.5.0); the team questions (v0.5.1); a GPU of one's own (v0.5.2); US regions and `vramless scores` (v0.5.3); Kimi K2.5 and GLM 5 removed (v0.5.4); Muse Glimmer 1.5 on Team, and at 512K on Premium (v0.5.5); on Budget, and each model's measured speed (v0.5.6); a faster Glimmer for teams, and `init` asks for the region of any stack that isn't in AWS (v0.5.7); notifications on Windows (v0.5.8). v0.4 was skipped | 12, 12B, 11B, 13, 11E |
-| **v0.6** | 2026-12-30 | The desktop app for macOS, Windows and Linux, with its installers (v0.6.0). Next, in v0.6.x: signed installers, and fixes from the first people who install it | 11F |
+| **v0.6** | 2026-12-30 | The desktop app for macOS, Windows and Linux, with its installers (v0.6.0) | 11F |
+| **v0.8** | 2026-12-30 | The app with the AI accounts a person has (Claude, OpenAI, GitHub Copilot, Google), their own hardware, and helpers; the app on another computer, with an icon in the tray; and the app without a GPU (v0.8.0). Next, in v0.8.x: signed installers, and fixes from the first people who install it. v0.7 was skipped | 11G, 11H, 11I, 11J |
 | **v1.0** | planned | The app is solid for one person or a small team (D65): someone new installs it, signs in and finishes a task without help, on each system. With faster cold starts, evals, docs generated from result files, dashboards, and the launch | 14–17 |
 | **Later** | no date | Scale mode with its benchmarks | 13A, 13B |
 
@@ -1512,7 +1513,7 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
 
 ### Phase 11G — The models you already have
 
-**Status:** built (D67, D68, D69, D72).
+**Status:** built and released in v0.8.0 (2026-12-30; D67, D68, D69, D72).
 
 **Goal:** the app is useful without a GPU in AWS. A person connects the Claude, ChatGPT, Gemini or GitHub Copilot account they pay for, or the model server on their own computer, and one model can lead while others do the work: Claude plans and hands jobs to a local Qwen.
 
@@ -1558,7 +1559,7 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
 
 ### Phase 11H — The app on another computer
 
-**Status:** built (D70, D73, D74). The live checks are open.
+**Status:** built and released in v0.8.0 (2026-12-30; D70, D73, D74). The live checks are open.
 
 **Goal:** the window is on a laptop, and everything it works with is on the desktop at home: projects, agents, terminal, git and the local models.
 
@@ -1599,7 +1600,7 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
 
 ### Phase 11I — Without a GPU, from the first screen or later
 
-**Status:** built (D75). The live checks are open.
+**Status:** built and released in v0.8.0 (2026-12-30; D75). The live checks are open.
 
 **Goal:** the app fits a person with an AI account, a person with their own hardware and a person with a GPU in AWS equally well, and one who changes from one to another. Someone who relied on a GPU in AWS and bought better hardware switches in the settings.
 
@@ -1633,7 +1634,7 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
 
 ### Phase 11J — A Google account, through Antigravity
 
-**Status:** built (D76). The live checks are open.
+**Status:** built and released in v0.8.0 (2026-12-30; D76). The live checks are open.
 
 **Goal:** a person with a Google account uses its Gemini plan in the app, as others use their Claude or ChatGPT plan, instead of paying for an API key.
 
