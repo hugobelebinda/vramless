@@ -42,18 +42,18 @@ Good coding models need a big GPU. You can rent one all month and pay for the ho
 
 ## Quickstart
 
-**1. Download the app**
+**1. Install the app**
 
 | macOS | Windows 11 | Linux |
 |---|---|---|
-| [**Download for Mac**](https://github.com/momoElbn/vramless/releases/latest/download/Vramless-macOS.dmg) | [**Download for Windows**](https://github.com/momoElbn/vramless/releases/latest/download/Vramless-Windows-x64-Setup.exe) | [`.deb`](https://github.com/momoElbn/vramless/releases/latest/download/Vramless-Linux-amd64.deb) or [`.rpm`](https://github.com/momoElbn/vramless/releases/latest/download/Vramless-Linux-amd64.rpm) |
-| Apple silicon and Intel | [For Arm](https://github.com/momoElbn/vramless/releases/latest/download/Vramless-Windows-arm64-Setup.exe) | [For Arm, and the rest](docs/install.md) |
+| `brew install momoelbn/tap/vramless` | [**Download for Windows**](https://github.com/momoElbn/vramless/releases/latest/download/Vramless-Windows-x64-Setup.exe) | [`.deb`](https://github.com/momoElbn/vramless/releases/latest/download/Vramless-Linux-amd64.deb) or [`.rpm`](https://github.com/momoElbn/vramless/releases/latest/download/Vramless-Linux-amd64.rpm) |
+| With [Homebrew](https://brew.sh). [Without it](docs/install.md#the-app) | [For Arm](https://github.com/momoElbn/vramless/releases/latest/download/Vramless-Windows-arm64-Setup.exe) | [For Arm, and the rest](docs/install.md) |
 
 **2. Open it.** It installs opencode if you don't have it, signs you in to AWS in your browser, and asks which GPU you want and where.
 
 **3. Add a project and describe a change.** A frontier model answers while your GPU starts.
 
-[The desktop app](docs/desktop.md) has the details. macOS or Windows may warn about an app they don't know yet: [what to press](docs/install.md#the-app).
+[The desktop app](docs/desktop.md) has the details. Windows may warn about an app it doesn't know yet: [what to press](docs/install.md#the-app).
 
 > [!NOTE]
 > A new AWS account has no GPU quota. The setup checks yours and links to the request, which takes AWS minutes to days. Meanwhile, you can work with a frontier model and no GPU.
