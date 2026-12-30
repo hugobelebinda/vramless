@@ -29,8 +29,12 @@ AWS.`,
 			n := notify.New(env.goos, env.notifyRun)
 			out := cmd.OutOrStdout()
 			failed := false
-			unavailable := "this system can't show desktop notifications (on Linux, install notify-send)"
+			unavailable := "this system can't show desktop notifications"
 			hint := "If you saw no banner, check Do Not Disturb and System Settings > Notifications."
+			if env.goos == "linux" {
+				unavailable = "notify-send isn't on your PATH: install notify-send (the package is libnotify-bin on Debian and Ubuntu, libnotify on Fedora and Arch)"
+				hint = "If you saw no banner, check Do Not Disturb and your desktop's notification settings."
+			}
 			if env.goos == "windows" {
 				unavailable = "Windows PowerShell (powershell.exe) isn't on your PATH, and Vramless needs it to show notifications"
 				hint = "If you saw no banner, check Do Not Disturb and Vramless in Settings > System > Notifications."
