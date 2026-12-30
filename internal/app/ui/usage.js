@@ -42,7 +42,7 @@
   VR.costOf = t => {
     if (!S.usage) return null;
     const u = S.usage.tasks[t.id], other = t.cost || 0;
-    if (!u) return other;
+    if (!u) return VR.byAgy(t) ? null : other; // Antigravity doesn't say
     return u.cost == null ? null : u.cost + other;
   };
 

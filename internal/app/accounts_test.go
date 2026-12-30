@@ -156,7 +156,7 @@ func TestAccountWithAKey(t *testing.T) {
 	f.late = 2 // opencode has just started
 
 	for _, body := range []string{`{"id":"nobody","how":"key","key":"` + secret + `"}`, `{"id":"copilot","how":"key","key":"` + secret + `"}`,
-		`{"id":"xai","how":"login"}`, `{"id":"google","how":"login"}`, `{"id":"google","how":"key","key":"two words"}`, `{"id":"google","how":"key","key":""}`, `{"id":"google"}`} {
+		`{"id":"xai","how":"login"}`, `{"id":"mistral","how":"login"}`, `{"id":"google","how":"key","key":"two words"}`, `{"id":"google","how":"key","key":""}`, `{"id":"google"}`} {
 		if rec := ask(t, s, http.MethodPost, "/api/app/accounts/connect", body); rec.Code != http.StatusBadRequest || strings.Contains(rec.Body.String(), secret) {
 			t.Errorf("%s: %d %s", body, rec.Code, rec.Body)
 		}
@@ -166,7 +166,7 @@ func TestAccountWithAKey(t *testing.T) {
 	if f.keys["google"] != secret {
 		t.Errorf("opencode got the key %q", f.keys["google"])
 	}
-	if a := accountNow(t, s, "google"); !slices.Equal(a.Using, []string{"key"}) || !slices.Equal(a.Ways, []string{"key"}) {
+	if a := accountNow(t, s, "google"); !slices.Equal(a.Using, []string{"key"}) || !slices.Equal(a.Ways, []string{"login", "key"}) {
 		t.Errorf("Google is %+v", a)
 	}
 	answers += ask(t, s, http.MethodGet, "/api/app/accounts/connect", "").Body.String() + ask(t, s, http.MethodGet, "/api/app/accounts", "").Body.String()

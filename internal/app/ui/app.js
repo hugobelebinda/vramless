@@ -86,7 +86,7 @@
       if (d && all.length) { e.preventDefault(); all[(all.indexOf(document.activeElement) + d + all.length) % all.length].focus(); }
     } }, m.options.map((o, i) => [o.group && o.group !== (m.options[i - 1] || {}).group && h("div", { class: "group", role: "presentation" }, o.group === "Vramless" ? h("img", { src: "logo.svg", width: 14, height: 14, alt: "" }) : VR.modelLogo(o.groupLogo || "", 14), o.group, o.groupNote && h("span", { class: "goes" }, o.groupNote)), h("button", { role: "menuitemradio", "aria-checked": String(o.id === m.value), disabled: o.disabled, onclick: () => { if (!o.stay) closeMenu(); m.pick(o.id); } },
       I("check", 14), h("span", { class: "grow" }, o.name, o.sub && h("small", {}, o.sub)), VR.modelLogo(o.logo || "", 16))]),
-      !m.options.length && h("p", { class: "note" }, "Nothing to choose from."), m.note && h("p", { class: "note" }, m.note));
+      !m.options.length && !m.note && h("p", { class: "note" }, "Nothing to choose from."), m.note && h("p", { class: "note" }, m.note));
     const rows = el.querySelectorAll("button");
     m.options.forEach((o, i) => { if (o.id !== m.value) rows[i].firstChild.classList.add("no"); });
     morph(layer, h("div", { id: "menus" }, el));

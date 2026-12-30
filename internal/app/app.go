@@ -334,6 +334,7 @@ func Run(ctx context.Context, o Options) error {
 	<-letting
 	<-trayed // on macOS a new version opens only once the icon's program has ended
 	shutdown(srv)
+	handler.agy.Close()
 	if cerr := opencode.Close(); err == nil {
 		err = cerr
 	}

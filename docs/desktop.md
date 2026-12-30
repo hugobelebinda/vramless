@@ -121,7 +121,7 @@ When there is a new version, a row above the GPU card says so. If you installed 
 
 - `~/.vramless`: the settings (`config.yaml`, and `app-stack` for the GPU the app is on), your usage, the tasks' copies (`worktrees`), and the opencode and `gh` that the app installed (`tools`).
 - `~/.aws`: your AWS sign-in, where AWS's own tools keep it. It is temporary, and Vramless never sees your password.
-- Your tasks' conversations are in opencode, on this computer. So are the sign-ins and keys of the AI accounts you connected.
+- Your tasks' conversations are in opencode, on this computer. So are the sign-ins and keys of the AI accounts you connected. Claude Code and Antigravity keep their own sign-in, and the conversations of a Google account's tasks are in `~/.vramless/antigravity`.
 
 The app runs a server that only this computer can reach, with a key that only its window has. It sends nothing about you anywhere. Twice a day at most, it asks GitHub whether there is a new version.
 

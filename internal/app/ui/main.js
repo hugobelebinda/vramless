@@ -169,7 +169,7 @@
       for (;;) {
         const [all, def] = await Promise.all([api.oc("/model", q(folder)), api.oc("/model/default", q(folder))]), list = off ? VR.withoutGpu(all.data || []) : all.data || [];
         const whole = VR.modelsWhole(setup, list), done = whole || listed.has(folder) || Date.now() >= until;
-        if (whole) listed.add(folder); // else it is asked again the next time
+        if (whole || (!own && done)) listed.add(folder); // else it is asked again the next time
         if (off !== S.prefs.no_gpu) return readModels(folder); // it changed meanwhile
         if (folder === here() && (done || (!own && list.length))) VR.set({
           models: list.filter(m => m.enabled !== false).sort((a, b) => rank(a) - rank(b)),
@@ -369,6 +369,7 @@
     }
   };
   VR.sendPrompt = async (t, text, more) => {
+    if (S.prefs.no_gpu && !VR.byAgy(t) && t.model && t.model.providerID === "vramless" && !VR.replan(S, t)) { const e = new Error("This task's model needs your GPU. Start a new task to go on with another."); fail(e); throw e; }
     within(VR.replan(S, t) || t.model || S.defaultModel);
     t.error = null;
     if (t.revert) { t.msgs = VR.shownMsgs(t); t.revert = null; } // the message takes the place of what was undone
@@ -607,7 +608,7 @@
       await api.ocPost(`/session/${req.sessionID}/permission/${req.id}/reply`, { decision });
       answered.add(req.id);
       t.asks = t.asks.filter(r => r.id !== req.id);
-      if (decision === "always") VR.toast("Won't ask again in this project for: " + save);
+      if (decision === "always") VR.toast(`Won't ask again in this ${req.scope === "task" ? "task" : "project"} for: ${save}`);
     } catch (e) { fail(e); }
     await loadAsks(dirOf(t)); // "always" can answer others too
     VR.set({});

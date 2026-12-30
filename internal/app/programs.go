@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/momoElbn/vramless/internal/antigravity"
 	"github.com/momoElbn/vramless/internal/tools"
 )
 
@@ -377,6 +378,12 @@ func InstallTool(dir string) func(context.Context, string, func(done, total int6
 	return func(ctx context.Context, name string, progress func(done, total int64)) error {
 		if name == "claude" {
 			return tools.InstallClaude(ctx, dir, progress, func(ctx context.Context, program string, args ...string) error {
+				_, err := runProgram(ctx, homeDir(), program, args...)
+				return err
+			})
+		}
+		if name == antigravity.Program {
+			return tools.InstallAntigravity(ctx, dir, tools.AntigravityDir(homeDir()), progress, func(ctx context.Context, program string, args ...string) error {
 				_, err := runProgram(ctx, homeDir(), program, args...)
 				return err
 			})

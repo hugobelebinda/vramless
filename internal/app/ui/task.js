@@ -3,7 +3,7 @@
 (() => {
   const S = VR.state, h = VR.h, I = VR.icon;
   const EDITS = ["edit", "write", "patch", "multiedit"];
-  const ICON = { read: "eye", edit: "edit", write: "edit", patch: "edit", multiedit: "edit", grep: "search", glob: "search", search: "search", code_search: "search", websearch: "search", webfetch: "external", skill: "skill", shell: "terminal", bash: "terminal", subagent: "agents" };
+  const ICON = { read: "eye", edit: "edit", write: "edit", patch: "edit", multiedit: "edit", grep: "search", glob: "search", search: "search", code_search: "search", websearch: "search", webfetch: "external", skill: "skill", shell: "terminal", bash: "terminal", subagent: "agents", delete: "x" };
 
   const MOST = 400; // lines of one result; the rest is counted
   // Numbered lines, of a file or of a change, in the colors of its language. on is what a click on one does.
@@ -53,10 +53,11 @@
   // The text of a message: the skills it asked for in blue, its pull requests in the color of their state.
   const asked = m => { let at = 0; const out = []; const refs = [...VR.skillsIn(m.text, [...(m.skills || []).map(id => ({ id })), ...VR.skillsOf()]), ...VR.pullsIn(m.text, VR.pullsOf())].sort((a, b) => a.start - b.start);
     for (const { start, end, text, pull: p } of refs) { out.push(m.text.slice(at, start), p ? h("button", { class: "ref " + VR.prKind(p), title: `${VR.prSays(p)}\n${p.title}`, onclick: () => VR.openPage(p.url) }, text) : h("span", { class: "ref" }, text)); at = end; } return [...out, m.text.slice(at)]; };
-  // What the person wrote, on the right, with its pictures. Undo takes it back, and all that came after it.
+  // What the person wrote, on the right, with its pictures. Undo takes it back, and all that came after it;
+  // Antigravity has none.
   const said = (t, m, can) => h("div", { class: "said" },
     h("div", { class: "you" }, m.pics && m.pics.length > 0 && VR.still(m.id + m.pics.length, "div", { class: "pics" }, () => m.pics.map(p => h("img", { src: p.uri, alt: p.name, title: p.name, onclick: e => e.currentTarget.classList.toggle("big") }))), asked(m)),
-    can && [VR.copyBtn("Copy the message", m.text), VR.iconBtn("undo", "Undo from here: takes back this message and the changes after it", () => VR.undo(t, m))]);
+    can && [VR.copyBtn("Copy the message", m.text), !VR.byAgy(t) && VR.iconBtn("undo", "Undo from here: takes back this message and the changes after it", () => VR.undo(t, m))]);
   // The conversation was summed up, to make room. The line opens to show the summary.
   function summed(m) {
     const open = !!S.toolOpen[m.id], failed = m.status === "failed";
@@ -137,15 +138,18 @@
   function ask(t) {
     const req = t.asks[0];
     if (!req) return null;
-    const dir = VR.dirOf(t), save = (req.save || []).join(", ");
+    const dir = VR.dirOf(t), save = (req.save || []).join(", "), where = req.scope === "task" ? "task" : "project";
+    // Antigravity asks for a choice of its own, which no rule can answer.
+    if (req.action === "question") return h("div", { class: "ask", role: "group", "aria-label": "Question" }, h("div", { class: "grow" }, (req.resources || []).join(" ") || "Antigravity asks you to choose"),
+      h("div", { class: "row wrap" }, h("button", { class: "btn plain", onclick: () => VR.reply(t, req, "reject") }, "Skip"), (req.choices || []).map(c => h("button", { class: "btn", onclick: () => VR.reply(t, req, c.id) }, c.name))));
     const tool = t.msgs.flatMap(m => m.content || []).find(p => p.type === "tool" && req.source && p.id === req.source.id), input = (tool && tool.state.input) || {};
-    const what = req.action === "shell" ? input.command || (req.resources || []).join(" ") : (EDITS.includes(req.action) ? "Edit " : req.action + " ") + (req.resources || []).map(r => VR.relPath(r, dir)).join(" ");
-    const why = input.description || (req.action === "shell" ? (input.workdir && !VR.sameFolder(input.workdir, dir) ? "Runs in " + VR.shortPath(input.workdir, S.info && S.info.home) : (VR.within(dir, S.info && S.info.copies) ? "Runs in this task's copy of " : "Runs in ") + VR.base(VR.projectOf(S, t) || dir)) : EDITS.includes(req.action) ? "Changes this file" : { external_directory: "Outside this project's folder", webfetch: "Opens a page on the internet", websearch: "Searches the internet" }[req.action] || "Needs your permission");
+    const what = req.action === "shell" ? input.command || (req.resources || []).join(" ") : (EDITS.includes(req.action) ? (tool && tool.name === "delete" ? "Delete " : "Edit ") : req.action === "tool" ? "" : req.action + " ") + (req.resources || []).map(r => VR.relPath(r, dir)).join(" ");
+    const why = input.description || (req.action === "shell" ? (input.workdir && !VR.sameFolder(input.workdir, dir) ? "Runs in " + VR.shortPath(input.workdir, S.info && S.info.home) : (VR.within(dir, S.info && S.info.copies) ? "Runs in this task's copy of " : "Runs in ") + VR.base(VR.projectOf(S, t) || dir)) : EDITS.includes(req.action) ? (tool && tool.name === "delete" ? "Deletes this file" : "Changes this file") : { external_directory: "Outside this project's folder", webfetch: "Opens a page on the internet", websearch: "Searches the internet" }[req.action] || "Needs your permission");
     return h("div", { class: "ask", role: "group", "aria-label": "Approval" },
       h("div", { class: "grow" }, h("code", { class: "mono" }, what), h("div", { class: "muted", style: "font-size:var(--sm)" }, why)),
       h("div", { class: "row" },
         h("button", { class: "btn plain", onclick: () => VR.reply(t, req, "reject") }, "Deny"),
-        save && h("button", { class: "btn", title: "Never ask again in this project for: " + save, onclick: () => VR.reply(t, req, "always", save) }, "Always allow"),
+        save && h("button", { class: "btn", title: `Never ask again in this ${where} for: ${save}`, onclick: () => VR.reply(t, req, "always", save) }, "Always allow"),
         h("button", { class: "btn primary", onclick: () => VR.reply(t, req, "once") }, "Allow")));
   }
 
@@ -153,8 +157,9 @@
   // and the box is empty, the button stops it.
   const idOf = m => m ? m.providerID + "/" + m.id : null;
   // The models under their headings. An account's newest come first, and the rest on request.
-  const modelOptions = VR.modelOptions = chosen => {
-    const g = VR.modelGroups(S.setup, S.models), option = (group, name, sub, brand) => m => ({ id: idOf(m), group, name: name(m) || m.name || m.id, sub: sub(m), logo: brand(m) || VR.brand(m.id) || VR.brand(m.name) });
+  // agy: only Antigravity's models (true) or only opencode's (false), which a task that has begun stays with.
+  const modelOptions = VR.modelOptions = (chosen, agy) => {
+    const g = VR.modelGroups(S.setup, agy == null ? S.models : S.models.filter(m => VR.agyModel(m) === agy)), option = (group, name, sub, brand) => m => ({ id: idOf(m), group, name: name(m) || m.name || m.id, sub: sub(m), logo: brand(m) || VR.brand(m.id) || VR.brand(m.name) });
     const own = m => VR.ownModel(S.setup, m), bed = m => VR.bedrockOf(S.setup, m), front = m => m.providerID === "vramless" && S.setup && S.setup.frontier.find(f => f.served === m.id || f.id === m.id), none = () => null;
     return [...g.vramless.map(option("Vramless", m => (own(m) || {}).family || (bed(m) || front(m) || {}).name,
       m => own(m) ? "Your GPU" : bed(m) ? "Amazon Bedrock, on your AWS bill" + (bed(m).ready ? "" : ". Needs a request to AWS") : "Frontier model", m => (own(m) || {}).brand)),
@@ -221,7 +226,7 @@
       h("div", { class: "tools-row" },
         VR.seg("Mode", [["build", "Build"], ["plan", "Plan"]], agent, v => VR.setAgent(t, v)), h("span", { class: "grow" }),
         VR.menu({ key: "model", label: "Model", title: who.why, who: true, text: who.text, aside: who.now && who.now + " for now", logo: who.logo, value: idOf(model),
-          options: modelOptions(model), pick: pickModel(m => VR.setModel(t, m)) }),
+          options: modelOptions(model, t ? VR.byAgy(t) : null), note: t && S.models.some(m => VR.agyModel(m) !== VR.byAgy(t)) && (VR.byAgy(t) ? "Antigravity runs this task. Other models need a new one." : "The models of your Google account need a new task."), pick: pickModel(m => VR.setModel(t, m)) }),
         t && t.running && !t.asks.length && !value.trim() && !pics.length ? h("button", { class: "send", "aria-label": "Stop", title: "Stop the agent", onclick: () => VR.stopTask(t) }, I("stop", 16))
           : h("button", { class: "send", "aria-label": "Send", title: "Send (Enter)", disabled: !ready, onclick: go }, I("arrow-up", 16))), files(key)),
       h("div", { class: "under" }, VR.effortMenu(model, effort, v => VR.setEffort(t, v)), VR.accessMenu(true, access, v => VR.setAccess(t, v)), under)];
@@ -232,8 +237,8 @@
   function room(t) {
     const c = VR.contextOf(S, t), pc = c && Math.round(100 * c.share);
     return c && VR.menu({ key: "context", label: "Context", title: `The conversation fills ${pc}% of what the model can hold`, bare: true, ring: c.share, text: pc + "%", value: null,
-      options: [{ id: "compact", name: "Compact the conversation", sub: "The agent sums it up and goes on from the summary", disabled: t.running || !!t.compacting }], pick: () => VR.compact(t),
-      note: `${VR.tokens(c.used)} of ${VR.tokens(c.limit)} tokens. When it is nearly full, opencode does this by itself.` });
+      options: VR.byAgy(t) ? [] : [{ id: "compact", name: "Compact the conversation", sub: "The agent sums it up and goes on from the summary", disabled: t.running || !!t.compacting }], pick: () => VR.compact(t),
+      note: `${VR.tokens(c.used)} of ${VR.tokens(c.limit)} tokens.${VR.byAgy(t) ? "" : " When it is nearly full, opencode does this by itself."}` });
   }
 
   // ---- the right panel

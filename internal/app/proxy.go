@@ -181,6 +181,9 @@ func newOcProxy(target, password string, log *slog.Logger) *ocProxy {
 			pr.Out.Header.Del("Cookie")
 			pr.Out.Header.Del("Origin")
 			pr.Out.Header.Del("Referer")
+			if addsAgy(pr.Out) { // it is read here: the transport then unpacks it
+				pr.Out.Header.Del("Accept-Encoding")
+			}
 		},
 	}
 	return p

@@ -10,7 +10,7 @@ Open **Settings**, find **AI accounts** and press **Connect**.
 |---|---|---|
 | **Claude** | Yes, through [Claude Code](https://claude.com/product/claude-code). The app installs it if you don't have it, and you sign in on Anthropic's page | Yes |
 | **OpenAI** | Yes, a ChatGPT plan | Yes |
-| **Google** | Not yet | Yes |
+| **Google** | Yes, through [Antigravity](https://antigravity.google). The app installs it if you don't have it, and you sign in on Google's page | Yes |
 | **GitHub Copilot** | Yes, with a code that you enter at GitHub | No |
 | **xAI, Mistral, DeepSeek** | No | Yes, under **Another service** |
 
@@ -19,11 +19,23 @@ Each account then has a heading of its own in the model menu. It shows the newes
 - **Where your code goes.** To the company behind the account, not to your AWS account. The menu says so. These models don't stay in Canada, whatever your GPU's setting is.
 - **What it costs.** A plan's own limits apply, and an API key is billed by the company. The app's daily limit only counts AWS.
 - **When it is used.** When you choose it. The app only starts with an account's model if you have no other.
-- **Where the sign-in is.** opencode keeps it on this computer, and Claude Code keeps Claude's. Vramless passes a pasted key on once and doesn't write it anywhere. An account you connected in opencode before is there already.
+- **Where the sign-in is.** opencode keeps it on this computer. Claude Code keeps Claude's, and Antigravity your Google account's. Vramless passes a pasted key on once and doesn't write it anywhere. An account you connected in opencode before is there already.
 
-**Disconnect** makes opencode forget the account. Claude Code itself stays signed in.
+**Disconnect** makes opencode forget the account. Claude Code and Antigravity themselves stay signed in.
 
 Claude works here with opencode's tools and permissions. It reads `AGENTS.md` and your skills, but not `CLAUDE.md`, or Claude Code's hooks and MCP servers.
+
+### With a Google account
+
+Antigravity is Google's own agent, and Google allows its plans only there. So Antigravity runs these tasks, not opencode. They look like your other tasks, with a few differences:
+
+- **What Google does with your code.** [Google's terms](https://antigravity.google/terms) let it use what you send to improve its products, and people there may read it. For code that must stay private, use another model.
+- **A task stays where it began.** To go from a Google account's model to another one, or back, start a new task.
+- **Always allow** is for that command in that task only. What you allowed in Antigravity's own settings isn't asked here either.
+- There is no undo and no **Compact** in these tasks, and they don't use **Helpers**.
+- When your plan's limit is reached, the task says so. Vramless doesn't show how much is left.
+
+Your sign-in happens on the computer that runs the app. With [another computer](other-computers.md), that is the host.
 
 ## Use your own hardware
 

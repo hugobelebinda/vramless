@@ -14,6 +14,7 @@ import (
 	"compress/gzip"
 	"context"
 	"crypto/sha256"
+	"crypto/sha512"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -129,8 +130,8 @@ func Install(ctx context.Context, t Tool, dir string, progress func(done, total 
 	return path, nil
 }
 
-// Download puts the file at url in path, a new file, and fails when its SHA-256
-// isn't sum. progress is as for Install.
+// Download puts the file at url in path, a new file, and fails when its checksum
+// isn't sum: a SHA-256, or a SHA-512 when it is that long. progress is as for Install.
 func Download(ctx context.Context, url, sum, path string, progress func(done, total int64)) error {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
@@ -149,6 +150,9 @@ func Download(ctx context.Context, url, sum, path string, progress func(done, to
 		return err
 	}
 	hash := sha256.New()
+	if len(sum) == hex.EncodedLen(sha512.Size) {
+		hash = sha512.New()
+	}
 	count := &counter{total: max(resp.ContentLength, 0), report: progress}
 	n, err := io.Copy(io.MultiWriter(out, hash, count), io.LimitReader(resp.Body, maxArchive+1))
 	if cerr := out.Close(); err == nil {
