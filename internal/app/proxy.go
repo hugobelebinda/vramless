@@ -37,6 +37,7 @@ var (
 		{"vcs", "status"},
 		{"location"},
 		{"skill"},                  // what / offers
+		{"agent"},                  // whether the helper is there
 		{"fs", "find"},             // the files that @ offers
 		{"pty", "{id}", "connect"}, // a WebSocket: the terminal
 	}

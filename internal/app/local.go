@@ -507,16 +507,9 @@ func withModels(environ []string, p Prefs, at door) []string {
 	if p.Local == nil && p.Helper == nil {
 		return environ
 	}
-	inline := map[string]any{}
-	out := make([]string, 0, len(environ)+1)
-	for _, kv := range environ {
-		if text, ok := strings.CutPrefix(kv, configVar+"="); ok {
-			if text != "" && json.Unmarshal([]byte(text), &inline) != nil {
-				return environ // the person's own, with comments: left as it is
-			}
-			continue
-		}
-		out = append(out, kv)
+	out, inline, ok := inlineOf(environ)
+	if !ok {
+		return environ
 	}
 	if p.Local != nil {
 		models := map[string]any{}
@@ -545,11 +538,7 @@ func withModels(environ []string, p Prefs, at door) []string {
 			"mode": "subagent", "description": helperSays, "model": p.Helper.ProviderID + "/" + p.Helper.ID,
 		}
 	}
-	data, err := json.Marshal(inline) // its keys are sorted: the same settings are the same text
-	if err != nil {
-		return environ
-	}
-	return append(out, configVar+"="+string(data))
+	return withInline(environ, out, inline)
 }
 
 func section(config map[string]any, name string) map[string]any {

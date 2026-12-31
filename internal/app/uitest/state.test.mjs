@@ -398,7 +398,12 @@ test("the subagents of a task: at work first, and on in the background after the
   task.msgs = [{ kind: "assistant", id: "m", content: [call("a", "First", "running"), call("b", "Second", "completed", "kid"), call("c", "Third", "error")] }];
   const now = () => VR.agentsOf(state, task).map(a => a.name + " " + a.state).join(", ");
   assert.equal(now(), "First running, Third failed, Second done");
-  send("session.created", { sessionID: "kid", parentID: sid });
+  const mine = { providerID: "claude-agent", id: "opus" }, small = { providerID: "vramless-local", id: "q" }, on = () => VR.otherModel(state, { ...task, model: mine }, { child: "kid" });
+  assert.equal(on(), null, "not known yet");
+  send("session.created", { sessionID: "kid", parentID: sid, model: small });
+  same(on(), small);
+  state.runsOn.kid = { ...mine, variant: "high" };
+  assert.equal(on(), null, "the task's own isn't said again");
   send("session.execution.started", { sessionID: "kid" });
   assert.equal(now(), "Second running, First running, Third failed");
   send("session.execution.succeeded", { sessionID: "kid" });
@@ -748,6 +753,10 @@ test("the skills / offers and the ones a text asks for", () => {
   same(asks("/release now, then /a11y."), [["/release", 0, 8], ["/a11y", 19, 24]]);
   same(asks("/release /release"), [["/release", 0, 8]], "once");
   same(asks("ls /release/x, a/release and /releases, /report"), []);
+  const state = { info: { skills: "C:\\Users\\me\\.vramless\\skills" } }, ask = path => [{ skill: { id: "delegate", path } }];
+  assert.ok(VR.delegates(state, ask("c:/Users/me/.vramless/skills/delegate/SKILL.md")), "the app's own leads helpers");
+  for (const none of [undefined, [], ask("C:\\Users\\me\\.agents\\skills\\delegate\\SKILL.md"), [{ skill: { id: "release", path: "C:/Users/me/.vramless/skills/release/SKILL.md" } }]]) assert.ok(!VR.delegates(state, none), JSON.stringify(none));
+  assert.ok(!VR.delegates({}, ask("/p/delegate/SKILL.md")), "before the app said where its own are");
   assert.equal(VR.skillName("  Notes de Publi\u00e9e! v2 "), "notes-de-publiee-v2");
   assert.equal(VR.skillName("!?"), "");
   same(VR.userMsg("m", { text: "/release", skills: [{ id: "release" }] }).skills, ["release"]);

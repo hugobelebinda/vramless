@@ -157,6 +157,14 @@
     const list = (await api.oc(`/session/${t.id}/message`, "?limit=200&order=desc")).data; // newest first
     t.msgs = list.map(mapMsg).filter(Boolean).reverse();
     t.syncedAt = Date.now(); // events older than this are already in the fetch
+    askModels(t);
+  };
+  // What its subagents run on, for those whose beginning this page didn't see.
+  const askModels = async t => {
+    const unknown = VR.agentsOf(S, t).filter(a => a.child && S.runsOn[a.child] === undefined);
+    if (!unknown.length) return;
+    for (const a of unknown) S.runsOn[a.child] = null; // asked once
+    try { for (const s of (await api.oc("/session", q(dirOf(t)) + `&parentID=${t.id}&limit=100&order=desc`)).data || []) S.runsOn[s.id] = s.model || null; VR.set({}); } catch { for (const a of unknown) delete S.runsOn[a.child]; }
   };
 
   // opencode answers about a new folder before it has read its settings: at first nothing, then only the
@@ -286,6 +294,23 @@
     }
     return true;
   };
+  // A message with /delegate needs a model for the helpers, and an opencode that has it: it starts again with a new one
+  // as soon as no task works.
+  const helperThere = async folder => {
+    const want = S.prefs.helper;
+    for (let i = 0; i < 40; i++) {
+      try { const a = ((await api.oc("/agent", q(folder))).data || []).find(a => a.id === "helper"); if (a && a.model && a.model.providerID === want.providerID && a.model.id === want.id) return true; } catch { /* it is starting */ }
+      await new Promise(r => setTimeout(r, 400));
+    }
+    return false;
+  };
+  const leads = async (skills, model, folder, box, say = () => {}) => {
+    if (!VR.delegates(S, skills)) return;
+    if (VR.agyModel(model)) throw new Error("Antigravity can't lead helpers. Start a new task with another model for /delegate.");
+    if (!S.prefs.helper) { VR.openDialog("helper", { box }); throw new Error("Choose a model for your helpers first."); }
+    say("Getting your helpers ready");
+    if (!await helperThere(folder)) throw new Error("Your helpers aren't ready: opencode takes their model once no other task works. Try again then.");
+  };
   VR.starting = 0; // the messages on their way: the page isn't left before they are out
   const outFirst = send => async (...a) => { VR.starting++; try { return await send(...a); } finally { VR.starting--; } };
   // The task is on the screen at once, and says what it waits for.
@@ -305,6 +330,7 @@
       // Never without one: opencode would pick a model it hosts, and the code would leave this computer.
       if (!chosen) throw new Error(!S.prefs.no_gpu && VR.expectsOwn(S.setup) ? "Your models aren't there yet. Try again in a moment, or choose another model." : "Choose a model first, or set up your GPU.");
       within(chosen);
+      await leads(more.skills, chosen, folder, "new", say);
       const agent = S.newAgent, model = withEffort(chosen, S.prefs.effort), own = {};
       let directory = folder;
       if (!S.prefs.inplace && isRepo) {
@@ -375,6 +401,7 @@
   VR.sendPrompt = outFirst(async (t, text, more) => {
     if (S.prefs.no_gpu && !VR.byAgy(t) && t.model && t.model.providerID === "vramless" && !VR.replan(S, t)) { const e = new Error("This task's model needs your GPU. Start a new task to go on with another."); fail(e); throw e; }
     within(VR.replan(S, t) || t.model || S.defaultModel);
+    try { await leads(more && more.skills, VR.byAgy(t) ? { providerID: "antigravity" } : null, dirOf(t), t.id); } catch (e) { if (!S.dialog) fail(e); throw e; }
     t.error = null;
     if (t.revert) { t.msgs = VR.shownMsgs(t); t.revert = null; } // the message takes the place of what was undone
     if (VR.isSettled(S, t)) VR.settle(t, false); // it goes on
@@ -418,10 +445,11 @@
   };
 
   // ---- skills
-  // opencode knows them a moment after it first sees a folder: until then its list is empty.
+  // opencode knows them a moment after it first sees a folder: until then its list is empty, or has only its own.
+  // The app's is always there in the end, or one of the person's with its name.
   const loadSkills = async folder => {
     for (let i = 0; folder && i < 5; i++) {
-      try { const list = (await api.oc("/skill", q(folder))).data || []; if (list.length) { S.skills[folder] = VR.ownSkills(list); break; } } catch { break; }
+      try { const list = (await api.oc("/skill", q(folder))).data || []; if (list.length) S.skills[folder] = VR.ownSkills(list); if (list.some(s => s.id === "delegate")) break; } catch { break; }
       await new Promise(r => setTimeout(r, 400));
     }
     return S.skills[folder] || [];
@@ -467,6 +495,7 @@
   // ---- "@", "/", "#" and pictures
   const boxOf = key => document.querySelector(`[data-key="box-${CSS.escape(key)}"]`);
   const caretAt = (el, caret) => { if (el) { el.focus(); el.setSelectionRange(caret, caret); } };
+  VR.focusBox = key => focusBox(key, (S.drafts[key] || "").length);
   const focusBox = (key, caret) => requestAnimationFrame(() => requestAnimationFrame(() => caretAt(boxOf(key), caret)));
   let asks = 0;
   VR.lookFor = async (key, el) => {

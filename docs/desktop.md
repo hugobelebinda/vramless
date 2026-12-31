@@ -51,6 +51,8 @@ A skill is a page of instructions, such as how your project writes release notes
 
 **Skills** in the sidebar lists the ones you have. The skills you made for Claude Code, Codex or opencode are there already. **New skill** writes one, and **Add a folder** copies one you downloaded, or all those of a repository. Both go to `~/.agents/skills` and work in every project. A project's own skills are in its `.claude/skills`, `.opencode/skills` or `.agents/skills`.
 
+One skill comes with Vramless: **delegate**. Start a message with `/delegate`, and the task's model plans the work, gives the pieces to helpers and reviews what they did. See [Let one model lead and another work](own-models.md#let-one-model-lead-and-another-work). If you already have a skill with that name, yours is used.
+
 An agent follows what a skill says, so read one from the internet before you add it.
 
 ## Your GPU

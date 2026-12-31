@@ -78,6 +78,7 @@ button.tool:hover > svg:first-child, button.tool[aria-expanded="true"] > svg:fir
 .first section { margin-top: 20px; font-size: var(--sm); } .first .list { margin-top: 12px; font-size: var(--text); text-align: left; }
 .dock > .err { margin-bottom: 8px; text-align: center; }
 .pick { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 40px; padding: 6px 14px; color: var(--muted); }
+.pick small { display: block; font-size: var(--xs); color: var(--faint); }
 .pick:hover { background: var(--hover); color: var(--ink); }
 
 /* right panel */

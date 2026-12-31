@@ -380,7 +380,7 @@ func (s *server) appRoutes() map[string]appRoute {
 
 func (s *server) infoHandler(w http.ResponseWriter, r *http.Request) {
 	away := remote.GuestOf(r.Context()) != "" // the command is the window's own computer's
-	v := map[string]any{"version": s.version, "opencode": "", "home": homeDir(), "copies": s.copiesDir(), "command": away || s.command == nil || s.command.Installed()}
+	v := map[string]any{"version": s.version, "opencode": "", "home": homeDir(), "copies": s.copiesDir(), "skills": skillsOf(s.prefs.dir), "command": away || s.command == nil || s.command.Installed()}
 	if s.opencode != nil {
 		v["opencode"] = s.opencode.get().Version
 	}

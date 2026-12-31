@@ -215,6 +215,10 @@ func Run(ctx context.Context, o Options) error {
 	}
 	defer me.forget(o.Dir)
 	prefs := newPrefsStore(filepath.Join(o.Dir, "app.json"))
+	skills := skillsOf(o.Dir)
+	if err := writeSkills(skills); err != nil {
+		o.Logger.Warn("the app's own skills aren't there", slog.String("error", err.Error()))
+	}
 	environ := func(ctx context.Context) []string {
 		// The model server may run with another context by now. One on another computer
 		// is asked later: that computer may be off, and opencode can start meanwhile.
@@ -222,7 +226,11 @@ func Run(ctx context.Context, o Options) error {
 		if err != nil {
 			return o.Environ(ctx) // the interface says what is wrong with the file
 		}
-		return withModels(o.Environ(ctx), p, door{url: "http://" + hostPort + modelPath, key: modelKey})
+		with := withModels(o.Environ(ctx), p, door{url: "http://" + hostPort + modelPath, key: modelKey})
+		if hasSkill(delegateSkill, homeDir(), p.Projects) {
+			return with
+		}
+		return withSkills(with, skills)
 	}
 	opencode := &keeper{find: o.FindOpencode, install: o.Install, environ: environ, log: o.Logger}
 	var handler *server

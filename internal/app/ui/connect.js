@@ -75,6 +75,16 @@
     actions: [button("No", () => VR.closeDialog(), false, d.busy), h("button", { class: "btn danger", disabled: d.busy || !t, onclick: go }, d.busy && h("span", { class: "spin" }), d.busy ? "Deleting" : "Yes, delete it")] };
   };
 
+  // "/delegate" with no model for the helpers. The message waits in its box.
+  dialogs.helper = d => {
+    const back = () => { VR.closeDialog("helper"); VR.set({ newError: null }); VR.focusBox(d.box); };
+    const pick = VR.pickModel(async m => { await VR.setPref({ helper: m }); if (S.prefs.helper) back(); });
+    return { title: "Choose a model for your helpers", body: [say("Your task's model plans the work and reviews it. Helpers write the code, on the model you choose here. It can be one on your own hardware."),
+      h("div", { class: "list models grouped", "data-scroll": "helper" }, VR.modelOptions(null, false).map((o, i, all) => [VR.groupHead(o, all[i - 1]), h("button", { class: "pick", onclick: () => pick(o.id) }, h("span", { class: "grow" }, o.name, o.sub && h("small", {}, o.sub)), VR.modelLogo(o.logo || "", 16))])),
+      h("p", { class: "note" }, "You can change it in Settings, under Agents.")],
+    actions: button("Not now", back) };
+  };
+
   // The day costs more than the person wanted. Nothing goes on until they say so.
   dialogs.limit = d => {
     const l = VR.limitOf(S);

@@ -55,4 +55,12 @@ Vramless doesn't start, stop or install the server, and a server that asks for a
 
 In **Settings**, under **Agents**, choose a model for **Helpers**. The model of your task can then hand well-defined work to it, and check what comes back. For example, Claude leads, and a model on your own graphics card does the edits.
 
-The task's model decides when to use a helper. To be sure, ask for it: "give the edits to a helper". The box at the top right of the task shows each one.
+The task's model decides when to use a helper. To be sure, start your message with `/delegate`:
+
+```
+/delegate Add a dark theme to the settings page
+```
+
+The task's model then plans the work and splits it, the helpers write the code, and the task's model reads what they changed, runs the checks and sends back what is wrong. If you haven't chosen a model for Helpers yet, the app asks for it.
+
+The box at the top right of the task shows each helper and its model. Press one to see its work.
