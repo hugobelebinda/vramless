@@ -14,7 +14,7 @@ path: /install/
     <div class="card mac"><div class="kicker">macOS 12 or later</div><h2 class="h3">Mac</h2><p>For Apple silicon and Intel. Paste this in Terminal. It needs <a href="https://brew.sh">Homebrew</a>.</p>
       <div class="cmd"><span class="p">$</span> brew install momoelbn/tap/vramless</div>
       <p class="small"><strong>No Homebrew?</strong> Take the <a href="https://github.com/momoElbn/vramless/releases/latest/download/Vramless-macOS.dmg">disk image</a> and drag Vramless to Applications. macOS blocks it the first time, since Apple hasn't checked it: press <strong>Done</strong>, then open System Settings, Privacy &amp; Security, and press <strong>Open Anyway</strong>.</p></div>
-    <div class="card"><div class="kicker">Windows 11</div><h2 class="h3">Windows</h2><p>It installs for you alone, without administrator rights. <a href="https://github.com/momoElbn/vramless/releases/latest/download/Vramless-Windows-arm64-Setup.exe">For Windows on Arm</a></p><div class="actions"><a class="btn" href="https://github.com/momoElbn/vramless/releases/latest/download/Vramless-Windows-x64-Setup.exe">Download for Windows</a></div></div>
+    <div class="card"><div class="kicker">Windows 11</div><h2 class="h3">Windows</h2><p>It installs for you alone, without administrator rights. <a href="https://github.com/momoElbn/vramless/releases/latest/download/Vramless-Windows-arm64-Setup.exe">For Windows on Arm</a>. <a href="#windows">With Scoop</a>, you get the app too.</p><div class="actions"><a class="btn" href="https://github.com/momoElbn/vramless/releases/latest/download/Vramless-Windows-x64-Setup.exe">Download for Windows</a></div></div>
     <div class="card"><div class="kicker">Debian, Ubuntu, Fedora</div><h2 class="h3">Linux</h2><p>The button is for Debian and Ubuntu. For Fedora, take the <a href="https://github.com/momoElbn/vramless/releases/latest/download/Vramless-Linux-amd64.rpm">.rpm</a>. For Arm: <a href="https://github.com/momoElbn/vramless/releases/latest/download/Vramless-Linux-arm64.deb">.deb</a>, <a href="https://github.com/momoElbn/vramless/releases/latest/download/Vramless-Linux-arm64.rpm">.rpm</a></p><div class="actions"><a class="btn" href="https://github.com/momoElbn/vramless/releases/latest/download/Vramless-Linux-amd64.deb">Download the .deb</a></div></div>
   </div>
   <p class="source"><strong>On Windows,</strong> SmartScreen may warn about an app it doesn't know yet: press <strong>More info</strong>, then <strong>Run anyway</strong>. You do this once. <code>checksums.txt</code> in each <a href="https://github.com/momoElbn/vramless/releases">release</a> has the SHA-256 of every download.</p>
@@ -50,11 +50,11 @@ path: /install/
 
 <section class="wrap prose narrow reveal">
   <h2 id="windows">On Windows 11.</h2>
-  <p class="small">In PowerShell, with Scoop. Then <code>vramless init</code> and <code>vramless up</code>, as above. The gateway runs as a Scheduled Task of your own account and needs no administrator rights.</p>
-  <div class="cmd"><span class="c"># install</span>
+  <p class="small">In PowerShell, with <a href="https://scoop.sh">Scoop</a>. It installs the app, which is then in the Start menu, and the command. In a terminal, go on with <code>vramless init</code> and <code>vramless up</code>, as above. The gateway runs as a Scheduled Task of your own account and needs no administrator rights.</p>
+  <div class="cmd"><span class="c"># install the app and the command</span>
 <span class="p">$</span> scoop bucket add vramless https://github.com/momoElbn/scoop-bucket
 <span class="p">$</span> scoop install vramless
-<span class="c"># then, as above</span>
+<span class="c"># in a terminal, as above</span>
 <span class="p">$</span> vramless init
 <span class="p">$</span> vramless up</div>
   <p class="small">No Scoop? Use the setup program above, or download the <code>windows_amd64</code> or <code>windows_arm64</code> zip from the <a href="https://github.com/momoElbn/vramless/releases">releases page</a>, check it against <code>checksums.txt</code>, unzip it into a folder of its own and put that folder on your PATH. Keep the <code>linux-amd64</code> folder next to <code>vramless.exe</code>.</p>

@@ -94,7 +94,7 @@ vramless up
   <img src="docs/assets/hero.png" alt="The plan that vramless up --dry-run prints: the model, the plan agent and the fallback, ready to start." width="760">
 </p>
 
-On Windows, install it with the setup program above, or with [Scoop](docs/install.md#windows-11-with-scoop). The command needs AWS credentials on your computer, from the app's sign-in or `aws login`.
+On Windows, install it with the setup program above, or with [Scoop](docs/install.md#windows-11-with-scoop), which also installs the app. The command needs AWS credentials on your computer, from the app's sign-in or `aws login`.
 
 `init` checks your account, then asks for the region, the GPU tier and the model, once. `up` shows what AWS will bill and asks before it creates anything, then opens opencode.
 
