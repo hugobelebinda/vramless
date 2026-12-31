@@ -308,6 +308,18 @@
   const sending = t => ({ project: VR.base(t.folder), title: "New task",
     body: h("div", { class: "chat", ondrop: drop("next") }, h("aside", { class: "glance none" }), flow(t), h("div", { class: "dock" }, ask(t), box(null, "next", "Ask for a change", null, [h("span", { class: "grow" })]))) });
 
+  // Where a new task can go: the projects of this computer, and of the others that are there.
+  const places = home => {
+    const all = VR.machines(S), mine = c => S.projects.map(x => ({ id: x, name: VR.base(x), sub: VR.shortPath(x, home), group: c && c.name }));
+    if (!all.length) return mine();
+    return all.flatMap(c => c.shown ? mine(c) : ((S.others[c.id] || {}).projects || []).map(x => ({ id: "at|" + c.id + "|" + x, name: VR.base(x), sub: VR.shortPath(x, S.others[c.id].home), group: c.name })));
+  };
+  const pickPlace = id => {
+    const [at, computer, ...path] = id.split("|");
+    if (at !== "at" || S.projects.includes(id)) return VR.openNew(id);
+    VR.goTo(computer, { project: path.join("|"), carry: { text: S.drafts.new || "", pics: S.pics.new || [] } }); // what is written goes along
+  };
+
   VR.views.new = () => {
     if (S.sending) return sending(S.sending);
     // The box is where a task has it, so that it does not move down when the task begins.
@@ -318,6 +330,6 @@
     return page(
       issues.length > 0 && h("section", {}, h("p", { class: "faint" }, "Start from an issue, or describe a change below"), h("div", { class: "list" }, issues.map(i => h("button", { class: "pick", disabled: S.busy === "issue", onclick: () => VR.fromIssue(i) }, I("issue", 14), h("span", { class: "grow cut" }, i.title), h("span", { class: "faint" }, `${i.repo.split("/")[1]} #${i.n}`))))),
       [VR.needsOpencode(), S.newError && h("p", { class: "err" }, S.newError), box(null, "new", "Describe a change or a bug", (v, more) => VR.sendNewTask(v, folder, null, more), [
-        h("span", { class: "grow" }), VR.menu({ key: "project", label: "Project", icon: "folder", bare: true, value: folder, options: S.projects.map(x => ({ id: x, name: VR.base(x), sub: VR.shortPath(x, home) })), pick: VR.openNew })])]);
+        h("span", { class: "grow" }), VR.menu({ key: "project", label: "Project", icon: "folder", bare: true, value: folder, options: places(home), pick: pickPlace })])]);
   };
 })();

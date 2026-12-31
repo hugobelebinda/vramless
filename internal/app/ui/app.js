@@ -208,11 +208,12 @@
     shown = null;
     let view = S.view === "task" && !S.tasks[S.open] ? "new" : S.view;
     if ((S.ocDown || (view === "task" && !VR.ocReady())) && ["task", "new"].includes(view)) view = "down"; // opencode doesn't answer
-    if (VR.isAway(S) && view !== "settings") view = "away";
+    if (S.going) view = "going";
+    else if (VR.isAway(S) && view !== "settings") view = "away";
     const v = VR.views[view]();
     if (FULL.includes(view)) morph(app, h("div", { id: "app" }, v.body));
     else {
-      const folder = ["task", "new", "github"].includes(view) && (view === "task" ? VR.dirOf(S.tasks[S.open]) : S.project);
+      const far = VR.hostNow(S), folder = ["task", "new", "github"].includes(view) && (view === "task" ? VR.dirOf(S.tasks[S.open]) : S.project);
       const shell = folder && ((view === "task" && VR.projectOf(S, S.tasks[S.open])) || folder); // the project's, not the task's copy
       const side = VR.sidebar();
       if (!S.side) side.style.display = "none"; // still there, so that the rest keeps its place
@@ -220,6 +221,7 @@
         h("main", { class: "main" },
           h("header", { class: "head" },
             VR.iconBtn("panel-left", S.side ? "Hide the sidebar" : "Show the sidebar", () => VR.set({ side: !S.side })),
+            far && [h("span", { class: "crumb up far", title: "Everything on this page is on " + far.name }, I("monitor", 14), far.name), h("span", { class: "sep", "aria-hidden": "true" }, "/")],
             v.project && [h("span", { class: "crumb up" }, v.project), h("span", { class: "sep", "aria-hidden": "true" }, "/")],
             h("span", { class: "crumb cut" }, v.title), v.mark,
             h("span", { class: "grow" }), v.actions,

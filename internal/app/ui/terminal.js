@@ -2,6 +2,8 @@
 (() => {
   const S = VR.state, h = VR.h, I = VR.icon, api = VR.api;
   const shells = new Map(); // folder -> {term, fit, el, ws, id}
+  VR.shells = () => Object.fromEntries([...shells].filter(([, s]) => s.id).map(([folder, s]) => [folder, s.id]));
+  VR.oldShells = {}; // folder -> the shell that was open here before the window went to another computer
   const size = s => ({ size: { rows: s.term.rows, cols: s.term.cols } });
 
   async function open(folder) {
@@ -20,7 +22,10 @@
     const query = api.dirQuery(folder);
     try {
       // The shell doesn't need the password of the opencode that runs it.
-      s.id = (await api.ocPost("/pty" + query, { cwd: folder, env: { OPENCODE_SERVER_PASSWORD: "" } })).data.id;
+      const start = async () => { s.id = (await api.ocPost("/pty" + query, { cwd: folder, env: { OPENCODE_SERVER_PASSWORD: "" } })).data.id; };
+      let old = VR.oldShells[folder]; // it went on meanwhile, with what runs in it
+      delete VR.oldShells[folder];
+      if (old) s.id = old; else await start();
       const end = () => { // the shell ended
         shells.delete(folder);
         s.el.remove();
@@ -36,6 +41,7 @@
         // On another computer the shell goes on when the line drops: once it is back, so is the shell. One that ended refuses.
         s.ws.onclose = async e => {
           if (there) tries = 0;
+          else if (old) { old = null; try { await start(); } catch { return end(); } return join(); } // it ended
           if (e.wasClean || !VR.hostNow(S) || ++tries > 5) return end();
           await new Promise(r => setTimeout(r, 500));
           await VR.lineDown();

@@ -14,22 +14,88 @@
     if (VR.shown == null) VR.shown = hosts.active; // for as long as the page is there
     else if (VR.shown !== hosts.active) return location.reload(); // chosen in another window
     VR.set({ hosts });
-  };
-  const useComputer = async id => {
-    try { await api.useHost(id); } catch (e) { return VR.toast(e.message); }
-    location.reload(); // everything on the page is the other computer's
+    lookAtOthers();
   };
   VR.lookAtHosts = () => loadHosts(true);
-  VR.computerMenu = () => S.hosts && S.hosts.hosts.length > 0 && h("div", { class: "computer" }, VR.menu({ key: "computer", label: "Computer", icon: "monitor", left: true, value: S.hosts.active, open: VR.lookAtHosts,
-    options: [{ id: "", name: S.hosts.name, sub: "This computer" }, ...S.hosts.hosts.map(c => ({ id: c.id, name: c.name, sub: VR.lineSays(c) }))], pick: id => id !== S.hosts.active && useComputer(id) }));
+
+  // ---- the projects and tasks of the computers that the window doesn't show (D85), each asked on its own:
+  // one that is off holds up no other.
+  const looks = {}, missed = {}; // by the computer's id: when it is asked again, and how often it didn't answer
+  const look = async id => {
+    clearTimeout(looks[id]);
+    looks[id] = 1; // under way
+    const listed = () => VR.machines(S).find(c => c.id === id && !c.shown);
+    let v;
+    try { v = { state: "connected", ...await api.others(id) }; } catch { v = { state: "connecting" }; }
+    const c = listed(), was = S.others[id];
+    if (!c) { delete looks[id]; if (!VR.machines(S).some(c => c.id === id)) delete S.others[id]; return; }
+    missed[id] = v.state === "connecting" ? (missed[id] || 0) + 1 : 0;
+    if (missed[id] !== 1 || !was) { // one answer that is missing says nothing yet
+      const now = v.state === "connected" ? v : { state: v.state, projects: [], tasks: [] };
+      for (const { task, what } of VR.newsFrom(was, now)) VR.tell(VR.titleOf(task), `${what} on ${c.name}`);
+      S.others[id] = now;
+      if (JSON.stringify(was) !== JSON.stringify(now)) VR.set({});
+    }
+    looks[id] = setTimeout(look, document.hidden ? 20000 : v.state === "connected" || missed[id] === 1 ? 4000 : 15000, id);
+  };
+  const lookAtOthers = now => { for (const c of VR.machines(S)) if (!c.shown && (!looks[c.id] || (now && looks[c.id] !== 1))) look(c.id); };
+  addEventListener("focus", () => lookAtOthers(true));
+
+  // ---- from one computer to the other. The page is loaded again, since everything on it is the other
+  // one's. What the person was writing, their terminals and the sidebar outlive that, in the window's own storage.
+  const STORE = "vramless";
+  const store = v => { try { sessionStorage.setItem(STORE, JSON.stringify(v)); return true; } catch { return false; } };
+  let kept = {}; // by computer: {drafts, pics, picked, term, shells}
+  try { const v = JSON.parse(sessionStorage.getItem(STORE)); if (v) { kept = v.kept; Object.assign(S, v.page); } } catch { /* nothing is kept */ }
+  sessionStorage.removeItem(STORE);
+  const save = to => {
+    if (VR.shown == null || !S.hosts) return true;
+    kept[VR.shown] = { drafts: S.drafts, pics: S.pics, picked: S.picked, term: S.term, shells: VR.shells() };
+    const others = S.read ? { ...S.others, [VR.shown]: VR.glimpses(S) } : S.others;
+    const page = { folded: S.folded, side: S.side, others, hosts: to ? { ...S.hosts, active: to.id, state: "connecting" } : S.hosts, going: to ? to.what : null };
+    if (store({ kept, page })) return true;
+    const light = Object.fromEntries(Object.entries(kept).map(([id, k]) => [id, { ...k, pics: {} }])); // too many pictures
+    if (page.going && page.going.carry) page.going = { ...page.going, carry: { ...page.going.carry, pics: [] } };
+    store({ kept: light, page });
+    return false;
+  };
+  let leaving = false;
+  addEventListener("pagehide", () => { if (!leaving) save(); });
+  // The computer is known: what was kept of it is there again.
+  VR.unpack = () => {
+    const k = kept[VR.shown];
+    if (!k) return;
+    Object.assign(S, { drafts: k.drafts, pics: k.pics, picked: k.picked, term: k.term });
+    VR.oldShells = k.shells;
+  };
+  // Shows a task, a project or just the computer: what is {task, title, project}, {project}, {add} or {}.
+  VR.goTo = async (id, what = {}) => {
+    if (S.going) return;
+    if (!S.hosts || id === S.hosts.active) return VR.arrive(what);
+    const c = VR.machines(S).find(c => c.id === id) || { name: "" };
+    what = { ...what, name: c.name };
+    VR.set({ going: what, menu: null, dialog: null });
+    for (let i = 0; VR.starting > 0; i++) { // a message is on its way: it goes out first
+      if (i === 300) { VR.set({ going: null }); return VR.toast("Your message is still on its way. Try again in a moment."); }
+      await new Promise(r => setTimeout(r, 100));
+    }
+    try { await api.useHost(id); } catch (e) { VR.set({ going: null }); return VR.toast(e.message); }
+    if (what.carry) for (const box of [S.drafts, S.pics, S.picked]) delete box.new; // it goes along
+    leaving = true;
+    save({ id, what });
+    location.reload();
+  };
+  const useComputer = id => VR.goTo(id);
+  VR.views.going = () => ({ title: S.going.title || (S.going.project ? "New task" : S.going.name), project: S.going.title && VR.base(S.going.project), body: h("div", { class: "body" }, h("div", { class: "start slow" }, h("div", { class: "row middle" }, h("span", { class: "spin" })))) });
 
   // ---- the line. While it is down the agents go on: the page waits, and then reads everything again.
   let waiting = null;
   const wait = async () => {
-    for (;;) {
+    for (let i = 0; ; i++) {
       await loadHosts();
       if (!VR.isAway(S)) return;
-      await new Promise(r => setTimeout(r, 1000));
+      if (i === 20) VR.set({ going: null }); // it takes long: the page says so
+      await new Promise(r => setTimeout(r, i < 20 ? 100 : 1000)); // mostly the line is there at once
     }
   };
   // A call found the line down.
@@ -119,7 +185,7 @@
   // Paired: work with its model from here, or go there.
   dialogs.paired = d => ({ icon: I("monitor", 26), title: d.fresh ? `${d.name} is connected` : `Use ${d.name}`, body: h("div", { class: "list" },
     !VR.hostNow(S) && line("Use its model here", `Your projects, agents and terminal stay on this computer, and the model on ${d.name} answers`, h("button", { class: "btn", onclick: () => { VR.closeDialog("paired"); useModel(d.id); } }, "Use its model")),
-    line("Work there", `The window shows the projects, tasks and terminal of ${d.name}`, h("button", { class: "btn", onclick: () => useComputer(d.id) }, "Open"))),
+    line("Work there", `Its projects are in the sidebar, under ${d.name}. Its own agents, terminal and models do the work`, h("button", { class: "btn", onclick: () => useComputer(d.id) }, "Open"))),
   actions: button("Not now", () => VR.closeDialog()) });
   // Its only model server at once, or the choice between them.
   const useModel = async id => {
@@ -135,7 +201,7 @@
     actions: [button("Cancel", () => VR.closeDialog()), button("Remove", async () => {
       if (d.guest) { if (await change({ remove: d.id })) VR.closeDialog("unpair"); return; }
       const shown = d.id === S.hosts.active;
-      try { VR.set({ hosts: await api.dropHost(d.id) }); } catch (e) { return put({ error: e.message }); }
+      try { VR.set({ hosts: await api.dropHost(d.id) }); delete S.others[d.id]; } catch (e) { return put({ error: e.message }); }
       if (shown) return location.reload();
       if (!VR.hostNow(S) && (S.prefs.local || {}).computer === d.id) VR.localGone(); // the server gave it up already
       VR.closeDialog("unpair");

@@ -75,7 +75,7 @@ Windows may warn about an app it doesn't know yet: [what to press](docs/install.
 - **Plan with one model, build with another.** Plan and Build each have their own. A strong model can also [hand work to a helper](docs/own-models.md#let-one-model-lead-and-another-work), such as the one on your graphics card.
 - **Your skills work here.** The ones you made for Claude Code, Codex or opencode are there already. Type `/` to use one, `@` to name a file and `#` to name a pull request.
 - **Your GPU in the corner.** Start, stop, today's cost, and a limit for each day.
-- **Work with two computers.** Use the model on your desktop for the projects on your laptop, or keep everything on the desktop and [open its window on your laptop](docs/other-computers.md).
+- **Work with two computers.** One sidebar has the projects of [all your computers](docs/other-computers.md), and each task runs where its project is. Or use the model on your desktop for the projects on your laptop. No account needed.
 - **Share a GPU.** One holds up to [10 people](bench/results/team-capacity-2026-12-24.json), and the app finds your team when you sign in to AWS.
 
 [The desktop app](docs/desktop.md) explains all of it.
