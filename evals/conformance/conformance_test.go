@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -72,6 +73,29 @@ func TestCases(t *testing.T) {
 		if groups[g] == 0 {
 			t.Errorf("suite.json: no group %q", g)
 		}
+	}
+}
+
+func TestSmokeCases(t *testing.T) {
+	s, err := LoadSmoke(evals.Smoke)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(s.Cases) == 0 {
+		t.Fatal("no smoke cases")
+	}
+	groups := map[string]int{}
+	for _, c := range s.Cases {
+		groups[c.Group]++
+		if c.ToolChoice != "required" {
+			t.Errorf("%s: tool_choice %q, want required", c.ID, c.ToolChoice)
+		}
+		if c.Group != ValidJSON && c.Group != RightTool {
+			t.Errorf("%s: group %q, want valid-json or right-tool", c.ID, c.Group)
+		}
+	}
+	if groups[ValidJSON] == 0 {
+		t.Error("smoke has no valid-json case: the suite's all-of rule would fail")
 	}
 }
 
@@ -220,5 +244,47 @@ func TestRunServerErrors(t *testing.T) {
 	cancel()
 	if _, err := s.Run(ctx, &chat.Client{BaseURL: gone.URL, HTTP: http.DefaultClient}, Options{Timeout: time.Second}); err == nil {
 		t.Error("a run that was stopped gave a result")
+	}
+}
+
+// A server in trouble is waited for, and its trouble isn't a result: the case
+// is sent again, and only the answer counts. A server that stays in trouble
+// stops the run.
+func TestRunWaitsForTheServer(t *testing.T) {
+	s := load(t)
+	s.Cases = []Case{find(t, s, "none-thanks")}
+	var mu sync.Mutex
+	seen := map[bool]int{} // requests by streamed or not
+	client := server(t, func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Stream bool `json:"stream"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		mu.Lock()
+		seen[req.Stream]++
+		first := seen[req.Stream] == 1
+		mu.Unlock()
+		if first {
+			http.Error(w, `{"error":{"message":"the GPU isn't ready","type":"server_error"}}`, http.StatusServiceUnavailable)
+			return
+		}
+		if req.Stream {
+			fmt.Fprint(w, `data: {"choices":[{"delta":{"content":"You're welcome."},"finish_reason":"stop"}]}`+"\n\ndata: [DONE]\n\n")
+			return
+		}
+		fmt.Fprint(w, `{"choices":[{"finish_reason":"stop","message":{"content":"You're welcome."}}]}`)
+	})
+	waits := 0
+	patience := chat.Patience{Waits: []time.Duration{time.Millisecond, time.Millisecond}, Waiting: func(error, time.Duration) { waits++ }}
+	got, err := s.Run(t.Context(), client, Options{MaxTokens: 100, Timeout: 2 * time.Second, Patience: patience})
+	if err != nil || got.Passed != 1 || len(got.Failures) != 0 || waits != 2 {
+		t.Errorf("%+v, %v, %d waits; want the case passed after a wait in each mode", got, err, waits)
+	}
+
+	always := server(t, func(w http.ResponseWriter, _ *http.Request) {
+		http.Error(w, "bad gateway", http.StatusBadGateway)
+	})
+	if got, err := s.Run(t.Context(), always, Options{MaxTokens: 100, Timeout: 2 * time.Second, Patience: patience}); err == nil {
+		t.Errorf("a server that stays in trouble gave a result: %+v", got)
 	}
 }

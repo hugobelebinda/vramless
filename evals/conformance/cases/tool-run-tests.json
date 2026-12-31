@@ -3,7 +3,7 @@
   "messages": [
     {
       "role": "user",
-      "content": "Run the Go tests of the cart package."
+      "content": "Run the Go tests of the cart package, in internal/cart."
     }
   ],
   "expect": [

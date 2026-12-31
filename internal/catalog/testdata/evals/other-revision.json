@@ -1,0 +1,10 @@
+{
+  "date": "2026-12-13",
+  "model": "big",
+  "hf_repo": "Example/Big-FP8",
+  "revision": "ffffffffffffffffffffffffffffffffffffffff",
+  "engine": "vllm",
+  "image": "vllm/vllm-openai:v1@sha256:abababababababababababababababababababababababababababababababab",
+  "suite_version": "suitefixture",
+  "pass": true
+}

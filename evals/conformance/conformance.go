@@ -64,6 +64,16 @@ type Set struct {
 
 // Load reads the cases and opencode's tools from the suite.
 func Load(fsys fs.FS) (*Set, error) {
+	return loadCases(fsys, "conformance/cases/*.json")
+}
+
+// LoadSmoke reads the CI cases: the same tools, and the files in
+// conformance/smoke.
+func LoadSmoke(fsys fs.FS) (*Set, error) {
+	return loadCases(fsys, "conformance/smoke/*.json")
+}
+
+func loadCases(fsys fs.FS, pattern string) (*Set, error) {
 	s := &Set{schemas: map[string]schema{}}
 	system, err := fs.ReadFile(fsys, "conformance/opencode/system.txt")
 	if err != nil {
@@ -93,7 +103,7 @@ func Load(fsys fs.FS) (*Set, error) {
 		return nil, fmt.Errorf("conformance: %w", err)
 	}
 
-	files, err := fs.Glob(fsys, "conformance/cases/*.json")
+	files, err := fs.Glob(fsys, pattern)
 	if err != nil {
 		return nil, fmt.Errorf("conformance: %w", err)
 	}
@@ -174,7 +184,7 @@ const (
 	reasonEmpty      = "empty answer"
 	reasonCutOff     = "cut off" // at the output limit
 	reasonMalformed  = "malformed answer"
-	reasonRefused    = "refused" // an HTTP error
+	reasonRefused    = "refused" // a 4xx
 	reasonTimeout    = "timeout"
 )
 
@@ -291,9 +301,13 @@ func (w Want) fits(c call) bool {
 
 // Options are how the cases are sent.
 type Options struct {
-	Parallel  int // requests at a time
-	MaxTokens int
-	Timeout   time.Duration // of one request
+	Parallel    int // requests at a time
+	MaxTokens   int
+	Timeout     time.Duration // of one request
+	Temperature *float64      // nil: the server's default
+	// Patience is how long a server in trouble is waited for. Its trouble is
+	// never a result: the request is sent again, or the run stops.
+	Patience chat.Patience
 	// Done is told each request's end; nil for nobody.
 	Done func(id, mode, reason string)
 }
@@ -370,24 +384,34 @@ func (s *Set) Run(ctx context.Context, client *chat.Client, o Options) (evals.Co
 }
 
 // try sends one request. What the server answers, also an error, counts for or
-// against the model; err is no answer at all.
+// against the model; err is no answer, or a server that stayed in trouble
+// (chat.Retryable), which says nothing about the model.
 func (s *Set) try(ctx context.Context, client *chat.Client, c Case, stream bool, o Options) (reason, detail string, err error) {
-	one, cancel := context.WithTimeout(ctx, o.Timeout)
-	defer cancel()
-	a, err := client.Complete(one, chat.Request{
-		Messages: append([]chat.Message{{Role: "system", Content: s.system}}, c.Messages...),
-		Tools:    s.tools, ToolChoice: c.ToolChoice, MaxTokens: o.MaxTokens, Stream: stream,
+	var a chat.Answer
+	timedOut := false
+	err = o.Patience.Do(ctx, func() error {
+		one, cancel := context.WithTimeout(ctx, o.Timeout)
+		defer cancel()
+		var err error
+		a, err = client.Complete(one, chat.Request{
+			Messages: append([]chat.Message{{Role: "system", Content: s.system}}, c.Messages...),
+			Tools:    s.tools, ToolChoice: c.ToolChoice, Temperature: o.Temperature, MaxTokens: o.MaxTokens, Stream: stream,
+		})
+		timedOut = errors.Is(one.Err(), context.DeadlineExceeded) && ctx.Err() == nil
+		return err
 	})
 	var status *chat.StatusError
 	switch {
 	case err == nil:
 		reason, detail = s.check(c, a)
 		return reason, detail, nil
+	case chat.Retryable(err):
+		return "", "", err
 	case errors.As(err, &status):
 		return reasonRefused, status.Error(), nil
 	case errors.Is(err, chat.ErrMalformed):
 		return reasonMalformed, err.Error(), nil
-	case errors.Is(one.Err(), context.DeadlineExceeded) && ctx.Err() == nil:
+	case timedOut:
 		return reasonTimeout, o.Timeout.String(), nil
 	}
 	return "", "", err

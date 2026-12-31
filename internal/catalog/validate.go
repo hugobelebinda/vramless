@@ -1,6 +1,7 @@
 package catalog
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -39,13 +40,17 @@ func badEfforts(list []string) []string {
 //   - efforts are words of Efforts, each once;
 //   - every fallback exists, has a profile for ca, us or global, and
 //     exactly one is the default;
-//   - status stable needs a pinned revision and a results file
-//     <id>-<revision>-*.json in evalResults (evals/results/);
+//   - status stable needs a pinned revision and a passing results file
+//     for that revision and the current suite, named
+//     <id>-<revision>-*.json in evalResults (evals/results/), or a
+//     passing result whose covers names the id and whose build matches;
 //
 // plus the shape of each entry. evalResults may be nil only where the eval
 // files aren't available (an installed CLI); the stable-evidence check is
 // then skipped, and CI runs it instead (see the models package tests).
-func (c *Catalog) Validate(evalResults fs.FS) error {
+// suiteVersion is the current suite's hash; it is needed when evalResults
+// is not nil.
+func (c *Catalog) Validate(evalResults fs.FS, suiteVersion string) error {
 	var errs []error
 	add := func(format string, args ...any) { errs = append(errs, fmt.Errorf(format, args...)) }
 
@@ -97,12 +102,12 @@ func (c *Catalog) Validate(evalResults fs.FS) error {
 			add("model %q: listed twice", m.ID)
 		}
 		seen[m.ID] = true
-		errs = append(errs, m.validate(c, evalResults)...)
+		errs = append(errs, m.validate(c, evalResults, suiteVersion)...)
 	}
 	return errors.Join(errs...)
 }
 
-func (m Model) validate(c *Catalog, evalResults fs.FS) []error {
+func (m Model) validate(c *Catalog, evalResults fs.FS, suiteVersion string) []error {
 	var errs []error
 	add := func(format string, args ...any) {
 		errs = append(errs, fmt.Errorf("model %q: "+format, append([]any{m.ID}, args...)...))
@@ -197,18 +202,112 @@ func (m Model) validate(c *Catalog, evalResults fs.FS) []error {
 		if m.Revision == "" {
 			add("status stable needs a pinned revision")
 		} else if evalResults != nil && revisionRE.MatchString(m.Revision) { // an unpinned revision is reported above
-			pattern := m.ID + "-" + m.Revision + "-*.json"
-			matches, err := fs.Glob(evalResults, pattern)
-			if err != nil {
-				add("look for eval results: %w", err)
-			} else if len(matches) == 0 {
-				add("status stable needs evals/results/%s", pattern)
-			}
+			errs = append(errs, m.stableEvidence(c, evalResults, suiteVersion)...)
 		}
 	default:
 		add("status %q: want candidate or stable", m.Status)
 	}
 	return errs
+}
+
+// evalResult is the part of a result file the promotion check reads.
+type evalResult struct {
+	Model        string   `json:"model"`
+	Covers       []string `json:"covers"`
+	Revision     string   `json:"revision"`
+	SuiteVersion string   `json:"suite_version"`
+	Pass         bool     `json:"pass"`
+}
+
+// stableEvidence accepts status stable only with a passing result for this
+// revision and the current suite: the model's own file, or a result whose
+// covers names it and whose catalog entry is the same build.
+func (m Model) stableEvidence(c *Catalog, evalResults fs.FS, suiteVersion string) []error {
+	add := func(format string, args ...any) error {
+		return fmt.Errorf("model %q: "+format, append([]any{m.ID}, args...)...)
+	}
+	if suiteVersion == "" {
+		return []error{add("status stable needs the current suite version")}
+	}
+	pattern := m.ID + "-" + m.Revision + "-*.json"
+	names, err := fs.Glob(evalResults, "*.json")
+	if err != nil {
+		return []error{add("look for eval results: %w", err)}
+	}
+	own, err := fs.Glob(evalResults, pattern)
+	if err != nil {
+		return []error{add("look for eval results: %w", err)}
+	}
+
+	var sawOwn, sawCover, accepted bool
+	var why []error
+	for _, name := range names {
+		isOwn := slices.Contains(own, name)
+		r, err := readEvalResult(evalResults, name)
+		if err != nil {
+			if isOwn {
+				why = append(why, add("eval result %s: %w", name, err))
+			}
+			continue
+		}
+		isCover := slices.Contains(r.Covers, m.ID)
+		if !isOwn && !isCover {
+			continue
+		}
+		if isOwn {
+			sawOwn = true
+		}
+		if isCover {
+			sawCover = true
+			run, ok := c.Find(r.Model)
+			if !ok {
+				why = append(why, add("covers: result %s names model %q, which is not in the catalog", name, r.Model))
+				continue
+			}
+			if !sameBuild(run, m) {
+				why = append(why, add("covers: %s is not the same build as %s", r.Model, m.ID))
+				continue
+			}
+		}
+		switch {
+		case !r.Pass:
+			why = append(why, add("status stable needs a passing eval result, and %s has pass: false", name))
+		case r.Revision != m.Revision:
+			why = append(why, add("status stable needs a result of revision %s, and %s has %s", m.Revision, name, r.Revision))
+		case r.SuiteVersion != suiteVersion:
+			why = append(why, add("status stable needs suite version %s, and %s has %s", suiteVersion, name, r.SuiteVersion))
+		default:
+			accepted = true
+		}
+	}
+	if accepted {
+		return nil
+	}
+	if len(why) > 0 {
+		return why
+	}
+	if !sawOwn && !sawCover {
+		return []error{add("status stable needs evals/results/%s", pattern)}
+	}
+	return []error{add("status stable needs a passing eval result")}
+}
+
+func readEvalResult(fsys fs.FS, name string) (evalResult, error) {
+	data, err := fs.ReadFile(fsys, name)
+	if err != nil {
+		return evalResult{}, err
+	}
+	var r evalResult
+	if err := json.Unmarshal(data, &r); err != nil {
+		return evalResult{}, err
+	}
+	return r, nil
+}
+
+// sameBuild reports whether two catalog entries serve the same weights with
+// the same engine, image and files (PLAN.md, Phase 16: covers).
+func sameBuild(a, b Model) bool {
+	return a.HFRepo == b.HFRepo && a.Revision == b.Revision && a.EngineName() == b.EngineName() && a.Image == b.Image && slices.Equal(a.Files, b.Files)
 }
 
 // validateLlamaCpp checks what llama.cpp needs: the files to copy to the

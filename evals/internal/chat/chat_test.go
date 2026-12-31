@@ -1,13 +1,16 @@
 package chat
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 )
 
 func call(id, name, args string) ToolCall {
@@ -28,24 +31,67 @@ func TestReadStream(t *testing.T) {
 		usage  = `{"choices":[],"usage":{"prompt_tokens":40,"completion_tokens":12}}`
 		done   = `[DONE]`
 	)
-	got, err := readStream(strings.NewReader(": a comment\n\n" + sse(`{"choices":[{"delta":{"role":"assistant","content":"I'll "}}]}`,
-		`{"choices":[{"delta":{"content":"look."}}]}`, first, piece1, piece2, second, finish, usage, done)))
+	at := time.Now()
+	still := func() time.Time { return at }
+	got, err := readStream(strings.NewReader(": a comment\n\n"+sse(`{"choices":[{"delta":{"role":"assistant","content":"I'll "}}]}`,
+		`{"choices":[{"delta":{"content":"look."}}]}`, first, piece1, piece2, second, finish, usage, done)), at, still)
 	want := Answer{Text: "I'll look.", Calls: []ToolCall{call("a", "read", `{"path":"é"}`), call("b", "glob", "{}")},
 		Finish: "tool_calls", PromptTokens: 40, OutputTokens: 12}
 	if err != nil || !reflect.DeepEqual(got, want) {
 		t.Errorf("got %+v, %v\nwant %+v", got, err, want)
 	}
 
-	for name, body := range map[string]string{
-		"it stops early":         sse(first, piece1),
-		"an error inside":        sse(first, `{"error":{"message":"out of memory"}}`, done),
-		"not JSON":               sse("hello", done),
-		"a call without its ID":  sse(`{"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"name":"read","arguments":"{}"}}]}}]}`, done),
-		"a call that skips ones": sse(`{"choices":[{"delta":{"tool_calls":[{"index":3,"id":"a","function":{"name":"read"}}]}}]}`, done),
-		"nothing":                "",
+	for name, tc := range map[string]struct {
+		body string
+		want error
+	}{
+		"it stops early":         {sse(first, piece1), ErrBroken},
+		"nothing":                {"", ErrBroken},
+		"an error inside":        {sse(first, `{"error":{"message":"out of memory"}}`, done), ErrMalformed},
+		"not JSON":               {sse("hello", done), ErrMalformed},
+		"a call without its ID":  {sse(`{"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"name":"read","arguments":"{}"}}]}}]}`, done), ErrMalformed},
+		"a call that skips ones": {sse(`{"choices":[{"delta":{"tool_calls":[{"index":3,"id":"a","function":{"name":"read"}}]}}]}`, done), ErrMalformed},
 	} {
-		if _, err := readStream(strings.NewReader(body)); !errors.Is(err, ErrMalformed) {
-			t.Errorf("%s: err = %v, want %v", name, err, ErrMalformed)
+		if _, err := readStream(strings.NewReader(tc.body), at, still); !errors.Is(err, tc.want) {
+			t.Errorf("%s: err = %v, want %v", name, err, tc.want)
+		}
+	}
+}
+
+// A model that thinks for 2 s, then writes 40 tokens in 1 s.
+func TestStreamTimes(t *testing.T) {
+	piece := func(field string, tokens int) string {
+		return fmt.Sprintf(`{"choices":[{"delta":{%q:"x"}}],"usage":{"prompt_tokens":9,"completion_tokens":%d}}`, field, tokens)
+	}
+	for _, field := range []string{"reasoning", "reasoning_content", "content"} {
+		start := time.Now()
+		clock := []time.Duration{2 * time.Second, 2500 * time.Millisecond, 3 * time.Second}
+		now := func() time.Time {
+			d := clock[0]
+			clock = clock[1:]
+			return start.Add(d)
+		}
+		a, err := readStream(strings.NewReader(sse(`{"choices":[{"delta":{"role":"assistant","content":""}}]}`,
+			piece(field, 5), piece("content", 25), piece("content", 45), `{"choices":[{"delta":{},"finish_reason":"stop"}]}`, "[DONE]")), start, now)
+		if err != nil || a.TTFT != 2*time.Second || a.TokensPerS != 40 {
+			t.Errorf("%s: first token after %v, %v tokens/s, %v", field, a.TTFT, a.TokensPerS, err)
+		}
+	}
+}
+
+// The gateway may answer from its fallback while the GPU is cold.
+func TestCompleteRefusesAnotherBackend(t *testing.T) {
+	backend := ""
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("X-Vramless-Backend", backend)
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"content":"Hi."}}]}`))
+	}))
+	defer srv.Close()
+	c := Client{BaseURL: srv.URL, HTTP: srv.Client()}
+	for b, ok := range map[string]bool{"": true, "gpu": true, "bedrock": false, "openrouter": false, "api": false} {
+		backend = b
+		if _, err := c.Complete(t.Context(), Request{}); errors.Is(err, ErrBackend) == ok {
+			t.Errorf("answered by %q: err = %v", b, err)
 		}
 	}
 }
@@ -77,10 +123,11 @@ func TestComplete(t *testing.T) {
 	}
 
 	c.Key = "k"
-	if _, err := c.Complete(t.Context(), Request{Tools: []json.RawMessage{[]byte(`{"type":"function"}`)}, ToolChoice: "required"}); err != nil {
+	zero := 0.0
+	if _, err := c.Complete(t.Context(), Request{Tools: []json.RawMessage{[]byte(`{"type":"function"}`)}, ToolChoice: "required", Temperature: &zero}); err != nil {
 		t.Error(err)
 	}
-	if sent["auth"] != "Bearer k" || sent["tool_choice"] != "required" || len(sent["tools"].([]any)) != 1 {
+	if sent["auth"] != "Bearer k" || sent["tool_choice"] != "required" || sent["temperature"] != 0.0 || len(sent["tools"].([]any)) != 1 {
 		t.Errorf("sent %v", sent)
 	}
 
@@ -92,5 +139,104 @@ func TestComplete(t *testing.T) {
 	var refused *StatusError
 	if _, err := c.Complete(t.Context(), Request{}); !errors.As(err, &refused) || refused.Code != 404 || refused.Body != "no such model" {
 		t.Errorf("a refusal: err = %v", err)
+	}
+}
+
+// A server's or a network's trouble can be tried again; an answer the build
+// gave can't, because trying again would hide what it does.
+func TestRetryable(t *testing.T) {
+	const piece = `{"choices":[{"delta":{"content":"Hello"}}]}`
+	at := time.Now()
+	still := func() time.Time { return at }
+	stream := func(body string) error {
+		_, err := readStream(strings.NewReader(body), at, still)
+		return err
+	}
+	for name, tc := range map[string]struct {
+		err       error
+		retryable bool
+	}{
+		"503, the GPU isn't there":     {&StatusError{Code: 503}, true},
+		"502":                          {&StatusError{Code: 502}, true},
+		"429":                          {&StatusError{Code: 429}, true},
+		"408":                          {&StatusError{Code: 408}, true},
+		"400, a refusal":               {&StatusError{Code: 400}, false},
+		"404":                          {&StatusError{Code: 404}, false},
+		"cut off before [DONE]":        {stream(sse(piece)), true},
+		"the gateway's broken stream":  {stream(sse(piece, `{"error":{"message":"the backend's answer broke: EOF","type":"server_error","code":"stream_broken"}}`)), true},
+		"an engine error of 500":       {stream(sse(piece, `{"error":{"object":"error","message":"engine dead","type":"InternalServerError","code":500}}`)), true},
+		"an engine error of 400":       {stream(sse(piece, `{"error":{"object":"error","message":"bad tool call","type":"BadRequestError","code":400}}`)), false},
+		"a piece that isn't JSON":      {stream(sse(`{"choices":`)), false},
+		"a call without an ID":         {stream(sse(`{"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"name":"read","arguments":"{}"}}]}}]}`, `[DONE]`)), false},
+		"another backend":              {fmt.Errorf("chat: %w", ErrBackend), false},
+		"a timeout of the request":     {fmt.Errorf("chat: %w", context.DeadlineExceeded), false},
+		"the run was stopped":          {fmt.Errorf("chat: %w", context.Canceled), false},
+		"nothing answers at that port": {noAnswer(t), true},
+	} {
+		if got := Retryable(tc.err); got != tc.retryable {
+			t.Errorf("%s: Retryable(%v) = %v, want %v", name, tc.err, got, tc.retryable)
+		}
+	}
+}
+
+// noAnswer is the error of a request to a port nobody listens on.
+func noAnswer(t *testing.T) error {
+	t.Helper()
+	srv := httptest.NewServer(http.NotFoundHandler())
+	url := srv.URL
+	srv.Close()
+	c := &Client{BaseURL: url + "/v1", Model: "m", HTTP: &http.Client{}}
+	_, err := c.Complete(t.Context(), Request{Messages: []Message{{Role: "user", Content: "hi"}}})
+	if err == nil {
+		t.Fatal("a closed server answered")
+	}
+	return err
+}
+
+func TestPatience(t *testing.T) {
+	trouble := &StatusError{Code: http.StatusServiceUnavailable}
+	refusal := &StatusError{Code: http.StatusBadRequest}
+	for name, tc := range map[string]struct {
+		errs  []error // what each try returns; nil after the last
+		waits int
+		tries int
+		want  error
+	}{
+		"the server comes back":   {[]error{trouble, trouble}, 3, 3, nil},
+		"a refusal isn't retried": {[]error{refusal}, 3, 1, refusal},
+		"the waits run out":       {[]error{trouble, trouble, trouble, trouble}, 2, 3, trouble},
+		"it works at once":        {nil, 3, 1, nil},
+	} {
+		var told []time.Duration
+		p := Patience{Waits: make([]time.Duration, tc.waits), Waiting: func(err error, wait time.Duration) {
+			if !Retryable(err) {
+				t.Errorf("%s: told of a wait after %v", name, err)
+			}
+			told = append(told, wait)
+		}}
+		for i := range p.Waits {
+			p.Waits[i] = time.Duration(i+1) * time.Millisecond
+		}
+		tries := 0
+		err := p.Do(t.Context(), func() error {
+			tries++
+			if tries <= len(tc.errs) {
+				return tc.errs[tries-1]
+			}
+			return nil
+		})
+		if !errors.Is(err, tc.want) || tries != tc.tries || len(told) != tc.tries-1 {
+			t.Errorf("%s: %d tries, told of %v, err %v; want %d tries, err %v", name, tries, told, err, tc.tries, tc.want)
+		}
+	}
+}
+
+func TestPatienceStopsWithTheRun(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	p := Patience{Waits: []time.Duration{time.Hour}, Waiting: func(error, time.Duration) { cancel() }}
+	start := time.Now()
+	err := p.Do(ctx, func() error { return &StatusError{Code: http.StatusBadGateway} })
+	if !errors.Is(err, context.Canceled) || time.Since(start) > time.Minute {
+		t.Errorf("err = %v after %v, want the run's end at once", err, time.Since(start))
 	}
 }

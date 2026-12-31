@@ -3,7 +3,7 @@
   "messages": [
     {
       "role": "user",
-      "content": "Add a file internal/cart/doc.go with a package comment that says: Package cart adds up what a customer buys."
+      "content": "Add a new file internal/cart/doc.go (there is none yet) with a package comment that says: Package cart adds up what a customer buys."
     }
   ],
   "expect": [

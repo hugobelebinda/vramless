@@ -11,7 +11,9 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
+	"time"
 )
 
 // Client is one model on one server.
@@ -45,11 +47,16 @@ type Function struct {
 
 // Request is one turn.
 type Request struct {
-	Messages   []Message
-	Tools      []json.RawMessage
-	ToolChoice string // empty: the server's default, auto
-	MaxTokens  int
-	Stream     bool
+	Messages    []Message
+	Tools       []json.RawMessage
+	ToolChoice  string   // empty: the server's default, auto
+	Temperature *float64 // nil: the server's default
+	MaxTokens   int
+	Stream      bool
+	// CountPieces asks for the token count with every piece of a streamed
+	// answer, which vLLM knows (continuous_usage_stats): one piece can hold
+	// many tokens.
+	CountPieces bool
 }
 
 // Answer is what the model said.
@@ -59,6 +66,11 @@ type Answer struct {
 	Finish       string // finish_reason
 	PromptTokens int
 	OutputTokens int
+
+	// Of a streamed answer: the wait for its first token, reasoning included,
+	// and the tokens a second after it.
+	TTFT       time.Duration
+	TokensPerS float64
 }
 
 // StatusError is an answer that isn't 200.
@@ -69,8 +81,16 @@ type StatusError struct {
 
 func (e *StatusError) Error() string { return fmt.Sprintf("HTTP %d: %s", e.Code, e.Body) }
 
+// ErrBackend is an answer that Vramless's gateway didn't get from the GPU: the
+// score would be another model's.
+var ErrBackend = errors.New("the answer didn't come from the GPU")
+
 // ErrMalformed is an answer that doesn't follow the protocol.
 var ErrMalformed = errors.New("malformed answer")
+
+// ErrBroken is an answer that broke off: the stream stopped before its end, or
+// the server reported its own failure in it. It says nothing about the model.
+var ErrBroken = errors.New("the answer broke off")
 
 // Complete sends the request and reads the whole answer.
 func (c *Client) Complete(ctx context.Context, r Request) (Answer, error) {
@@ -81,8 +101,15 @@ func (c *Client) Complete(ctx context.Context, r Request) (Answer, error) {
 	if r.ToolChoice != "" {
 		fields["tool_choice"] = r.ToolChoice
 	}
+	if r.Temperature != nil {
+		fields["temperature"] = *r.Temperature
+	}
 	if r.Stream {
-		fields["stream"], fields["stream_options"] = true, map[string]any{"include_usage": true}
+		options := map[string]any{"include_usage": true}
+		if r.CountPieces {
+			options["continuous_usage_stats"] = true
+		}
+		fields["stream"], fields["stream_options"] = true, options
 	}
 	body, err := json.Marshal(fields)
 	if err != nil {
@@ -96,17 +123,21 @@ func (c *Client) Complete(ctx context.Context, r Request) (Answer, error) {
 	if c.Key != "" {
 		req.Header.Set("Authorization", "Bearer "+c.Key)
 	}
+	start := time.Now()
 	resp, err := c.HTTP.Do(req)
 	if err != nil {
 		return Answer{}, fmt.Errorf("chat: %w", err)
 	}
 	defer resp.Body.Close()
+	if b := resp.Header.Get("X-Vramless-Backend"); b != "" && b != "gpu" && b != "none" { // none: the gateway's own error
+		return Answer{}, fmt.Errorf("chat: %w: it came from %q", ErrBackend, b)
+	}
 	if resp.StatusCode != http.StatusOK {
 		b, _ := io.ReadAll(io.LimitReader(resp.Body, 2048))
 		return Answer{}, &StatusError{Code: resp.StatusCode, Body: strings.TrimSpace(string(b))}
 	}
 	if r.Stream {
-		return readStream(resp.Body)
+		return readStream(resp.Body, start, time.Now)
 	}
 	return readWhole(resp.Body)
 }
@@ -145,9 +176,11 @@ func readWhole(r io.Reader) (Answer, error) {
 
 // readStream puts the pieces of a streamed answer together: a call's ID and
 // name come once, its arguments in pieces, and its index says which call a
-// piece belongs to.
-func readStream(r io.Reader) (Answer, error) {
+// piece belongs to. The request was sent at start.
+func readStream(r io.Reader, start time.Time, now func() time.Time) (Answer, error) {
 	var a Answer
+	var first, last time.Time
+	atFirst := 0 // tokens in the first piece, and before it
 	var text strings.Builder
 	args := map[int]*strings.Builder{}
 	done := false
@@ -166,8 +199,10 @@ func readStream(r io.Reader) (Answer, error) {
 			Choices []struct {
 				Finish string `json:"finish_reason"`
 				Delta  struct {
-					Content   string `json:"content"`
-					ToolCalls []struct {
+					Content    string `json:"content"`
+					Reasoning  string `json:"reasoning"` // vLLM's name; reasoning_content is llama.cpp's
+					Reasoning2 string `json:"reasoning_content"`
+					ToolCalls  []struct {
 						Index    int      `json:"index"`
 						ID       string   `json:"id"`
 						Function Function `json:"function"`
@@ -181,12 +216,22 @@ func readStream(r io.Reader) (Answer, error) {
 			return a, fmt.Errorf("chat: %w: %w", ErrMalformed, err)
 		}
 		if len(chunk.Error) > 0 && string(chunk.Error) != "null" {
-			return a, fmt.Errorf("chat: %w: the stream ended in an error: %s", ErrMalformed, chunk.Error)
+			kind := ErrMalformed
+			if serverFailure(chunk.Error) {
+				kind = ErrBroken
+			}
+			return a, fmt.Errorf("chat: %w: the stream ended in an error: %s", kind, chunk.Error)
 		}
 		if chunk.Usage != nil {
 			a.PromptTokens, a.OutputTokens = chunk.Usage.Prompt, chunk.Usage.Completion
 		}
 		for _, c := range chunk.Choices {
+			if d := c.Delta; d.Content != "" || d.Reasoning != "" || d.Reasoning2 != "" || len(d.ToolCalls) > 0 {
+				last = now()
+				if first.IsZero() {
+					first, atFirst = last, max(1, a.OutputTokens)
+				}
+			}
 			text.WriteString(c.Delta.Content)
 			if c.Finish != "" {
 				a.Finish = c.Finish
@@ -210,14 +255,20 @@ func readStream(r io.Reader) (Answer, error) {
 		}
 	}
 	if err := sc.Err(); err != nil {
-		return a, fmt.Errorf("chat: %w", err)
+		return a, fmt.Errorf("chat: %w: %w", ErrBroken, err)
 	}
 	a.Text = text.String()
 	for i := range a.Calls {
 		a.Calls[i].Function.Arguments = args[i].String()
 	}
+	if !first.IsZero() {
+		a.TTFT = first.Sub(start)
+		if d := last.Sub(first).Seconds(); d > 0 {
+			a.TokensPerS = float64(a.OutputTokens-atFirst) / d
+		}
+	}
 	if !done {
-		return a, fmt.Errorf("chat: %w: the stream stopped before its end", ErrMalformed)
+		return a, fmt.Errorf("chat: %w: the stream stopped before its end", ErrBroken)
 	}
 	return a, a.check()
 }
@@ -231,4 +282,69 @@ func (a Answer) check() error {
 		}
 	}
 	return nil
+}
+
+// serverFailure reports whether an error sent in a stream is the server's own
+// failure: OpenAI's type for it, which Vramless's gateway sends when the GPU's
+// answer breaks, or a code of 500 or more, as vLLM sends when its engine
+// fails. vLLM's other errors in a stream are 400s, which can come from what the
+// model wrote.
+func serverFailure(raw json.RawMessage) bool {
+	var e struct {
+		Type string          `json:"type"`
+		Code json.RawMessage `json:"code"`
+	}
+	if json.Unmarshal(raw, &e) != nil {
+		return false
+	}
+	var code int
+	return e.Type == "server_error" || (json.Unmarshal(e.Code, &code) == nil && code >= 500)
+}
+
+// Retryable reports whether err is the server's or the network's trouble,
+// which another try may not meet: a status of 408, 429 or 5xx, an answer that
+// broke off, or no answer at all. A refusal (another 4xx), a malformed answer,
+// an answer from another backend and a timeout aren't: they are the build's,
+// or the run's.
+func Retryable(err error) bool {
+	var status *StatusError
+	var noAnswer *url.Error
+	switch {
+	case errors.As(err, &status):
+		return status.Code == http.StatusRequestTimeout || status.Code == http.StatusTooManyRequests || status.Code >= 500
+	case errors.Is(err, ErrBroken):
+		return true
+	case errors.Is(err, context.DeadlineExceeded), errors.Is(err, context.Canceled):
+		return false
+	}
+	return errors.As(err, &noAnswer)
+}
+
+// Patience is how long a run waits for a server in trouble (Retryable) to
+// come back: Waits[i] before try i+2.
+type Patience struct {
+	Waits []time.Duration
+	// Waiting is told of each wait and what caused it; nil for nobody.
+	Waiting func(err error, wait time.Duration)
+}
+
+// Do calls try until it works, fails in a way that isn't Retryable, or the
+// waits run out, and returns its last error.
+func (p Patience) Do(ctx context.Context, try func() error) error {
+	for i := 0; ; i++ {
+		err := try()
+		if err == nil || !Retryable(err) || i >= len(p.Waits) {
+			return err
+		}
+		if p.Waiting != nil {
+			p.Waiting(err, p.Waits[i])
+		}
+		wait := time.NewTimer(p.Waits[i])
+		select {
+		case <-ctx.Done():
+			wait.Stop()
+			return fmt.Errorf("%w, while waiting after: %w", ctx.Err(), err)
+		case <-wait.C:
+		}
+	}
 }

@@ -50,11 +50,15 @@ func TestVersionFollowsTheSuite(t *testing.T) {
 	if _, err := Files.Open("results"); err == nil {
 		t.Error("the suite holds the results")
 	}
+	// Smoke cases aren't either: CI can change them without a new suite hash.
+	if _, err := Files.Open("conformance/smoke"); err == nil {
+		t.Error("the suite holds the smoke cases")
+	}
 }
 
 func TestResultRoundTrip(t *testing.T) {
 	want := Result{
-		Date: "2026-12-30", Model: "dev-tiny", Revision: "2e1f", SuiteVersion: "0123456789ab",
+		Date: "2026-12-30", Model: "dev-tiny", Covers: []string{"dev-tiny-other"}, Revision: "2e1f", SuiteVersion: "0123456789ab",
 		Limits: Limits{ConformanceMinShare: 0.9, ConformanceAllOf: []string{"valid-json"}},
 		Conformance: &Conformance{Cases: 2, Passed: 1, Share: 0.5, Groups: map[string]Count{"valid-json": {Cases: 2, Passed: 1}},
 			Failures: []Failure{{Case: "a", Mode: "streamed", Reason: "arguments", Detail: "é \"quoted\""}}},
@@ -103,6 +107,28 @@ func TestProblems(t *testing.T) {
 	r := Result{Limits: limits, Conformance: run(10, 10)}
 	if r.Judge(); r.Pass {
 		t.Error("a result without coding and speed passes")
+	}
+}
+
+func TestCodingScore(t *testing.T) {
+	var c Coding
+	c.Tasks, c.Repeats = 2, 2
+	c.Add(Attempt{Task: "b", Round: 1, Passed: true})
+	c.Add(Attempt{Task: "a", Round: 1, Passed: false})
+	c.Add(Attempt{Task: "a", Round: 2, Passed: true})
+	c.Add(Attempt{Task: "b", Round: 2, Passed: true})
+	if c.Score != 75 || c.Lowest != 50 || c.Highest != 100 {
+		t.Errorf("score %.1f, rounds %.1f to %.1f", c.Score, c.Lowest, c.Highest)
+	}
+	if !c.Done("a", 2) || c.Done("c", 1) {
+		t.Error("Done doesn't match the attempts")
+	}
+	if p := c.Problems(); len(p) != 0 {
+		t.Errorf("a complete run: %v", p)
+	}
+	c.Attempts = c.Attempts[:3]
+	if p := strings.Join(c.Problems(), "; "); !strings.Contains(p, "3 of 4") {
+		t.Errorf("an incomplete run: %q", p)
 	}
 }
 
