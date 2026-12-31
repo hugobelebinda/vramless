@@ -152,7 +152,7 @@ type openRouterModel struct {
 // that take tool calls with zero data retention, as its lists said on 2026-12-31.
 // The first is the one a person starts with.
 var openRouterPicks = []openRouterModel{
-	{ID: "deepseek/deepseek-v4.1-flash-1214", Name: "DeepSeek V4.1 Flash", By: "DeepSeek", Brand: "deepseek"},
+	{ID: "deepseek/deepseek-v4.1-flash-1214", Name: "DeepSeek V4.1 Flash 1214", By: "DeepSeek", Brand: "deepseek"},
 	{ID: "moonshotai/kimi-k3.1-pro", Name: "Kimi K3.1 Pro", By: "Moonshot AI", Brand: "kimi"},
 	{ID: "z-ai/glm-5.4", Name: "GLM 5.4", By: "Z.ai"},
 	{ID: "minimax/minimax-m4", Name: "MiniMax M4", By: "MiniMax", Brand: "minimax"},
