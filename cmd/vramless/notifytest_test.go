@@ -96,6 +96,24 @@ func TestNotifyTestOnWindowsGolden(t *testing.T) {
 	}
 }
 
+// What notify-test says on Linux: both shown, and notify-send missing.
+func TestNotifyTestOnLinuxGolden(t *testing.T) {
+	for name, runErr := range map[string]error{"sent": nil, "unavailable": exec.ErrNotFound} {
+		t.Run(name, func(t *testing.T) {
+			out, err := runNotifyTest(t, "linux", func(context.Context, []string, string, ...string) ([]byte, error) {
+				return nil, runErr
+			})
+			if (err != nil) != (runErr != nil) {
+				t.Errorf("err = %v", err)
+			}
+			if strings.Contains(out, "System Settings") {
+				t.Errorf("the advice is for macOS:\n%s", out)
+			}
+			golden(t, "notify_test_linux_"+name+".golden.txt", out)
+		})
+	}
+}
+
 func TestNotifyTestIsAHiddenCommand(t *testing.T) {
 	if !newNotifyTestCmd(cloudEnv{}).Hidden {
 		t.Fatal("notify-test belongs under `help --all`, not in the everyday commands")
