@@ -6,7 +6,7 @@
 
 <p align="center">
   <b>Big models. Your cloud. Zero idle cost.</b><br>
-  Run open coding models on a GPU in your own AWS account. It wakes when you code and turns itself off when you stop.
+  A desktop app for coding agents. They run on a GPU in your own AWS account, on your own hardware,<br>or with the AI accounts you already pay for.
 </p>
 
 <p align="center">
@@ -20,6 +20,7 @@
 <p align="center">
   <a href="https://vramless.com"><b>Website</b></a> ·
   <a href="#quickstart">Quickstart</a> ·
+  <a href="#the-app">The app</a> ·
   <a href="#pick-a-gpu">GPUs and models</a> ·
   <a href="#what-it-costs">Cost</a> ·
   <a href="#privacy">Privacy</a> ·
@@ -30,15 +31,15 @@
   <img src="docs/assets/app.png" alt="The Vramless app with sample projects: a task that waits for the approval of a command, its branch, pull request and changes, and the GPU, which is ready." width="900">
 </p>
 
-Good coding models need a big GPU. You can rent one all month and pay for the hours you sleep, or send your code to someone else's API. **Vramless is the third way:** a private GPU in your AWS account, with a desktop app for coding agents on top, that costs nothing but storage when you're not using it.
+Describe a change, and an agent makes it in its own copy of your project. You approve its commands, read the diff and merge. **You choose what answers,** and you can use several side by side:
 
-- **One app for all of it.** Your projects, tasks, diffs, pull requests and your GPU, on macOS, Windows and Linux. The agent is [opencode](https://opencode.ai).
-- **From an issue to a merged change.** Agents work on several tasks at once, each in its own copy of your project. You approve the commands, comment on the diff and merge.
-- **Pay only while you code.** The GPU turns itself off after 15 minutes without a request, even if your laptop is asleep.
-- **Keep your code in your account.** There is no Vramless server, no sign-up and no telemetry.
-- **Don't wait for the GPU.** A frontier model on Amazon Bedrock answers while it starts, or if AWS takes it back.
-- **Share it.** One GPU holds up to [10 people](bench/results/team-capacity-2026-12-24.json), and the app finds your team when you sign in to AWS.
-- **Choose where it runs.** Canada, or one of three US regions.
+| | What it is | What you need | What it costs |
+|---|---|---|---|
+| **A GPU in AWS** | An open model on a private GPU. It wakes when you code, and turns itself off after 15 minutes without a request | An AWS account | [What AWS bills](#what-it-costs) while it's on, and a little storage |
+| **Your own hardware** | The model server that runs on your computer or in your network. The app finds it, with its model and context | Any server with the OpenAI API, such as llama.cpp, Ollama, LM Studio or vLLM | Nothing |
+| **An AI account** | Your Claude, ChatGPT, GitHub Copilot or Google plan, or an API key | An account | The plan you pay for |
+
+There is no Vramless server, no sign-up and no telemetry.
 
 ## Quickstart
 
@@ -49,18 +50,39 @@ Good coding models need a big GPU. You can rent one all month and pay for the ho
 | `brew install momoelbn/tap/vramless` | [**Download for Windows**](https://github.com/momoElbn/vramless/releases/latest/download/Vramless-Windows-x64-Setup.exe) | [`.deb`](https://github.com/momoElbn/vramless/releases/latest/download/Vramless-Linux-amd64.deb) or [`.rpm`](https://github.com/momoElbn/vramless/releases/latest/download/Vramless-Linux-amd64.rpm) |
 | With [Homebrew](https://brew.sh). [Without it](docs/install.md#the-app) | [For Arm](https://github.com/momoElbn/vramless/releases/latest/download/Vramless-Windows-arm64-Setup.exe) | [For Arm, and the rest](docs/install.md) |
 
-**2. Open it.** It installs opencode if you don't have it, signs you in to AWS in your browser, and asks which GPU you want and where.
+**2. Open it, and choose what answers:** an AI account, your own hardware or a GPU in AWS. The app goes through the steps that needs, and installs [opencode](https://opencode.ai), its agent, if you don't have it. You can add the others later.
 
-**3. Add a project and describe a change.** A frontier model answers while your GPU starts.
+**3. Add a project and describe a change.**
 
-[The desktop app](docs/desktop.md) has the details. Windows may warn about an app it doesn't know yet: [what to press](docs/install.md#the-app).
+<p align="center">
+  <img src="docs/assets/welcome.webp" alt="The welcome screen of the Vramless app, which asks what should answer your tasks: an AI account, your own hardware or a GPU in AWS." width="760">
+</p>
+
+Windows may warn about an app it doesn't know yet: [what to press](docs/install.md#the-app).
 
 > [!NOTE]
-> A new AWS account has no GPU quota. The setup checks yours and links to the request, which takes AWS minutes to days. Meanwhile, you can work with a frontier model and no GPU.
+> For a GPU in AWS: a new account has no GPU quota. The setup checks yours and links to the request, which takes AWS minutes to days. Meanwhile, you can work with an AI account, your own hardware, or a frontier model on Amazon Bedrock.
+
+## The app
+
+<p align="center">
+  <img src="site/assets/app-review.webp" alt="A task in the Vramless app, with its changes next to it and a comment for the agent on one line of the diff." width="900">
+</p>
+
+- **Several tasks at once.** Each works in its own copy of the repository, on its own branch, so your folder stays as it was.
+- **From an issue to a merged change.** Start from a GitHub issue, comment on the diff, open the pull request and merge it, without leaving the window.
+- **You stay in control.** Approve each command, or choose how much the agent may do alone. **Undo** takes a task and its files back.
+- **Plan with one model, build with another.** Plan and Build each have their own. A strong model can also [hand work to a helper](docs/own-models.md#let-one-model-lead-and-another-work), such as the one on your graphics card.
+- **Your skills work here.** The ones you made for Claude Code, Codex or opencode are there already. Type `/` to use one, `@` to name a file and `#` to name a pull request.
+- **Your GPU in the corner.** Start, stop, today's cost, and a limit for each day.
+- **Work from another computer.** Keep the agents, the code and the models on your desktop, and [open the window on your laptop](docs/other-computers.md).
+- **Share a GPU.** One holds up to [10 people](bench/results/team-capacity-2026-12-24.json), and the app finds your team when you sign in to AWS.
+
+[The desktop app](docs/desktop.md) explains all of it.
 
 ## In your own editor
 
-Prefer a terminal, or opencode in your own editor? The `vramless` command comes with the app and uses the same GPU.
+Prefer a terminal, or opencode in your own editor? The `vramless` command comes with the app and uses the same GPU in AWS.
 
 ```sh
 brew install momoelbn/tap/vramless
@@ -81,6 +103,7 @@ On Windows, install it with the setup program above, or with [Scoop](docs/instal
 | Command | What it does |
 |---|---|
 | `vramless app` | Opens the desktop app |
+| `vramless host --install` | Lets your other computers use this one, without a window |
 | `vramless up` | Creates what is missing, wakes the GPU and opens opencode |
 | `vramless status` | Shows what is running, what today cost and what to fix |
 | `vramless down` | Turns the GPU off now |
@@ -91,6 +114,8 @@ On Windows, install it with the setup program above, or with [Scoop](docs/instal
 `vramless up --dry-run` shows the whole plan and changes nothing. `vramless down --remove` deletes everything but the model weights.
 
 ## Pick a GPU
+
+This is for a GPU in AWS, in Canada or one of three US regions. The app shows the same choices, with your chance of getting each one now.
 
 | Tier | GPU | Model | Context | Answers at |
 |---|---|---|---|---|
@@ -108,6 +133,8 @@ Each speed is from its own test, so compare them loosely. The Budget and Premium
 
 ## Ways to run it
 
+These are for a GPU in AWS too. The app has them in its settings.
+
 | Mode | What runs | Command |
 |---|---|---|
 | **Solo** | Your GPU, with a frontier model while it wakes | `vramless up` |
@@ -121,21 +148,24 @@ Each speed is from its own test, so compare them loosely. The Budget and Premium
 ```mermaid
 flowchart LR
     A["Vramless app, or opencode"] --> G["Vramless gateway<br/>on your laptop"]
+    A -- "if you choose it" --> O["Your own hardware,<br/>or an AI account"]
     G -- "GPU ready" --> P["Spot GPU<br/>in your AWS account"]
     G -- "GPU off or starting" --> F["Frontier model<br/>Amazon Bedrock"]
     S[("Model weights<br/>in your S3 bucket")] --> P
 ```
+
+With a GPU in AWS:
 
 1. **Start** in the app, or `vramless up`, builds a small private stack in your account with Terraform, and starts a gateway on your laptop.
 2. Your first request wakes a **Spot GPU**: spare AWS capacity, sold at a discount.
 3. Until it is ready, the frontier model answers. After that, requests go to your GPU.
 4. When you stop, the GPU turns itself off.
 
-A GPU takes about [9 minutes](bench/results/phase9-live-2026-12-15.json) to boot, plus the time AWS takes to find one. The [architecture page](docs/architecture/README.md) has the full diagrams.
+A GPU takes about [9 minutes](bench/results/phase9-live-2026-12-15.json) to boot, plus the time AWS takes to find one. The [architecture page](docs/architecture/README.md) has the full diagrams. Your own hardware and your AI accounts don't go through the gateway: the app's agent talks to them directly.
 
 ## What it costs
 
-Vramless is free. You pay AWS for the minutes the GPU runs, and a little for storage. This is a full-time month: 7 hours a day, 22 days, in Canada, in US dollars.
+Vramless is free. With your own hardware or an AI account, there is nothing to pay AWS. With a GPU in AWS, you pay AWS for the minutes it runs, and a little for storage. This is a full-time month: 7 hours a day, 22 days, in Canada, in US dollars.
 
 | Tier | A month on Spot | The same hours at the regular price |
 |---|---|---|
@@ -148,19 +178,33 @@ These are [estimates from AWS prices](bench/results/cost-month-2026-12-23.json) 
 
 ## Privacy
 
-- **Prompts to your GPU go only to your AWS account.** One port is open, to your address alone, and there is no SSH.
+- **Your own hardware:** your prompts stay on your computer or your network.
+- **An AI account:** your code goes to the company behind it, and the model menu says so. The sign-in stays on your computer.
+- **A GPU in AWS:** prompts to it go only to your AWS account. One port is open, to your address alone, and there is no SSH.
 - **You choose the frontier model's provider.** Bedrock runs under your AWS account and doesn't train on your prompts. OpenRouter and your own API are options, and `--fallback off` uses none.
-- **Keys never go in files.** They live in AWS Systems Manager.
-- **You can see and delete all of it.** Every AWS resource is tagged.
+- **Keys for AWS and frontier models never go in files.** They live in AWS Systems Manager.
+- **You can see and delete all of it.** Every AWS resource is tagged, and **Delete everything** in the app's settings removes them.
 
 By default, frontier models process requests in the US. If your data has to stay in Canada, read [Regions](docs/regions.md#when-data-has-to-stay-in-canada). Vramless holds no certification of its own; the [privacy page](https://vramless.com/privacy/) says exactly what is and isn't covered.
 
 ## FAQ
 
 <details>
-<summary><b>Is it cheaper than a hosted API?</b></summary>
+<summary><b>Do I need an AWS account?</b></summary>
 <br>
-Usually not. Hosted APIs for open models win on price. Vramless is for keeping your code in your own account, or for using AWS credits you already have.
+No. With an AI account or your own hardware, you never sign in to AWS. You can add a GPU later, or <a href="docs/desktop.md#work-without-a-gpu">stop using yours</a> when you get better hardware.
+</details>
+
+<details>
+<summary><b>Which model servers work?</b></summary>
+<br>
+Any server with the OpenAI API, on any port: llama.cpp, Strata, Basalt, Radiance, vLLM, SGLang, LM Studio, Ollama and others. The app reads the context your server runs with, so there is nothing to set. Servers that ask for a key aren't supported yet. See <a href="docs/own-models.md#use-your-own-hardware">Use your own hardware</a>.
+</details>
+
+<details>
+<summary><b>Is a GPU in AWS cheaper than a hosted API?</b></summary>
+<br>
+Usually not. Hosted APIs for open models win on price. It is for keeping your code in your own account, or for using AWS credits you already have.
 </details>
 
 <details>
@@ -184,7 +228,7 @@ Yes. The app's agent is opencode, but the gateway is an OpenAI-compatible API on
 <details>
 <summary><b>Can I use it from two computers?</b></summary>
 <br>
-Yes, if both are signed in to the same AWS account. See <a href="docs/multiple-computers.md">More than one computer</a>.
+Yes. The app on your laptop can <a href="docs/other-computers.md">work on your desktop</a>, with its projects, agents and models. And one GPU in AWS serves <a href="docs/multiple-computers.md">several computers</a> that are signed in to the same account.
 </details>
 
 <details>
@@ -214,7 +258,9 @@ It is early software, tested on a real AWS account: the <a href="docs/live-check
 - [x] US regions
 - [x] Muse Glimmer 1.5 on every GPU tier
 - [x] Notifications on Windows
-- [x] The desktop app, in its first version
+- [x] The desktop app
+- [x] Your own AI accounts and hardware
+- [x] Working on another computer
 - [ ] Signed installers for macOS and Windows
 - [ ] [Faster cold starts](https://github.com/momoElbn/vramless/issues/64)
 - [ ] [Dashboards and traces](https://github.com/momoElbn/vramless/issues/65)
