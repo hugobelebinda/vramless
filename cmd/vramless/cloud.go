@@ -148,7 +148,10 @@ func launchAttached(ctx context.Context, path string, args, env []string, in io.
 }
 
 func (e cloudEnv) services(home string) service.Manager {
-	return service.Manager{GOOS: e.goos, Home: home, ConfigHome: e.getenv("XDG_CONFIG_HOME"), UID: e.uid, User: e.user, Run: e.serviceRun}
+	return service.Manager{
+		GOOS: e.goos, Home: home, ConfigHome: e.getenv("XDG_CONFIG_HOME"), UID: e.uid, User: e.user,
+		WSL: e.getenv("WSL_DISTRO_NAME") != "", Run: e.serviceRun,
+	}
 }
 
 // stackRef is the stack a command works on.

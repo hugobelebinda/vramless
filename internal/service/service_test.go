@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"maps"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -133,6 +134,28 @@ func TestForgetLeavesTheRunningOne(t *testing.T) {
 	}
 }
 
+// Up to v0.9.0 the host's unit went to $XDG_CONFIG_HOME too, and systemd may not
+// know it.
+func TestLinuxForgetsAUnitInConfigHome(t *testing.T) {
+	home := t.TempDir()
+	m := Manager{GOOS: "linux", Home: home, ConfigHome: filepath.Join(home, "xdg"), Host: true, Run: func(context.Context, string, ...string) ([]byte, error) {
+		return []byte("Failed to disable unit: Unit vramless-host.service does not exist"), errors.New("exit status 1")
+	}}
+	old := filepath.Join(m.ConfigHome, "systemd", "user", m.Name(""))
+	if err := os.MkdirAll(filepath.Dir(old), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(old, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Forget(t.Context(), ""); err != nil {
+		t.Fatal(err)
+	}
+	if m.Installed("") {
+		t.Error("the service file is still there")
+	}
+}
+
 func TestRenderRefusesLineBreaks(t *testing.T) {
 	s := spec()
 	s.Env["AWS_PROFILE"] = "a\nExecStartPre=/bin/true"
@@ -143,7 +166,8 @@ func TestRenderRefusesLineBreaks(t *testing.T) {
 
 func TestPaths(t *testing.T) {
 	m := Manager{GOOS: "linux", Home: "/h", ConfigHome: "/xdg"}
-	if got, want := m.Path("dev"), filepath.Join("/xdg", "systemd", "user", "vramless-gateway-dev.service"); got != want {
+	// Not in $XDG_CONFIG_HOME: systemd reads its own, which may be another.
+	if got, want := m.Path("dev"), filepath.Join("/h", ".config", "systemd", "user", "vramless-gateway-dev.service"); got != want {
 		t.Errorf("Path = %s, want %s", got, want)
 	}
 	m = Manager{GOOS: "darwin", Home: "/h"}
@@ -237,6 +261,228 @@ func TestInstallReportsTheFailure(t *testing.T) {
 	err := m.Install(context.Background(), s)
 	if err == nil || !strings.Contains(err.Error(), "boom") {
 		t.Errorf("err = %v", err)
+	}
+}
+
+// linuxManager is a Linux manager in a temporary home, on a system that systemd
+// runs or doesn't.
+func linuxManager(t *testing.T, booted bool, run RunFunc) (Manager, Spec) {
+	t.Helper()
+	home := t.TempDir()
+	m := Manager{GOOS: "linux", Home: home, SystemdDir: filepath.Join(home, "run-systemd"), Run: run}
+	if booted {
+		if err := os.Mkdir(m.SystemdDir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s := spec()
+	s.LogPath = filepath.Join(home, "gateway.log")
+	return m, s
+}
+
+// noBus is what systemctl --user says without a session, and also where systemd
+// doesn't run at all.
+func noBus(context.Context, string, ...string) ([]byte, error) {
+	return []byte("Failed to connect to bus: No medium found\n"), errors.New("exit status 1")
+}
+
+func TestLinuxInstallSaysWhatIsMissing(t *testing.T) {
+	notFound := func(context.Context, string, ...string) ([]byte, error) {
+		return nil, &exec.Error{Name: "systemctl", Err: exec.ErrNotFound}
+	}
+	newerNoBus := func(context.Context, string, ...string) ([]byte, error) {
+		return []byte("Failed to connect to user scope bus via local transport: $DBUS_SESSION_BUS_ADDRESS and $XDG_RUNTIME_DIR not defined\n"), errors.New("exit status 1")
+	}
+	const session, systemd, wsl = "log in on the desktop or over SSH", "systemd isn't running", "/etc/wsl.conf"
+	for name, tc := range map[string]struct {
+		booted, wsl bool
+		run         RunFunc
+		want        []string
+		not         []string
+		keeps       bool // the unit file stays
+	}{
+		"no session":           {booted: true, run: noBus, want: []string{session, "No medium found"}, not: []string{systemd, wsl}},
+		"no session, newer":    {booted: true, run: newerNoBus, want: []string{session}, not: []string{systemd, wsl}},
+		"no session on WSL":    {booted: true, wsl: true, run: noBus, want: []string{session}, not: []string{systemd, wsl}},
+		"no systemd":           {run: noBus, want: []string{systemd, "No medium found"}, not: []string{session, wsl}},
+		"no systemd on WSL":    {wsl: true, run: noBus, want: []string{systemd, wsl, "wsl --shutdown"}, not: []string{session}},
+		"no systemctl":         {run: notFound, want: []string{systemd}, not: []string{session, wsl}},
+		"another error on WSL": {booted: true, wsl: true, run: (&recorder{fail: "restart"}).run, want: []string{"restart", "boom"}, not: []string{session, systemd, wsl}, keeps: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			m, s := linuxManager(t, tc.booted, tc.run)
+			m.WSL = tc.wsl
+			err := m.Install(t.Context(), s)
+			if err == nil {
+				t.Fatal("Install succeeded")
+			}
+			for _, w := range tc.want {
+				if !strings.Contains(err.Error(), w) {
+					t.Errorf("%q doesn't say %q", err, w)
+				}
+			}
+			for _, w := range tc.not {
+				if strings.Contains(err.Error(), w) {
+					t.Errorf("%q says %q", err, w)
+				}
+			}
+			if m.Installed("dev") != tc.keeps {
+				t.Errorf("the unit file is there: %v, want %v", m.Installed("dev"), tc.keeps)
+			}
+		})
+	}
+}
+
+// A service that was installed before may be running in a session this shell
+// can't reach.
+func TestLinuxInstallKeepsAnEarlierUnit(t *testing.T) {
+	m, s := linuxManager(t, true, (&recorder{}).run)
+	if err := m.Install(t.Context(), s); err != nil {
+		t.Fatal(err)
+	}
+	m.Run = noBus
+	if err := m.Install(t.Context(), s); err == nil {
+		t.Fatal("Install succeeded without a session")
+	}
+	if !m.Installed("dev") {
+		t.Error("the earlier unit file is gone")
+	}
+}
+
+// Up to v0.9.0 the unit went to $XDG_CONFIG_HOME/systemd/user.
+func TestLinuxReplacesAUnitInConfigHome(t *testing.T) {
+	setup := func(t *testing.T) (Manager, Spec, *recorder, string) {
+		rec := &recorder{}
+		m, s := linuxManager(t, true, rec.run)
+		m.ConfigHome = filepath.Join(m.Home, "xdg")
+		old := filepath.Join(m.ConfigHome, "systemd", "user", m.Name("dev"))
+		if err := os.MkdirAll(filepath.Dir(old), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(old, []byte("[Unit]\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if !m.Installed("dev") {
+			t.Fatal("the earlier unit doesn't count as installed")
+		}
+		return m, s, rec, old
+	}
+	gone := func(t *testing.T, path string) {
+		t.Helper()
+		if _, err := os.Lstat(path); !errors.Is(err, fs.ErrNotExist) {
+			t.Errorf("%s is still there: %v", path, err)
+		}
+	}
+
+	t.Run("install", func(t *testing.T) {
+		m, s, rec, old := setup(t)
+		if err := m.Install(t.Context(), s); err != nil {
+			t.Fatal(err)
+		}
+		gone(t, old)
+		if _, err := os.Stat(m.Path("dev")); err != nil {
+			t.Error(err)
+		}
+		// Its links are in the way of the new unit's.
+		want := []string{
+			"systemctl --user daemon-reload",
+			"systemctl --user disable vramless-gateway-dev.service",
+			"systemctl --user enable vramless-gateway-dev.service",
+			"systemctl --user restart vramless-gateway-dev.service",
+		}
+		if !slices.Equal(rec.calls, want) {
+			t.Errorf("ran %q, want %q", rec.calls, want)
+		}
+	})
+	t.Run("remove", func(t *testing.T) {
+		m, _, _, old := setup(t)
+		if err := m.Remove(t.Context(), "dev"); err != nil {
+			t.Fatal(err)
+		}
+		gone(t, old)
+		if m.Installed("dev") {
+			t.Error("still installed")
+		}
+	})
+	// ~/.config is often a link into a folder of dotfiles, which
+	// $XDG_CONFIG_HOME then names: one file, two paths.
+	t.Run("the same folder", func(t *testing.T) {
+		m, s, _, _ := setup(t)
+		if err := os.Symlink(m.ConfigHome, filepath.Join(m.Home, ".config")); err != nil {
+			t.Skip(err) // Windows without the right to create links
+		}
+		if err := m.Install(t.Context(), s); err != nil {
+			t.Fatal(err)
+		}
+		if data, err := os.ReadFile(m.Path("dev")); err != nil || !strings.Contains(string(data), "ExecStart=") {
+			t.Errorf("the new unit: %q, %v", data, err)
+		}
+	})
+}
+
+// Where systemd doesn't look in ~/.config, the unit is enabled by its path.
+func TestLinuxEnablesByPathWhatSystemdDoesNotFind(t *testing.T) {
+	rec := &recorder{}
+	m, s := linuxManager(t, true, func(ctx context.Context, name string, args ...string) ([]byte, error) {
+		out, err := rec.run(ctx, name, args...)
+		if slices.Equal(args, []string{"--user", "enable", "vramless-gateway-dev.service"}) {
+			return []byte("Failed to enable unit: Unit file vramless-gateway-dev.service does not exist."), errors.New("exit status 1")
+		}
+		return out, err
+	})
+	if err := m.Install(t.Context(), s); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{
+		"systemctl --user daemon-reload",
+		"systemctl --user enable vramless-gateway-dev.service",
+		"systemctl --user enable " + m.Path("dev"),
+		"systemctl --user restart vramless-gateway-dev.service",
+	}
+	if !slices.Equal(rec.calls, want) {
+		t.Errorf("ran %q, want %q", rec.calls, want)
+	}
+}
+
+func TestLinuxRemoveWithoutAUnitToStop(t *testing.T) {
+	// systemd doesn't find the unit; the commands in fail fail too.
+	unknown := func(fail ...string) RunFunc {
+		return func(_ context.Context, _ string, args ...string) ([]byte, error) {
+			if slices.Contains(args, "disable") {
+				return []byte("Failed to disable unit: Unit file vramless-gateway-dev.service does not exist.\n"), errors.New("exit status 1")
+			}
+			if slices.Contains(fail, args[1]) {
+				return []byte("can't " + args[1]), errors.New("exit status 3")
+			}
+			return nil, nil
+		}
+	}
+	for name, tc := range map[string]struct {
+		booted bool
+		run    RunFunc
+		want   string // in the error; empty means the file goes
+	}{
+		"systemd doesn't know it": {booted: true, run: unknown("is-active", "stop")},
+		"it still runs":           {booted: true, run: unknown()},
+		"it runs and won't stop":  {booted: true, run: unknown("stop"), want: "can't stop"},
+		"systemd doesn't run":     {run: noBus},
+		"no session":              {booted: true, run: noBus, want: "log in on the desktop or over SSH"},
+		"another error":           {booted: true, run: (&recorder{fail: "disable"}).run, want: "boom"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			m, s := linuxManager(t, tc.booted, (&recorder{}).run)
+			if err := m.Install(t.Context(), s); err != nil {
+				t.Fatal(err)
+			}
+			m.Run = tc.run
+			err := m.Remove(t.Context(), "dev")
+			if tc.want == "" && err != nil || tc.want != "" && (err == nil || !strings.Contains(err.Error(), tc.want)) {
+				t.Errorf("Remove: %v, want %q", err, tc.want)
+			}
+			if m.Installed("dev") != (tc.want != "") {
+				t.Errorf("the unit file is there: %v", m.Installed("dev"))
+			}
+		})
 	}
 }
 
