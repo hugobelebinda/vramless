@@ -224,7 +224,7 @@
   const screen = (title, lead, main, sum, buttons) => {
     const first = !S.setup.configured;
     return { body: h("div", { class: "setup" },
-      S.guide ? VR.guideHead() : h("header", { class: "head" }, h("img", { src: "logo.svg", width: 18, height: 18, alt: "" }), h("b", {}, "Vramless"), first && [h("span", { class: "grow" }), h("button", { class: "btn plain", disabled: !!S.saving, onclick: VR.closeSetup }, "Not now")]),
+      S.guide ? VR.guideHead() : h("header", { class: "head" }, h("img", { src: "logo-mono.svg", width: 18, height: 18, alt: "" }), h("b", {}, "Vramless"), first && [h("span", { class: "grow" }), h("button", { class: "btn plain", disabled: !!S.saving, onclick: VR.closeSetup }, "Not now")]),
       h("div", { class: "body", "data-scroll": "setup" }, h("div", { class: "form long" + VR.rise() }, VR.hero("chip", title, lead), cards(), main)),
       h("div", { class: "bottom" }, h("div", { class: "row" }, h("div", { class: "grow sum" }, sum), !first && h("button", { class: "btn plain", disabled: !!S.saving, onclick: VR.closeSetup }, "Cancel"), buttons))) };
   };

@@ -964,6 +964,15 @@ Why Vramless is built the way it is: each decision, the reason, and what was tur
 - **No warning ahead of time.** How long a sign-in lasts is the company's choice, and what the computer stores doesn't always say when it ends. A warning at each `up` would soon be ignored, and the end now costs one sign-in and no work.
 - **No long-lived keys for the gateway,** as before. Access keys that are written in the profile by hand are read when the gateway starts, so new ones need it started again.
 
+## D82: The setup is black, white and gray
+
+**Decision.** (2026-12-31) The setup's screens, and the pop-ups and menus that open over them, have no color and no light: black, hairlines, gray text, and white for what is chosen, done or pressed next. The logo there is a black and white one (`logo-mono.svg`), and the logos of the services are gray. After the setup the app looks as in D47.
+
+**Why.** The setup had the blue glow, glass and shadows of the website on every part. With a title, a list and one button on a screen, that was more style than content.
+
+- **An error stays red.** It is the one thing on these screens that must be seen first.
+- **The main button is a white line, not a white block,** as the blue ones are lines in the rest of the app (D47).
+
 ---
 
 ## Research behind the decisions

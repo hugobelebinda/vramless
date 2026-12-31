@@ -37,7 +37,7 @@
   // The top of every step: where the person is, and the way out.
   VR.guideHead = () => {
     const steps = VR.stepsOf(S), at = steps.findIndex(s => s.id === S.guide);
-    return h("header", { class: "head" }, h("img", { src: "logo.svg", width: 18, height: 18, alt: "" }), h("b", {}, "Vramless"), h("span", { class: "grow" }),
+    return h("header", { class: "head" }, h("img", { src: "logo-mono.svg", width: 18, height: 18, alt: "" }), h("b", {}, "Vramless"), h("span", { class: "grow" }),
       at >= 0 && h("nav", { class: "steps", "aria-label": "Setup steps" }, steps.map((s, i) => {
         const done = VR.stepDone(S, s.id);
         return h("button", { class: i === at ? "on" : done ? "done" : "", "aria-current": i === at ? "step" : null, disabled: i >= at || !!S.saving, onclick: () => VR.guide(s.id) },
@@ -53,7 +53,7 @@
   const WAYS = [{ id: "account", icon: "agents", name: "An AI account", sub: "Claude, ChatGPT, GitHub Copilot, or an API key", foot: "Uses the plan you pay for" },
     { id: "local", icon: "monitor", name: "Your own hardware", sub: "A model that runs on your computer or in your network", foot: "Your code stays with you" },
     { id: "aws", icon: "chip", name: "A GPU in AWS", sub: "An open model on a GPU in your own AWS account", foot: "AWS bills it while it's on" }];
-  const hello = () => h("div", { class: "hello" }, h("img", { src: "logo.svg", width: 104, height: 104, alt: "" }),
+  const hello = () => h("div", { class: "hello" }, h("img", { src: "logo-mono.svg", width: 104, height: 104, alt: "" }),
     h("h1", {}, "Welcome to Vramless"), h("p", { class: "lead" }, "Your own AI coding agent. What should answer your tasks?"),
     h("div", { class: "ways" }, WAYS.map(w => h("button", { class: "way", onclick: () => { S.way = w.id; VR.nextGuide(); } },
       h("span", { class: "row" }, h("span", { class: "tile small" }, I(w.icon, 17)), h("b", { class: "grow cut" }, w.name), I("chevron-right", 14)), h("span", { class: "muted" }, w.sub), h("span", { class: "faint" }, w.foot)))),
