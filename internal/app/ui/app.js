@@ -174,10 +174,18 @@
       h("div", { class: "row" }, h("span", { class: "lamp" }), h("div", { class: "grow", role: "status" }, h("div", { class: "word" }, word), place && h("div", { class: "l2 cut" }, place)), action),
       note && [cells, bar && h("div", { class: "l2 step" }, h("span", { class: "grow cut" }, bar.text), bar.step > 1 && h("span", { class: "num" }, `${bar.step}/${bar.of}`)), h("div", { class: "l2 cut" + (counts && VR.soonOff(g) ? " soon" : "") }, note)],
       g.problem && !g.sign_in && h("div", { class: "l2 prob" }, g.problem[0].toUpperCase() + g.problem.slice(1)),
+      planLine(),
       h("div", { class: "foot" },
         h("button", { class: S.view === "usage" ? "on" : "", "aria-label": "Usage", title: "Usage", onclick: () => VR.openUsage() }, g.today_usd != null ? [h("b", { class: "num" }, VR.usd(g.today_usd)), " today"] : "Usage"),
         VR.iconBtn("settings", "Settings", () => VR.openSettings(), S.view === "settings")));
   };
+
+  // What is used of the Claude plan, in one line; the Usage page says it whole.
+  function planLine() {
+    const list = (VR.hasClaudePlan(S) && ((S.plans || {}).claude || {}).limits) || [], two = list.filter(l => l.id === "session" || l.id === "week");
+    return two.length > 0 && h("button", { class: "l2 plan cut" + (two.some(l => l.used >= 90) ? " high" : ""), title: "Your Claude plan", onclick: () => VR.openUsage() },
+      "Claude plan: ", h("span", { class: "num" }, two.map(l => `${VR.PLAN_WINDOWS[l.id][1]} ${Math.round(l.used)}%`).join(", ")), " used");
+  }
 
   // ---- drawing. The page is described whole on every change, and only what differs is touched:
   // focus, a selection, a click under way and a moving light must survive the agent's words streaming in.

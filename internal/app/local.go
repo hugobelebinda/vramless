@@ -500,11 +500,12 @@ func askJSON(ctx context.Context, address string, body, v any) error {
 const helperSays = "Does a well-defined piece of work: an edit, a test, a search. Give it the goal, the exact files, the limits and how to check the result, since it doesn't see this conversation. " +
 	"Prefer it for work you can describe completely, run at most two at a time, never two on the same files, and check what it did."
 
-// withModels adds the person's own server and the helper to the settings that
-// opencode gets in its environment. opencode reaches another computer's server
-// through at, whose key goes in a variable of its own.
+// withModels adds the person's own server, the helper and the way to OpenRouter
+// to the settings that opencode gets in its environment. opencode reaches another
+// computer's server and OpenRouter through at, whose key goes in a variable of
+// its own.
 func withModels(environ []string, p Prefs, at door) []string {
-	if p.Local == nil && p.Helper == nil {
+	if p.Local == nil && p.Helper == nil && at.url == "" {
 		return environ
 	}
 	out, inline, ok := inlineOf(environ)
@@ -533,12 +534,37 @@ func withModels(environ []string, p Prefs, at door) []string {
 			"npm": "@ai-sdk/openai-compatible", "name": name, "options": options, "models": models,
 		}
 	}
+	if at.url != "" {
+		out = withOpenRouter(inline, out, p.OpenRouter, at)
+	}
 	if p.Helper != nil {
 		section(inline, "agent")["helper"] = map[string]any{
 			"mode": "subagent", "description": helperSays, "model": p.Helper.ProviderID + "/" + p.Helper.ID,
 		}
 	}
 	return withInline(environ, out, inline)
+}
+
+// withOpenRouter has opencode reach OpenRouter through this server, with the
+// rules for providers in the settings as well. Without a key it is switched off:
+// naming it here would else offer all its models.
+func withOpenRouter(inline map[string]any, out []string, connected bool, at door) []string {
+	provider := section(section(inline, "provider"), openRouter)
+	options := section(provider, "options")
+	options["baseURL"] = strings.TrimSuffix(at.url, modelPath) + openRouterPath
+	options["provider"] = map[string]any{"zdr": true, "data_collection": "deny"}
+	section(options, "headers")[relayHeader] = "{env:" + relayKeyVar + "}"
+	off, _ := inline["disabled_providers"].([]any)
+	off = slices.DeleteFunc(off, func(v any) bool { return v == openRouter })
+	if !connected {
+		off = append(off, openRouter)
+	}
+	if len(off) > 0 {
+		inline["disabled_providers"] = off
+	} else {
+		delete(inline, "disabled_providers")
+	}
+	return append(out, relayKeyVar+"="+at.key)
 }
 
 func section(config map[string]any, name string) map[string]any {
@@ -552,7 +578,7 @@ func section(config map[string]any, name string) map[string]any {
 
 // sameModels says whether opencode's settings are the same with both.
 func sameModels(a, b Prefs) bool {
-	if a.NoGPU != b.NoGPU || !reflect.DeepEqual(a.Helper, b.Helper) || (a.Local == nil) != (b.Local == nil) {
+	if a.NoGPU != b.NoGPU || a.OpenRouter != b.OpenRouter || !reflect.DeepEqual(a.Helper, b.Helper) || (a.Local == nil) != (b.Local == nil) {
 		return false
 	}
 	return a.Local == nil || sameServer(*a.Local, *b.Local)

@@ -8,13 +8,14 @@ The app is where most people use Vramless: your projects, your coding tasks and 
 
 ## The first time
 
-The app opens on a welcome and asks what should answer your tasks: **An AI account**, **Your own hardware** or **A GPU in AWS**. You can add the others later. The steps at the top follow from your answer, so without a GPU in AWS you never sign in to AWS. You can go back to an earlier step, skip one, or leave with **Skip setup** and do the rest later in the settings.
+The app opens on a welcome and asks what should answer your tasks: **Your AI subscription**, **OpenRouter**, **Your own hardware** or **A private GPU in AWS**. You can add the others later. The steps at the top follow from your answer, so without a GPU in AWS you never sign in to AWS. You can go back to an earlier step, skip one, or leave with **Skip setup** and do the rest later in the settings.
 
 1. **Tools.** opencode is the open source agent that reads your code, edits it and runs commands. `gh` is GitHub's command line tool. Press **Install** next to what your computer doesn't have. Vramless uses your own opencode when it is recent enough.
-2. **Models**, for an AI account or your own hardware. Connect an account you pay for, such as Claude, OpenAI, Google or GitHub Copilot, or a model server on your own computer. See [The models you already have](own-models.md).
-3. **AWS**, for a GPU in AWS. Press **Sign in with AWS**. Your browser opens AWS's page, and the window goes on when you're done. If your company gives you AWS access, choose **Through your company** and enter its address, such as `company.awsapps.com/start`. New to AWS? **Create an account** starts there.
-4. **GitHub.** Press **Connect GitHub**, and enter the code that the app shows you on GitHub's page.
-5. **GPU**, for a GPU in AWS. If your AWS account has a team, the app offers to join it: see [Share a GPU with your team](#share-a-gpu-with-your-team). For a GPU of your own, pick a GPU and a region. Each has a score from 1 to 10, how likely AWS is to have one for you now, and its price an hour. If your data must stay in Canada, turn on **Keep my data in Canada**.
+2. **Models**, for a subscription or your own hardware. Connect an account you pay for, such as Claude, OpenAI, Google or GitHub Copilot, or a model server on your own computer. See [The models you already have](own-models.md).
+3. **OpenRouter**, for a subscription or OpenRouter. Paste a key from [OpenRouter](https://openrouter.ai/settings/keys) and pick a model: it answers your tasks, or takes over when your plan reaches its limit. See [OpenRouter](own-models.md#openrouter).
+4. **AWS**, for a GPU in AWS. Press **Sign in with AWS**. Your browser opens AWS's page, and the window goes on when you're done. If your company gives you AWS access, choose **Through your company** and enter its address, such as `company.awsapps.com/start`. New to AWS? **Create an account** starts there.
+5. **GitHub.** Press **Connect GitHub**, and enter the code that the app shows you on GitHub's page.
+6. **GPU**, for a GPU in AWS. If your AWS account has a team, the app offers to join it: see [Share a GPU with your team](#share-a-gpu-with-your-team). For a GPU of your own, pick a GPU and a region. Each has a score from 1 to 10, how likely AWS is to have one for you now, and its price an hour. If your data must stay in Canada, turn on **Keep my data in Canada**.
    A frontier model helps your GPU. **What it does** is yours to choose: answer while the GPU starts or is busy (fallback), plan (hybrid), both or neither.
    Then press **Start**. This is where AWS starts billing. To start later, press **Save**: **Start** is then on the card at the bottom left. The GPU takes a while to be ready, longer the first time because the model is copied to your account. A frontier model answers in the meantime.
 
@@ -55,6 +56,12 @@ One skill comes with Vramless: **delegate**. Start a message with `/delegate`, a
 
 An agent follows what a skill says, so read one from the internet before you add it.
 
+## Your plans
+
+With a Claude plan, the card at the bottom left shows how much of the session and of the week is used, and the **Usage** page shows each window and when it resets. ChatGPT and GitHub Copilot don't tell Vramless, so the page links to their own.
+
+When a plan reaches its limit in the middle of a task, the task says so above the message box. With OpenRouter connected you can go on at once with one of its models, choose another one, or wait. The app never switches by itself.
+
 ## Your GPU
 
 The card at the bottom left shows whether your GPU is on, with **Start** and **Stop**, and what today cost. While it starts, a bar shows the step it is on: preparing AWS, copying the model (the first time only), waiting for a GPU, booting, downloading and loading the model. The GPU turns itself off after 15 minutes without a request, even if the app is closed or your computer is asleep. In its last minutes the card offers **Keep it on**.
@@ -94,7 +101,7 @@ If your account already has a GPU that one person set up, the app asks if it is 
 | **GPU** | Your team, another GPU or model, when it turns itself off, working without one, and deleting everything from AWS |
 | **Frontier model** | Which one, what it does and where it runs |
 | **Spending** | A limit for each day: the app tells you, or also stops the GPU. It watches while it is open |
-| **AI accounts** | [Claude, OpenAI, Google, GitHub Copilot and others](own-models.md) |
+| **AI accounts** | [Claude, OpenAI, Google, GitHub Copilot, OpenRouter and others](own-models.md) |
 | **Your own hardware** | The model server on your own computer |
 | **Other computers** | [Work on another computer, or let yours use this one](other-computers.md) |
 | **AWS** | The account or the profile |

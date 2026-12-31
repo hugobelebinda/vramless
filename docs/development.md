@@ -38,6 +38,8 @@ Plain `opencode` talks to a background service that keeps the environment it was
 
 `vramless opencode configure` edits opencode's global config (`~/.config/opencode/opencode.json`; `--project` edits the `opencode.json` in the current directory instead). It copies an existing file to `<file>.vramless-backup-<time>` first, keeps your other settings, and does nothing when run twice. The file holds `{env:VRAMLESS_API_KEY}`, never the key, and the model's token limits from the catalog. It supports opencode 2.x and stops with the block to paste for another major version, or for a `.jsonc` file with comments (rewriting it would drop them). The first start downloads the model weights into a Docker volume.
 
+`VRAMLESS_OPENCODE_TEST=1 go test -run OpencodeKeeps ./internal/app` runs the real opencode, the version the app pins, first on `PATH`, against a pretend OpenRouter and checks that every request asks for zero data retention (D88).
+
 `make e2e-local` does the same without opencode: it starts the compose file, configures a throwaway home directory, starts the gateway, sends a chat request that includes a tool definition (streamed and not) and checks that a well-formed tool call comes back. `go test ./test/e2e` runs the same checks against a fake backend, without Docker, as part of `make test`.
 
 **If vLLM CPU doesn't run on your machine**, the gateway only needs an OpenAI-compatible URL ending in `/v1`. Use [llama.cpp's server](https://github.com/ggml-org/llama.cpp) or [Ollama](https://ollama.com), and give the model the name the gateway forwards, `dev-tiny` (the gateway sends the client's `model` as written):

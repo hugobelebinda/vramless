@@ -50,6 +50,7 @@ var accounts = []account{
 	{id: "xai", name: "xAI", key: "xai"},
 	{id: "mistral", name: "Mistral", key: "mistral"},
 	{id: "deepseek", name: "DeepSeek", key: "deepseek"},
+	{id: openRouter, name: "OpenRouter", key: openRouter},
 }
 
 func accountByID(id string) (account, bool) {
@@ -137,6 +138,9 @@ func (s *server) accountsHandler(w http.ResponseWriter, r *http.Request) {
 					v.Using = append(v.Using, use)
 				}
 			}
+		}
+		if a.id == openRouter {
+			s.openRouterIs(len(v.Using) > 0)
 		}
 		out = append(out, v)
 	}
@@ -246,6 +250,9 @@ func (s *server) accountConnectHandler(w http.ResponseWriter, r *http.Request) {
 				s.accounts.set(turn, accountLogin{State: "failed", Error: err.Error()})
 				return
 			}
+			if a.id == openRouter {
+				s.openRouterIs(true)
+			}
 			s.accounts.set(turn, accountLogin{State: "done"})
 		}()
 	case http.MethodDelete:
@@ -302,6 +309,9 @@ func (s *server) accountDropHandler(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
+	}
+	if a.id == openRouter {
+		s.openRouterIs(false)
 	}
 	w.WriteHeader(http.StatusNoContent)
 }

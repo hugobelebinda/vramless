@@ -12,6 +12,7 @@ Open **Settings**, find **AI accounts** and press **Connect**.
 | **OpenAI** | Yes, a ChatGPT plan | Yes |
 | **Google** | Yes, through [Antigravity](https://antigravity.google). The app installs it if you don't have it, and you sign in on Google's page | Yes |
 | **GitHub Copilot** | Yes, with a code that you enter at GitHub | No |
+| **OpenRouter** | No | Yes. See [OpenRouter](#openrouter) |
 | **xAI, Mistral, DeepSeek** | No | Yes, under **Another service** |
 
 Each account then has a heading of its own in the model menu. It shows the newest models first, and **Show all** has the rest.
@@ -24,6 +25,16 @@ Each account then has a heading of its own in the model menu. It shows the newes
 **Disconnect** makes opencode forget the account. Claude Code and Antigravity themselves stay signed in.
 
 Claude works here with opencode's tools and permissions. It reads `AGENTS.md` and your skills, but not `CLAUDE.md`, or Claude Code's hooks and MCP servers.
+
+### OpenRouter
+
+One key from [OpenRouter](https://openrouter.ai/settings/keys) gives your tasks models of many companies, and you pay OpenRouter for what you use. Set a spending limit on the key there.
+
+The menu shows a few models first, with what a million tokens cost in and out, and **Show all** has the rest. Vramless sends every request with zero data retention and no data collection, so only providers that keep nothing and don't train on it answer. A model that none of them takes isn't listed.
+
+opencode keeps the key. Its requests pass through the app on your computer, which adds those two rules and passes each one on. It keeps neither the key nor what was sent. So OpenRouter works in the app; opencode in a terminal uses its own settings.
+
+It is also what a task can go on with when [a plan reaches its limit](desktop.md#your-plans).
 
 ### With a Google account
 

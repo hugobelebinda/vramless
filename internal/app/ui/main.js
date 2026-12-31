@@ -182,7 +182,7 @@
         if (whole || (!own && done)) listed.add(folder); // else it is asked again the next time
         if (off !== S.prefs.no_gpu) return readModels(folder); // it changed meanwhile
         if (folder === here() && (done || (!own && list.length))) VR.set({
-          models: list.filter(m => m.enabled !== false).sort((a, b) => rank(a) - rank(b)),
+          models: VR.privateOnly(S, list.filter(m => m.enabled !== false)).sort((a, b) => rank(a) - rank(b)),
           defaultModel: def.data ? { providerID: def.data.providerID, id: def.data.id } : null
         });
         if (done) return;
@@ -252,7 +252,7 @@
     if (project) { loadModels(project); freshen(project); }
   };
   VR.openGitHub = tab => { VR.go("github", { tab, confirm: null }); loadGitHub(); };
-  VR.openUsage = () => { VR.go("usage"); loadUsage(); };
+  VR.openUsage = () => { VR.go("usage"); loadUsage(); if (VR.hasClaudePlan(S)) VR.loadPlans(); };
   VR.openSettings = () => { VR.go("settings"); VR.lookAtHosts(); VR.loadHost(); VR.loadAccounts(); if (!S.teams || (S.setup && S.setup.team)) VR.loadTeams(); loadCopies(); if (!S.setup) VR.loadSetup(); if (!S.account || S.account.problem) loadAccount(); if (S.project && !S.models.length) loadModels(S.project); };
   // ---- a new version
   const lookForUpdate = async () => { try { const u = await api.update(); VR.set({ update: u && u.version ? u : null }); } catch { /* offline, or not a release */ } };
@@ -644,6 +644,14 @@
     } catch (e) { return fail(e); }
     VR.set({});
   };
+  // A plan ran out: the task goes on with another model, which stays this task's alone (D89).
+  VR.goOnWith = async (t, model) => {
+    try {
+      await useModel(t, withEffort(model, (t.model && t.model.variant) || S.prefs.effort));
+      if (t.agent === "plan") await planned(t);
+    } catch (e) { return fail(e); }
+    await VR.sendPrompt(t, "Go on where you stopped.").catch(() => {});
+  };
   VR.setModel = async (t, model) => {
     try {
       const plan = (t ? t.agent : S.newAgent) === "plan";
@@ -799,6 +807,8 @@
       const gone = e.type === "session.deleted" && S.tasks[id] && VR.projectOf(S, S.tasks[id]), summing = S.tasks[id] && S.tasks[id].compacting;
       VR.applyEvent(S, e);
       if (e.type === "session.deleted") leaveDeleted(id, gone);
+      // A task of the Claude plan ended: its use has grown, and at a limit Claude Code says when it is back.
+      if (ENDS.includes(e.type) && ((S.tasks[id] || {}).model || {}).providerID === "claude-agent") VR.loadPlans(e.type === "session.execution.failed");
       const t = S.tasks[id], shown = t && S.view === "task" && S.open === t.id, sub = S.sub && S.sub.id === id && S.panel === "agents" ? S.sub : null;
       if (sub && (ENDS.includes(e.type) || e.type === "session.step.ended")) loadSub(); // as for a task: whole again
       if (e.type === "permission.asked" && !t && !S.children[id]) taskOf(id).then(o => { if (o) { wants(o, e.data); return loadAsks(dirOf(o)).then(() => VR.set({})); } }).catch(() => {});
@@ -862,7 +872,7 @@
     lookForUpdate();
     loadGitHub();
     // What changes outside the app: read again when the person comes back to it, and now and then.
-    const again = () => { if (!document.hidden) { if (!(S.update || {}).state) lookForUpdate(); loadGitHub(); loadGits(); VR.localAgain(); if (S.view === "task") loadChanges(here()); if (S.view === "new" && S.project) freshen(S.project); } };
+    const again = () => { if (!document.hidden) { if (!(S.update || {}).state) lookForUpdate(); loadGitHub(); loadGits(); VR.localAgain(); if (VR.hasClaudePlan(S)) VR.loadPlans(); if (S.view === "task") loadChanges(here()); if (S.view === "new" && S.project) freshen(S.project); } };
     addEventListener("focus", again);
     setInterval(again, 2 * 60 * 1000);
     setInterval(() => { if (!document.hidden && S.view === "new" && S.project && (S.drafts.new || "").trim()) freshen(S.project); }, 45 * 1000); // a long message

@@ -114,6 +114,7 @@ The rest of this section is about a GPU in AWS.
 | Numbers | Only from a result file committed in this repository | D12, D34 |
 | Desktop app | The main way in: one download, everything in the window, each task in its own copy of the code | D41, D42, D43, D44, D45 |
 | What answers | A GPU in AWS, the person's own hardware or their AI accounts, as equals; a GPU isn't needed | D67, D68, D75 |
+| A plan at its limit | The task goes on with an OpenRouter model if the person says so; nothing switches by itself | D88, D89 |
 | Local model servers | Found on any port and used as they run, whatever the engine | D83 |
 | Other computers | Paired once and encrypted: the model of one for the projects of another, or the window on one and everything else on the other. One sidebar has the projects of all | D70, D73, D74, D84, D85 |
 | Signing in to AWS | On AWS's own page, with temporary credentials; the app never asks for an access key | D46 |
@@ -124,6 +125,8 @@ The rest of this section is about a GPU in AWS.
 **Your own hardware.** Prompts stay on your computer or your network.
 
 **AI accounts.** Your code goes to the company behind the account, under its terms, and the app says so. opencode, Claude Code or Antigravity keeps the sign-in on your computer. Vramless passes a pasted key on once, and never logs, writes or shows it.
+
+**OpenRouter in the app.** Requests pass through the app on your computer, which asks for providers that keep nothing and don't train on your code, on every one. opencode keeps the key.
 
 **Your GPU in AWS**
 - Prompts sent to the GPU go only to a machine in your AWS account.
@@ -146,7 +149,7 @@ The rest of this section is about a GPU in AWS.
 **Keys and data**
 - The app signs in to AWS in your browser and keeps temporary credentials where AWS's own tools do, under `~/.aws`. It never sees your password.
 - The app's own server answers only its window, on this computer. Twice a day at most, the app asks GitHub whether there is a new version, and says nothing about you.
-- The keys of the gateway and of frontier models live in AWS Systems Manager, never in a file, a log or opencode's config.
+- The keys of the gateway and of your stack's frontier models live in AWS Systems Manager, never in a file, a log or opencode's config.
 - There is no telemetry. Usage records stay on your laptop, or in your account's team table, and never hold prompt text.
 - A paired computer can run any command on the other, as with SSH. The connection is encrypted, only on private addresses, and off until you turn it on.
 - In a team, anyone who can sign in to the AWS account can join.

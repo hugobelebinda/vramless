@@ -2,7 +2,7 @@ The marks in this folder are trademarks of their owners and only say which model
 answers. Vramless isn't affiliated with or endorsed by them.
 
 qwen.svg, muse.svg, claude.svg, deepseek.svg, minimax.svg, kimi.svg, openai.svg,
-gemini.svg, copilot.svg, xai.svg, mistral.svg
+gemini.svg, copilot.svg, xai.svg, mistral.svg, openrouter.svg
   from lobe-icons (npm @lobehub/icons-static-svg), some recolored to read on black.
   MIT License, Copyright (c) 2023 LobeHub
   Permission is hereby granted, free of charge, to any person obtaining a copy of

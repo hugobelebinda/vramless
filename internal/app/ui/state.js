@@ -5,7 +5,7 @@ globalThis.VR = globalThis.VR || {};
 VR.newState = () => ({
   view: "new",            // "new" | "task" | "github" | "usage" | "settings" | "setup" | "connect" | "welcome"
   guide: null,            // the first run's step: "hello", or one of VR.STEPS
-  way: null,              // what the person chose there to answer their tasks: "account" | "local" | "aws"
+  way: null,              // what the person chose there to answer their tasks: "account" | "openrouter" | "local" | "aws"
   copies: null,           // the tasks' copies on the disk [{dir, bytes}], for Settings
   settled: false,         // it is known whether this is a first run
   side: true,             // the sidebar is shown
@@ -18,7 +18,7 @@ VR.newState = () => ({
   folded: {},             // folder -> folded away
   showSettled: false,     // the settled tasks are shown
   projects: [],           // absolute folder paths, from the preferences
-  prefs: { projects: [], model: null, plan: null, access: "commands", effort: "medium", inplace: false, profile: "", quiet: false, limit: 0, limit_stop: false, helper: null, local: null, no_gpu: false },
+  prefs: { projects: [], model: null, plan: null, access: "commands", effort: "medium", inplace: false, profile: "", quiet: false, limit: 0, limit_stop: false, helper: null, local: null, no_gpu: false, backup: null, openrouter: false },
   info: null,             // {version, opencode, home, copies}
   programs: [],           // opencode, gh and git: {name, state, version, done, total, error}
   dialog: null,           // the open pop-up: {kind, ...}
@@ -28,6 +28,10 @@ VR.newState = () => ({
   accounts: null,         // the AI accounts: {id, name, ways, using, needs, has}; null: not known yet
   accountLogin: { state: "idle" }, // the one being connected: {id, state, code, error, done, total}
   allOf: {},              // account -> all its models are listed, not only the newest
+  openRouter: null,       // the models offered on OpenRouter, with their prices: {models, private} (app.openRouterCatalog)
+  orKey: "",              // the OpenRouter key being pasted in the setup: never saved
+  plans: null,            // how much of the person's plans is used: {claude: {plan, limits}} (app.planUsage)
+  waited: {},             // task -> the reply at whose plan limit they chose to wait
   update: null,           // a newer release: {version, url}
   gpu: null,              // the GPU status, plus left, full and at for the meter
   setup: null,            // the stack's settings and the choices there are (app.Setup)
@@ -108,17 +112,20 @@ VR.when = time => {
 };
 
 // The first run, step by step. It is for someone with no GPU chosen and no project yet.
-VR.STEPS = [{ id: "tools", name: "Tools" }, { id: "models", name: "Models" }, { id: "aws", name: "AWS" }, { id: "github", name: "GitHub" }, { id: "gpu", name: "GPU" }];
+VR.STEPS = [{ id: "tools", name: "Tools" }, { id: "models", name: "Models" }, { id: "aws", name: "AWS" }, { id: "openrouter", name: "OpenRouter" }, { id: "github", name: "GitHub" }, { id: "gpu", name: "GPU" }];
 VR.isNew = S => !!S.setup && !S.setup.configured && !S.setup.deployed && !S.projects.length;
-// The steps of the way they chose: AWS is there only for those who want a GPU in it.
-VR.stepsOf = S => VR.STEPS.filter(s => S.way === "aws" ? s.id !== "models" : s.id !== "aws" && s.id !== "gpu");
+// The steps of the way they chose: AWS is there only for those who want a GPU in it, and OpenRouter
+// for those who pay for a plan, to go on when it runs out, or who start with it.
+const STEPS_OF = { account: ["tools", "models", "openrouter", "github"], openrouter: ["tools", "openrouter", "github"], local: ["tools", "models", "github"], aws: ["tools", "aws", "github", "gpu"] };
+VR.stepsOf = S => VR.STEPS.filter(s => (STEPS_OF[S.way] || STEPS_OF.account).includes(s.id));
 // The step after this one. The GPU's needs an AWS account: without one the first run ends.
 VR.nextStep = S => {
   const steps = VR.stepsOf(S), next = steps[steps.findIndex(s => s.id === S.guide) + 1];
   return !next || (next.id === "gpu" && !(S.account && S.account.account)) ? null : next.id;
 };
 VR.stepDone = (S, id) => id === "tools" ? S.programs.length > 0 && VR.toolsOf(S.programs).every(p => p.state === "ready")
-  : id === "models" ? VR.hasOther(S)
+  : id === "models" ? !!S.prefs.local || (S.accounts || []).some(a => a.id !== OR && a.using.length > 0)
+  : id === "openrouter" ? VR.hasOpenRouter(S)
   : id === "aws" ? !!(S.account && S.account.account)
   : id === "github" ? !!S.github && !S.github.sign_in && !S.github.problem
   : !!S.setup && S.setup.configured;
@@ -597,6 +604,7 @@ VR.ACCOUNTS = [
   { id: "openai", name: "OpenAI", maker: "OpenAI", plan: "ChatGPT plan", has: ["openai"], keys: "https://platform.openai.com/api-keys" },
   { id: "google", name: "Google", maker: "Google", plan: "Google account", has: [AGY, "google"], logo: "gemini", keys: "https://aistudio.google.com/apikey" },
   { id: "copilot", name: "GitHub Copilot", maker: "GitHub", plan: "GitHub Copilot plan", has: ["github-copilot"] },
+  { id: "openrouter", name: "OpenRouter", maker: "OpenRouter", to: "OpenRouter and the model's provider", has: ["openrouter"], keys: "https://openrouter.ai/settings/keys" },
   { id: "xai", name: "xAI", maker: "xAI", has: ["xai"], keys: "https://console.x.ai" },
   { id: "mistral", name: "Mistral", maker: "Mistral", has: ["mistral"], keys: "https://console.mistral.ai/api-keys" },
   { id: "deepseek", name: "DeepSeek", maker: "DeepSeek", has: ["deepseek"], keys: "https://platform.deepseek.com/api_keys" }
@@ -607,23 +615,81 @@ const LOCAL = "vramless-local"; // the person's own model server (D68)
 VR.paidBy = (state, m) => {
   const a = VR.accountOf(m), now = a && (state.accounts || []).find(x => x.id === a.id), using = (now && now.using) || [];
   if (!a) return null;
+  if (a.id === OR) return "OpenRouter";
   const plan = m.providerID === AGY || m.providerID === "claude-agent" || m.providerID === "github-copilot" || (a.id === "openai" && using.includes("plan"));
   return plan ? `Your ${a.plan}` : "Your API key";
 };
 // The models of an account to show first: the newest of each line, without the variants of one. OpenAI
 // alone lists 81, while Antigravity's own list is short and shown whole. {main, more}: more is how many there are besides.
 const VARIANT = /\b(fast|flex|ultrafast|healthcare|cyber|latest|pro|preview|customtools|robotics|research|realtime|audio|gemma|\d{4})\b/i;
-VR.mainModels = (models, chosen) => {
+VR.mainModels = (models, chosen, picks) => {
+  const picked = (picks || []).map(id => models.find(m => m.id === id)).filter(Boolean);
   const at = m => (m.time && m.time.released) || Infinity, lines = new Set(), name = m => m.name || m.id; // Claude Code names its newest first, without a date
   const theirs = models.filter(m => m.providerID === AGY), usable = models.filter(m => !theirs.includes(m) && !(m.capabilities && m.capabilities.tools === false) && !(m.status && m.status !== "active") && !VARIANT.test(name(m).replace(/[-_]/g, " ")));
   const main = usable.slice().sort((a, b) => at(b) === at(a) ? 0 : at(b) - at(a)).filter(m => {
     const line = m.providerID + " " + name(m).toLowerCase().replace(/[\d.]+/g, "").replace(/[\s-]+/g, " ").trim();
     return !lines.has(line) && lines.add(line);
   }).slice(0, 6);
-  const list = theirs.length || main.length ? [...theirs, ...main] : models.slice(0, 6), mine = chosen && models.find(m => m.providerID === chosen.providerID && m.id === chosen.id);
+  const list = picked.length ? picked : theirs.length || main.length ? [...theirs, ...main] : models.slice(0, 6), mine = chosen && models.find(m => m.providerID === chosen.providerID && m.id === chosen.id);
   if (mine && !list.includes(mine)) list.push(mine);
   return { main: list, more: models.length - list.length };
 };
+// ---- OpenRouter (D88). Its account lists hundreds of models: the app offers a few of them first, with
+// what they cost, and the others on request, without those that keep what they are sent.
+const OR = "openrouter";
+VR.hasOpenRouter = S => (S.accounts || []).some(a => a.id === OR && a.using.length > 0);
+VR.picksOf = (state, account) => account === OR && state.openRouter ? state.openRouter.models.map(m => m.id) : null;
+// models without those of OpenRouter that no provider takes with zero data retention.
+VR.privateOnly = (state, models) => {
+  const list = state.openRouter && state.openRouter.private;
+  return list && list.length ? models.filter(m => m.providerID !== OR || list.includes(m.id)) : models;
+};
+const money = n => "$" + n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 3 });
+// "$1.20 / $4.00 per 1M tokens", in and out, for a model whose price is known; else null.
+VR.priceOf = (state, m) => {
+  const known = m && m.providerID === OR && state.openRouter && state.openRouter.models.find(x => x.id === m.id);
+  return known && known.in ? `${money(known.in)} / ${money(known.out)} per 1M tokens` : null;
+};
+// The OpenRouter model a task goes on with when a plan runs out: the chosen one, else the first proposed
+// that opencode has.
+VR.backupModel = state => {
+  const has = m => m && state.models.find(x => x.providerID === OR && x.id === m.id), picks = (VR.picksOf(state, OR) || []).map(id => ({ providerID: OR, id }));
+  const m = [state.prefs.backup, ...picks].map(has).find(Boolean) || null;
+  return m && { providerID: m.providerID, id: m.id };
+};
+
+// ---- a plan's limit (D89). opencode says provider.quota when a service refuses because what was paid for
+// is used up. The service says when it is back in one of two ways, or not at all.
+const resetOf = (e, at) => {
+  if (e.retryAfterMs > 0) return at + e.retryAfterMs;
+  const s = /"resets_in_seconds"\s*:\s*(\d+)/.exec((e.response && e.response.body) || "");
+  return s ? at + 1000 * Number(s[1]) : null;
+};
+// The plan limit a task stopped at: {account, reply, resets}; null without one. resets is a time, or null.
+// Only for a model that a plan pays for, and not for Antigravity, whose tasks can't move to another model.
+VR.planStop = (state, t, now = Date.now()) => {
+  if (!t || t.running || VR.byAgy(t)) return null;
+  const msgs = VR.shownMsgs(t), last = msgs[msgs.length - 1], reply = last && last.kind === "assistant" ? last : null;
+  const e = (reply && reply.error) || (!t.revert && t.error) || null, m = t.model || (reply && reply.model);
+  if (!e || e.type !== "provider.quota" || !m || (reply && reply.model && reply.model.providerID !== m.providerID)) return null;
+  const account = VR.accountOf(m), paid = VR.paidBy(state, m);
+  if (!account || !account.plan || paid !== `Your ${account.plan}`) return null;
+  const id = reply ? reply.id : "";
+  if (state.waited[t.id] === id) return null;
+  // Claude Code says more exactly when its plan is back.
+  const full = account.id === "claude" ? (((state.plans || {}).claude || {}).limits || []).filter(l => l.used >= 100 && Date.parse(l.resets) > now).map(l => Date.parse(l.resets)) : [];
+  const time = (reply && reply.time) || {}, resets = full.length ? Math.max(...full) : resetOf(e, time.completed || time.created || t.updated || now);
+  return resets && resets <= now ? null : { account, reply: id, resets };
+};
+// "at 4:00 PM", with the day when it isn't today.
+VR.atTime = (time, now = Date.now()) => {
+  const d = new Date(time), clock = d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
+  if (d.toDateString() === new Date(now).toDateString()) return "at " + clock;
+  return d.toLocaleDateString("en-US", time - now < 6 * 24 * 3600 * 1000 ? { weekday: "long" } : { month: "short", day: "numeric" }) + " at " + clock;
+};
+// The windows of a plan: their name, and a short one.
+VR.PLAN_WINDOWS = { session: ["Session", "5h"], week: ["This week", "week"], "week-opus": ["This week, Opus", "Opus"], "week-sonnet": ["This week, Sonnet", "Sonnet"] };
+
 // The models to choose from: Vramless's own (the GPU's, the frontier models, and the
 // catalog's on Bedrock, each once), those on the person's computer, those of each account, then what
 // opencode brings. Another Bedrock model isn't shown.
@@ -638,7 +704,7 @@ VR.modelGroups = (setup, models) => {
 // opencode's hosted models only when the person chose one: with them the code leaves the computer. An
 // account's, which the person connected for this, only when there is nothing else.
 VR.startModel = state => {
-  const g = VR.modelGroups(state.setup, state.models), own = [...g.vramless, ...g.computer, ...g.opencode], theirs = g.accounts.flatMap(a => VR.mainModels(a.models).main), all = [...own, ...g.accounts.flatMap(a => a.models)];
+  const g = VR.modelGroups(state.setup, state.models), own = [...g.vramless, ...g.computer, ...g.opencode], theirs = g.accounts.flatMap(a => VR.mainModels(a.models, null, VR.picksOf(state, a.id)).main), all = [...own, ...g.accounts.flatMap(a => a.models)];
   const find = (m, list) => m && list.find(x => x.providerID === m.providerID && x.id === m.id);
   const first = without(state) ? [...g.computer, ...theirs, ...own] : [find(state.defaultModel, own), ...own, ...theirs];
   const m = find(state.prefs.model, all) || first.find(x => x && x.providerID !== "opencode");
@@ -652,7 +718,7 @@ const fellows = (state, agy) => ({ ...state, models: state.models.filter(m => VR
 // A model's brand has a logo in logos/. Amazon is last: its Bedrock ids name other brands' models too.
 VR.BRANDS = { qwen: ["Qwen", /qwen/i], muse: ["Muse", /muse/i], claude: ["Claude", /claude|haiku|sonnet|opus|anthropic/i], deepseek: ["DeepSeek", /deepseek/i],
   minimax: ["MiniMax", /minimax/i], kimi: ["Kimi", /kimi|moonshot/i], gemini: ["Gemini", /gemini|gemma/i], openai: ["OpenAI", /\bgpt|openai|codex/i], xai: ["Grok", /grok/i], mistral: ["Mistral", /mistral|devstral/i],
-  copilot: ["GitHub Copilot", /copilot/i], amazon: ["Amazon", /amazon|ergo|\bnova\b/i] };
+  copilot: ["GitHub Copilot", /copilot/i], amazon: ["Amazon", /amazon|ergo|\bnova\b/i], openrouter: ["OpenRouter", /^openrouter$/i] };
 VR.brand = id => Object.keys(VR.BRANDS).find(b => VR.BRANDS[b][1].test(id || "")) || null;
 VR.frontierBrand = f => f ? VR.brand(f.id + " " + f.name) : null;
 // {text, logo, why, own, now}: own says that the person's GPU has to answer, now who answers in its place.

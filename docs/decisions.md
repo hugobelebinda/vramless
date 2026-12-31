@@ -1052,6 +1052,32 @@ Why Vramless is built the way it is: each decision, the reason, and what was tur
 
 **Turned down.** Instructions in every task: they would cost context where nobody delegates. A mode next to Build and Plan: a third button for something that a word in the message does. A copy in `~/.agents/skills`: it would show up in other agents, which have no helpers.
 
+## D88: OpenRouter in the app, without AWS
+
+**Decision.** (2026-12-31) A person can connect OpenRouter in the app with a key, in the first run or under AI accounts. opencode keeps the key (D67) and runs the tasks. Its requests to OpenRouter go through the app's own local server, which sets `provider.zdr` and `provider.data_collection: "deny"` on each one and passes on no header that names an app. The app offers a few models first, with what they cost, and lists only models that a provider takes with zero data retention.
+
+**Why.** People who pay for a plan run into its limit, and many have no graphics card that runs a useful model. OpenRouter answers then, for what they use. The first run offers it as a way of its own, and to those with a plan as what comes after it.
+
+- **Why through the app.** The settings that opencode gets with the start can ask for zero retention, but a project's own `opencode.json` goes before them, and opencode adds headers that name it. In the app's server the rule can't be replaced. A project that sets its own OpenRouter headers drops the key that the app's server asks for, and its requests fail rather than go elsewhere. A project that sets another address for OpenRouter goes around Vramless, as any setting of opencode's own can.
+- **The key.** It is on each request that passes through, on this computer, and Vramless neither keeps nor logs it.
+- **Off until connected.** opencode lists OpenRouter's models without a key, so Vramless turns that provider off until one is there.
+- **The proposed models** are the most capable and the most used of OpenRouter's that take tool calls with zero retention, on the day they were chosen. Their prices are read from OpenRouter's public list when they are shown, never written down here.
+
+**Turned down.** The settings alone: a project's file undoes them. The stack's OpenRouter backend (Phase 10A): it needs AWS, where the key is kept. A browser sign-in for the key: opencode takes a key only.
+
+## D89: A plan's limit, and what is used of it
+
+**Decision.** (2026-12-31) When a model that a plan pays for refuses because the plan is used up, the task says so above its box, with when it is back where the service says it. It offers to go on with an OpenRouter model, to choose another one, or to wait. It never switches by itself. For Claude's plan the app also shows the share used of the session and of the week, on the Usage page and on the card at the bottom left.
+
+**Why.** At a limit a task just stops with a service's error. The person decides whether to pay for more, so the app asks.
+
+- **What "used up" is.** opencode's `provider.quota`. A service that is only busy is tried again, as before.
+- **Claude Code says its usage** when asked through its own protocol, with no message, so no model answers and nothing is used. Claude Code reads it with its own sign-in, which Vramless never sees. The person's hooks don't run for this.
+- **The other services** tell it to their own programs only. Reading it would mean taking their sign-ins, so the app links to their page instead.
+- **The task goes on** with the message "Go on where you stopped.", which the person sees. The model is that task's alone, and new tasks keep theirs.
+
+**Turned down.** Switching by itself: it would spend money nobody agreed to. Reading a plan's usage with its stored sign-in.
+
 ---
 
 ## Research behind the decisions

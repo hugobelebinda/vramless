@@ -46,14 +46,33 @@
     return u.cost == null ? null : u.cost + other;
   };
 
+  // The person's plans (D89): what is used of each window where the service says it, else where to see it.
+  const PAGES = [["openai", "ChatGPT", "https://chatgpt.com/codex/settings/usage"], ["copilot", "GitHub Copilot", "https://github.com/settings/billing"]];
+  const used = l => {
+    const [name] = VR.PLAN_WINDOWS[l.id] || [l.id], share = Math.max(0, Math.min(100, l.used));
+    return h("div", { class: "kv" }, h("div", { class: "grow" }, "Claude: " + name[0].toLowerCase() + name.slice(1), h("div", { class: "sub" }, l.resets ? "Resets " + VR.atTime(Date.parse(l.resets)) : "Nothing used yet")),
+      h("div", { class: "bar" + (share >= 90 ? " full" : ""), role: "progressbar", "aria-label": "Claude, " + name, "aria-valuemin": 0, "aria-valuemax": 100, "aria-valuenow": Math.round(share) }, h("i", { style: `width:${share}%` })),
+      h("span", { class: "num share" }, `${Math.round(share)}% used`));
+  };
+  function plans() {
+    const claude = (VR.hasClaudePlan(S) && ((S.plans || {}).claude || {}).limits) || [];
+    const others = PAGES.filter(([id]) => (S.accounts || []).some(a => a.id === id && a.using.includes("plan")));
+    const asking = VR.hasClaudePlan(S) && !S.plans;
+    if (!claude.length && !others.length && !asking) return null;
+    return h("section", { class: "plans" }, h("h2", {}, "Your plans"), h("div", { class: "list" },
+      asking && h("div", { class: "kv" }, h("span", { class: "row faint" }, h("span", { class: "spin" }), "Asking Claude Code")),
+      claude.map(used),
+      others.map(([, name, url]) => h("div", { class: "kv" }, h("div", { class: "grow" }, name, h("div", { class: "sub" }, "It doesn't tell Vramless how much of the plan is used")), h("button", { class: "btn", onclick: () => VR.openPage(url) }, "See your usage")))));
+  }
+
   VR.views.usage = () => {
     const actions = VR.seg("Period", [[7, "7 days"], [14, "14 days"]], S.range, v => VR.set({ range: v }));
-    if (!S.usage) return { title: "Usage", actions, body: h("div", { class: "body" }, h("div", { class: "page wide" }, h("p", { class: "note" }, S.usageError || "Reading your usage…"))) };
+    if (!S.usage) return { title: "Usage", actions, body: h("div", { class: "body" }, h("div", { class: "page wide" }, plans(), h("p", { class: "note" }, S.usageError || "Reading your usage…"))) };
     const days = shownDays(), sum = k => days.reduce((n, d) => n + d[k], 0), unknown = days.some(d => d.total == null);
     const tasks = Object.values(S.tasks).filter(t => S.usage.tasks[t.id] || t.cost).sort((a, b) => (VR.costOf(b) || 0) - (VR.costOf(a) || 0)).slice(0, 50);
     const fig = (name, value, sub) => h("div", {}, h("small", {}, name), h("b", { class: "num" }, value), h("small", {}, sub));
     return { title: "Usage", actions,
-      body: h("div", { class: "body", "data-scroll": "usage" }, h("div", { class: "page wide" },
+      body: h("div", { class: "body", "data-scroll": "usage" }, h("div", { class: "page wide" }, plans(),
         h("div", { class: "figs", style: "margin-top:0" }, fig(unknown ? "Total, at least" : "Total", VR.usd(sum("gpu") + sum("frontier")), `${sum("requests").toLocaleString("en-US")} requests`), (!S.usage.no_gpu || sum("hours") > 0) && fig([key("chart-1"), "GPU"], VR.usd(sum("gpu")), `${sum("hours").toFixed(1)} hours`), fig([key("chart-2"), "Frontier models"], VR.usd(sum("frontier")), "billed per token")),
         S.table ? table(days) : h("div", { class: "chart", "data-keep": "chart", "data-draw": true }),
         h("div", { class: "row", style: "margin-top:10px" }, h("button", { class: "link", onclick: () => VR.set({ table: !S.table }) }, S.table ? "Show the chart" : "Show as a table"), unknown && h("span", { class: "faint", style: "font-size:var(--sm)" }, "Some prices aren't known, so the totals leave them out.")),

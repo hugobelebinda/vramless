@@ -61,6 +61,12 @@ type Prefs struct {
 	// NoGPU leaves the stack unused (D75): other models answer, and what is in
 	// AWS waits as it is.
 	NoGPU bool `json:"no_gpu"`
+	// Backup is the OpenRouter model a task goes on with when a plan reaches
+	// its limit (D88); nil: the first of the proposed ones.
+	Backup *ModelRef `json:"backup"`
+	// OpenRouter says that opencode has a key for it, so it is offered. The
+	// server sets it.
+	OpenRouter bool `json:"openrouter"`
 }
 
 // ModelRef is one model of the catalog: the provider and the model's id.
@@ -117,7 +123,7 @@ func parsePrefs(data []byte, path string) (Prefs, error) {
 	if !validAccess(p.Access) {
 		return Prefs{}, fmt.Errorf("%w: %s: unknown access %q", errBroken, path, p.Access)
 	}
-	if !p.Model.valid() || !p.Plan.valid() || !p.Helper.valid() {
+	if !p.Model.valid() || !p.Plan.valid() || !p.Helper.valid() || !p.Backup.valid() {
 		return Prefs{}, fmt.Errorf("%w: %s: model needs providerID and id", errBroken, path)
 	}
 	for _, proj := range p.Projects {
@@ -143,7 +149,7 @@ var errBroken = errors.New("broken preferences")
 // was saved before may be gone since (an unplugged drive): it stays, or nothing
 // else could be saved.
 func validatePrefs(p Prefs, before []string) (Prefs, error) {
-	out := Prefs{Projects: []string{}, Model: p.Model, Plan: p.Plan, PlanAt: p.PlanAt, Access: p.Access, Effort: p.Effort, InPlace: p.InPlace, Profile: p.Profile, Quiet: p.Quiet, Limit: p.Limit, LimitStop: p.LimitStop, Helper: p.Helper, Local: p.Local, NoGPU: p.NoGPU}
+	out := Prefs{Projects: []string{}, Model: p.Model, Plan: p.Plan, PlanAt: p.PlanAt, Access: p.Access, Effort: p.Effort, InPlace: p.InPlace, Profile: p.Profile, Quiet: p.Quiet, Limit: p.Limit, LimitStop: p.LimitStop, Helper: p.Helper, Local: p.Local, NoGPU: p.NoGPU, Backup: p.Backup}
 	if p.Limit < 0 || p.Limit > maxLimit {
 		return Prefs{}, fmt.Errorf("a daily limit is between $0 and $%d", maxLimit)
 	}
@@ -184,7 +190,7 @@ func validatePrefs(p Prefs, before []string) (Prefs, error) {
 	if err := out.Local.check(); err != nil {
 		return Prefs{}, err
 	}
-	if !out.Model.valid() || !out.Plan.valid() || !out.Helper.valid() {
+	if !out.Model.valid() || !out.Plan.valid() || !out.Helper.valid() || !out.Backup.valid() {
 		return Prefs{}, errors.New("model needs providerID and id")
 	}
 	return out, nil
