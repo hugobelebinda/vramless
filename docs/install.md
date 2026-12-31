@@ -42,6 +42,8 @@ scoop bucket add vramless https://github.com/momoElbn/scoop-bucket
 scoop install vramless
 ```
 
+This installs the app, which is then in the Start menu, and the command.
+
 The gateway runs as a Scheduled Task of your own account (`Vramless\gateway-<stack>`). It starts when you sign in and needs no administrator rights, and `vramless down` removes it.
 
 ### macOS and Linux, from an archive
@@ -81,8 +83,17 @@ Expand-Archive vramless.zip -DestinationPath "$HOME\vramless"
 The app says when there is a new version. From the macOS disk image or the Windows setup program, press it: the app updates itself and opens again. Otherwise close the app, then install the new one the way you installed the first:
 
 ```sh
-brew upgrade vramless      # on Windows: scoop update vramless, or the new setup program
+brew upgrade vramless
 ```
+
+With Scoop, the first command refreshes its list of versions:
+
+```powershell
+scoop update
+scoop update vramless
+```
+
+Without a package manager, run the new setup program or install the new package.
 
 A gateway that is already running keeps its old version until the next start of the GPU, or the next `vramless up`. `vramless status` warns when that is the case.
 
