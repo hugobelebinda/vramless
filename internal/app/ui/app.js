@@ -219,15 +219,16 @@
       if (!S.side) side.style.display = "none"; // still there, so that the rest keeps its place
       morph(app, h("div", { id: "app" }, side,
         h("main", { class: "main" },
-          h("header", { class: "head" },
-            VR.iconBtn("panel-left", S.side ? "Hide the sidebar" : "Show the sidebar", () => VR.set({ side: !S.side })),
-            far && [h("span", { class: "crumb up far", title: "Everything on this page is on " + far.name }, I("monitor", 14), far.name), h("span", { class: "sep", "aria-hidden": "true" }, "/")],
-            v.project && [h("span", { class: "crumb up" }, v.project), h("span", { class: "sep", "aria-hidden": "true" }, "/")],
-            h("span", { class: "crumb cut" }, v.title), v.mark,
-            h("span", { class: "grow" }), v.actions,
-            folder && VR.iconBtn("panel-bottom", `Terminal (${VR.keyName("J")})`, () => VR.toggleTerm(), S.term),
-            v.toggle),
-          h("div", { class: "mid" }, v.body, v.panel),
+          h("div", { class: "mid" }, h("div", { class: "page-col" },
+            h("header", { class: "head" },
+              VR.iconBtn("panel-left", S.side ? "Hide the sidebar" : "Show the sidebar", () => VR.set({ side: !S.side })),
+              far && [h("span", { class: "crumb up far", title: "Everything on this page is on " + far.name }, I("monitor", 14), far.name), h("span", { class: "sep", "aria-hidden": "true" }, "/")],
+              v.project && [h("span", { class: "crumb up" }, v.project), h("span", { class: "sep", "aria-hidden": "true" }, "/")],
+              h("span", { class: "crumb cut" }, v.title), v.mark,
+              h("span", { class: "grow" }), v.actions,
+              folder && VR.iconBtn("panel-bottom", `Terminal (${VR.keyName("J")})`, () => VR.toggleTerm(), S.term),
+              v.toggle),
+            v.body), v.panel), // the panel is as tall as the window, down to the terminal
           folder && S.term && VR.terminal(shell))));
       VR.placeTerminal();
     }
