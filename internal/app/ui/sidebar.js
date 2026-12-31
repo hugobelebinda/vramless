@@ -18,11 +18,12 @@
       idle && h("button", { class: "settle", "aria-label": "Settle " + VR.titleOf(t), title: "Settle: done with it for now", onclick: () => VR.settle(t, true) }, I("check", 14)));
   }
 
-  // A settled task is one line: its title and its project.
+  // A settled task is one line: its title and its project. Pointing at it offers to delete it and to go on.
   function settledRow(f, t) {
     const on = S.view === "task" && S.open === t.id;
     return h("div", { class: "task-row can" }, h("button", { class: "task done" + (on ? " on" : ""), title: `${VR.titleOf(t)}, in ${VR.base(f)}`, onclick: () => VR.openTask(t.id) },
       h("span", { class: "t cut" }, VR.titleOf(t)), h("span", { class: "when cut" }, VR.base(f))),
+      h("button", { class: "settle bin", "aria-label": "Delete " + VR.titleOf(t), title: "Delete this task", onclick: () => VR.openDialog("deleteTask", { task: t.id }) }, I("trash", 14)),
       h("button", { class: "settle", "aria-label": "Take up again " + VR.titleOf(t), title: "Take it up again", onclick: () => VR.settle(t, false) }, I("undo", 15)));
   }
 

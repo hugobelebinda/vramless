@@ -60,6 +60,21 @@
   const say = text => h("p", { class: "muted" }, text);
   const wrong = text => text && h("p", { class: "err" }, text);
 
+  // A settled task goes for good (D86). What is only in its copy is said first.
+  dialogs.deleteTask = d => {
+    const t = S.tasks[d.task], put = more => VR.set({ dialog: S.dialog && { ...S.dialog, ...more } });
+    const go = async () => {
+      put({ busy: true, error: null });
+      try { const why = await VR.deleteTask(t, !!d.why); if (why) return put({ busy: false, why }); } catch (e) { return put({ busy: false, error: e.message }); }
+      VR.closeDialog();
+    };
+    const copy = t && VR.within(VR.dirOf(t), S.info && S.info.copies);
+    return { title: d.why ? "Delete its unsaved work too?" : "Delete this task?", body: [h("p", {}, t ? VR.titleOf(t) : ""),
+      h("p", { class: "muted", style: "margin-top:10px" }, d.why ? `This task's copy of the project has ${d.why}. They are nowhere else.` : copy ? "This deletes the conversation and the task's copy of the project. Its branch and its pull request stay." : "This deletes the conversation. The files in your project stay as they are."),
+      h("p", { class: "note" }, "This can't be undone."), wrong(d.error)],
+    actions: [button("No", () => VR.closeDialog(), false, d.busy), h("button", { class: "btn danger", disabled: d.busy || !t, onclick: go }, d.busy && h("span", { class: "spin" }), d.busy ? "Deleting" : "Yes, delete it")] };
+  };
+
   // The day costs more than the person wanted. Nothing goes on until they say so.
   dialogs.limit = d => {
     const l = VR.limitOf(S);

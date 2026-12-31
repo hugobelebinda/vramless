@@ -233,7 +233,7 @@
   // ---- the screens
   VR.openTask = (id, panel) => {
     if (dirOf(S.tasks[id]) !== here()) S.changes = [];
-    VR.go("task", { open: id, project: VR.projectOf(S, S.tasks[id]) || S.project, panel: panel || null, confirm: null });
+    VR.go("task", { open: id, project: VR.projectOf(S, S.tasks[id]) || S.project, panel: panel || null, sub: null, confirm: null });
     return refreshTask(S.tasks[id]);
   };
   // origin's default branch is fetched while the person writes, so that sending needn't wait for it.
@@ -553,6 +553,35 @@
     VR.set({ busy: null });
     loadCopies();
   };
+  // Deletes a settled task for good. Answers what is only in its copy: then nothing was deleted, until it is asked with force.
+  VR.deleteTask = async (t, force) => {
+    const folder = VR.projectOf(S, t), said = await api.deleteTask(t.id, force);
+    if (said && said.why) return said.why;
+    VR.applyEvent(S, { type: "session.deleted", data: { sessionID: t.id } });
+    for (const box of [S.drafts, S.pics, S.picked]) delete box[t.id];
+    leaveDeleted(t.id, folder);
+    VR.set({});
+    return null;
+  };
+  // The page doesn't stay on a task that is gone, here or in another window.
+  const leaveDeleted = (id, folder) => { if (S.open === id) { S.open = null; if (S.view === "task") VR.openNew(S.projects.includes(folder) ? folder : null); } };
+
+  // ---- the subagents, in the panel
+  VR.openAgents = () => VR.set({ panel: "agents", sub: null, confirm: null });
+  // The work of one: its messages and commands, as they come.
+  VR.openAgent = async (t, a) => {
+    const sub = { id: a.child, top: t.top || t.id, name: a.name, agent: a.agent, location: t.location, msgs: [], asks: [], syncedAt: 0, running: !!S.working[a.child], loading: true };
+    VR.set({ panel: "agents", sub, confirm: null });
+    await loadSub();
+  };
+  const loadSub = async () => {
+    const sub = S.sub;
+    if (!sub) return;
+    try { await loadMessages(sub); sub.problem = null; } catch (e) { sub.problem = e.message; }
+    sub.loading = false;
+    VR.set({});
+    loadAnswered(sub).then(() => VR.set({}));
+  };
   // An agent that changed files without making a branch: the task's title names one.
   const giveBranch = async t => {
     const dir = dirOf(t), g = S.gits[dir];
@@ -718,7 +747,7 @@
       VR.set({});
     }, 800);
   };
-  VR.retry = () => { S.ocDown = false; loadAll(); if (S.view === "task") refreshTask(S.tasks[S.open]); else if (S.project) loadModels(S.project); };
+  VR.retry = () => { S.ocDown = false; loadAll(); if (S.view === "task") { refreshTask(S.tasks[S.open]); loadSub(); } else if (S.project) loadModels(S.project); };
 
   // ---- the event stream. On (re)connect, everything on screen is fetched again.
   const ENDS = ["session.execution.succeeded", "session.execution.failed", "session.execution.interrupted"];
@@ -738,9 +767,11 @@
         branches(S.tasks[id], e.data).then(done => { if (!done) { VR.applyEvent(S, e); wants(S.tasks[id], e.data); VR.set({}); } });
         return;
       }
-      const summing = S.tasks[id] && S.tasks[id].compacting;
+      const gone = e.type === "session.deleted" && S.tasks[id] && VR.projectOf(S, S.tasks[id]), summing = S.tasks[id] && S.tasks[id].compacting;
       VR.applyEvent(S, e);
-      const t = S.tasks[id], shown = t && S.view === "task" && S.open === t.id;
+      if (e.type === "session.deleted") leaveDeleted(id, gone);
+      const t = S.tasks[id], shown = t && S.view === "task" && S.open === t.id, sub = S.sub && S.sub.id === id && S.panel === "agents" ? S.sub : null;
+      if (sub && (ENDS.includes(e.type) || e.type === "session.step.ended")) loadSub(); // as for a task: whole again
       if (e.type === "permission.asked" && !t && !S.children[id]) taskOf(id).then(o => { if (o) { wants(o, e.data); return loadAsks(dirOf(o)).then(() => VR.set({})); } }).catch(() => {});
       else if (e.type === "permission.asked") wants(t || S.tasks[S.children[id]], e.data);
       if (ENDS.includes(e.type)) { if (t) (shown ? refreshTask(t) : loadGits([dirOf(t)])).then(() => { if (!summing) finished(t, e); if (VR.usedGitHub(t)) loadGitHub(true); return giveBranch(t); }); loadUsage(); } // the conversation and the changes come back whole
@@ -751,8 +782,8 @@
       if (t && e.type === "session.tool.success") changesSoon(dirOf(t));
       // Words of a hidden conversation change nothing on screen, and those of the reasoning only
       // once they make a sentence.
-      if (/\.delta$/.test(e.type) && !shown) return;
-      if (e.type === "session.reasoning.delta") { const now = VR.thoughtOf(t); if (now === t.thought) return; t.thought = now; }
+      if (/\.delta$/.test(e.type) && !shown && !sub) return;
+      if (e.type === "session.reasoning.delta") { const x = t || sub, now = VR.thoughtOf(x); if (now === x.thought) return; x.thought = now; }
       VR.set({});
     };
   };

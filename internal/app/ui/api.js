@@ -52,6 +52,7 @@ VR.api = (() => {
     branch: (folder, name) => send("/api/app/branch", "POST", { folder, name }),
     mayBranch: (folder, command) => send("/api/app/branch", "POST", { folder, command }),
     copy: (folder, name) => send("/api/app/copy", "POST", { folder, name }),
+    deleteTask: (id, force) => send("/api/app/task", "DELETE", { id, force }),
     copies: () => send("/api/app/copies"),
     removeCopies: remove => send("/api/app/copies", "POST", { remove }),
     restoreCopy: restore => send("/api/app/copies", "POST", { restore }),

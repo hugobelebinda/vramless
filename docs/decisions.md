@@ -559,7 +559,7 @@ Why Vramless is built the way it is: each decision, the reason, and what was tur
 **Decision** (2026-12-29).
 
 - **What the agent thinks is one line.** Under the conversation, next to a small brain, stands the last whole sentence of the model's reasoning. The next one takes its place; it never takes more than two lines, and it goes when the agent is done. Each sentence stays 1.8 seconds at least, so that a fast model can be read.
-- **A task at a glance.** A box at the top right shows the branch, its pull request with the checks (and Ready on a draft), the changes against the default branch, and the subagents (order and Ready: 2026-12-30). A task in the project's own folder shows the pull request and the changes of the branch that folder is on. Its lines open the panel, or the subagent's call. While the panel is open the box is away, and in a narrow window it is one row above the conversation.
+- **A task at a glance.** A box at the top right shows the branch, its pull request with the checks (and Ready on a draft), the changes against the default branch, and the subagents (order and Ready: 2026-12-30). A task in the project's own folder shows the pull request and the changes of the branch that folder is on. Its lines open the panel (a subagent's its own work, since D86). While the panel is open the box is away, and in a narrow window it is one row above the conversation.
 - **The app looks like Vramless.** A faint light in the website's colors lies behind a conversation and a new task, never behind the sidebar. The buttons that do something (Send, Stop, Allow, Start, Merge) have a thin line in the logo's blue with a small glow around it, and its round corners (2026-12-30; filled with the blue before, which looked heavy). Tool calls and thoughts are quiet gray, and the same blue passes over what runs. Short messages come from the top middle, on black (2026-12-30).
 
 **Why.** A person follows the agent step by step without a wall of text, and sees what a task is about without opening the panel. The mockup was gray on purpose, but nothing in it said which product it was.
@@ -1021,6 +1021,19 @@ Why Vramless is built the way it is: each decision, the reason, and what was tur
 **Known limits.** The settled tasks, the pull requests and the changed lines are only those of the computer on the page. A computer with an older Vramless has its name in the sidebar and no projects. A task that makes its first branch asks for it while its computer isn't on the page.
 
 **Turned down.** An account with a server: it costs money, holds people's data and adds a sign-in, for something that pairing does already. It is worth another look for teams, or for reaching a computer without a private network. Copying the projects between computers: two agents would change two copies, and someone has to merge them, which is git's work. One page that talks to several computers at once: every call would need the right computer, and one mistake runs a command on the wrong one.
+
+## D86: The work of a subagent, and deleting a settled task
+
+**Decision.** (2026-12-31) The panel next to a task has a third part, Subagents: all of them, and the work of each, as it happens. A settled task can be deleted, with a small bin next to the button that takes it up again.
+
+**Why.** With helpers (D69) much of the work is done by subagents, and all the app showed was their names. Settled tasks only ever added up.
+
+- **It is the subagent's own session,** drawn like a task's: what it was given, its commands with their output, and its answer. It is read only. Its changes are among the task's. Its questions are asked where the task's are, with its name, and under its work too.
+- **The box at the top right leads there,** and so does the subagent's line in the conversation. The box also has the issue that the task started from.
+- **Deleting is for settled tasks only, and asks first.** The conversation, those of its subagents and the task's copy of the project go. Its branch and its pull request stay: they are git's.
+- **Work that is only in the copy is said before it goes.** With changes that aren't committed, or commits on no branch, nothing is deleted until the person agrees to that too.
+
+**Turned down.** Writing to a subagent: its task gives it its work, and would not know what else it was told. A bin on tasks that aren't settled: one slip would cost work that goes on.
 
 ---
 

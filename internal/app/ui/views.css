@@ -82,8 +82,8 @@ button.tool:hover > svg:first-child, button.tool[aria-expanded="true"] > svg:fir
 
 /* right panel */
 .pr.state { font-size: var(--sm); font-weight: 500; margin-bottom: 8px; }
-.panel { width: 420px; flex: none; border-left: 1px solid var(--line); display: flex; flex-direction: column; }
-.panel .tabs { display: flex; align-items: center; gap: 2px; height: 40px; padding: 0 8px; flex: none; border-bottom: 1px solid var(--line); }
+.panel { width: 420px; flex: none; border-left: 1px solid var(--line); display: flex; flex-direction: column; background: var(--bg); }
+.panel .tabs { display: flex; align-items: center; gap: 2px; height: 44px; padding: 0 8px; flex: none; border-bottom: 1px solid var(--line); }
 .tab { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border-radius: var(--r); color: var(--muted); }
 .tab:hover { color: var(--ink); } .tab.on { background: var(--active); color: var(--ink); }
 .panel .in { flex: 1; overflow-y: auto; }
@@ -136,4 +136,4 @@ th.r, td.r { text-align: right; white-space: nowrap; }
 tr.go { cursor: pointer; } tr.go:hover td { background: var(--hover); }
 td button { width: 100%; }
 
-@media (max-width: 1000px) { .panel { position: absolute; inset: 44px 0 0 auto; border-left: 1px solid var(--line-2); width: min(420px, 100%); background: var(--bg); z-index: 10; } }
+@media (max-width: 1000px) { .panel { position: absolute; inset: 0 0 0 auto; border-left: 1px solid var(--line-2); width: min(420px, 100%); background: var(--bg); z-index: 10; } }
