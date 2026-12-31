@@ -964,14 +964,18 @@ Why Vramless is built the way it is: each decision, the reason, and what was tur
 - **No warning ahead of time.** How long a sign-in lasts is the company's choice, and what the computer stores doesn't always say when it ends. A warning at each `up` would soon be ignored, and the end now costs one sign-in and no work.
 - **No long-lived keys for the gateway,** as before. Access keys that are written in the profile by hand are read when the gateway starts, so new ones need it started again.
 
-## D82: The setup is black, white and gray
+## D82: One dark look, and a dark logo
 
-**Decision.** (2026-12-31) The setup's screens, and the pop-ups and menus that open over them, have no color and no light: black, hairlines, gray text, and white for what is chosen, done or pressed next. The logo there is a black and white one (`logo-mono.svg`), and the logos of the services are gray. After the setup the app looks as in D47.
+**Decision.** (2026-12-31) The app, its setup, the website and the icons share one look: black, hairlines, gray text, and white for what is chosen, done or pressed next. The logo is a near-black tile with the white V, and a faint blue light at its foot. The same light, as faint, lies at the top of a conversation and of the website's pages. Nothing else is blue for looks.
 
-**Why.** The setup had the blue glow, glass and shadows of the website on every part. With a title, a list and one button on a screen, that was more style than content.
+**Why.** The setup had the website's glow, glass and shadows on every part, more style than content. In black and white it was calmer, and the person asked for the same everywhere. This takes the place of the blue in D47: the line around the main buttons, the light on what runs, and the person's messages.
 
-- **An error stays red.** It is the one thing on these screens that must be seen first.
-- **The main button is a white line, not a white block,** as the blue ones are lines in the rest of the app (D47).
+- **Color is for meaning, and for others' logos.** An error is red, a diff red and green, and the GPU and a pull request have the colors of their state. The logos of the models and services keep their own.
+- **The main button is a white line in the app, not a block,** as before in blue. On the website, where it is the one thing to press, it is filled.
+- **The website keeps its light mode,** in the same grays. Dark is still what a visitor sees first.
+- **The CLI's headline stays blue** in a terminal, and so in the website's pictures of one.
+
+**Known limit.** The macOS notification helper still has the blue icon. Its bundle is signed on a Mac, so a new icon has to be put in there (`internal/notify/macos/README.md`).
 
 ---
 

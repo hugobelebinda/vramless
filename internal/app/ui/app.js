@@ -210,7 +210,6 @@
     if ((S.ocDown || (view === "task" && !VR.ocReady())) && ["task", "new"].includes(view)) view = "down"; // opencode doesn't answer
     if (VR.isAway(S) && view !== "settings") view = "away";
     const v = VR.views[view]();
-    document.body.classList.toggle("sober", FULL.includes(view)); // black, white and gray, with what opens over it
     if (FULL.includes(view)) morph(app, h("div", { id: "app" }, v.body));
     else {
       const folder = ["task", "new", "github"].includes(view) && (view === "task" ? VR.dirOf(S.tasks[S.open]) : S.project);

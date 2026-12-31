@@ -46,7 +46,7 @@ button.who { max-width: 420px; } button.who:hover, button.who[aria-expanded="tru
 /* pop-ups */
 #shade { display: none; } #shade.on { display: grid; place-items: center; position: fixed; inset: 0; z-index: 30; padding: 24px; background: rgba(0,0,0,.72); }
 .dialog { width: 440px; max-width: 100%; max-height: 100%; overflow-y: auto; border: 1px solid var(--line-2); border-radius: var(--r-xl); background: var(--raise); box-shadow: 0 24px 64px #000; }
-.dialog .in { padding: 22px 22px 18px; } .dialog h1 { margin-bottom: 8px; }
+.dialog .in { padding: 22px 22px 18px; } .dialog .marks { margin-bottom: 14px; } .dialog h1 { margin-bottom: 8px; }
 .dialog p { line-height: 1.6; } .dialog .list { margin-top: 16px; }
 .dialog .ways { grid-template-columns: 1fr; gap: 8px; margin: 16px 0 0; } .dialog .note { min-height: 19px; } .dialog .err { margin-top: 10px; overflow-wrap: anywhere; }
 .row.end { justify-content: flex-end; padding: 12px 14px; border-top: 1px solid var(--line); }
@@ -69,13 +69,12 @@ button.who { max-width: 420px; } button.who:hover, button.who[aria-expanded="tru
 .layer .group { display: flex; align-items: center; gap: 7px; padding: 8px 10px 5px; font-size: var(--xs); font-weight: 600; color: var(--muted); }
 .layer .group:not(:first-child) { margin-top: 5px; padding-top: 11px; border-top: 1px solid var(--line-2); }
 
-/* the light behind a conversation, as on vramless.com but fainter; the sidebar stays black */
-.glow { background: radial-gradient(62% 48% at 84% -8%, rgba(22,104,236,.28), transparent 72%), radial-gradient(50% 48% at 2% 4%, rgba(124,92,255,.12), transparent 70%), radial-gradient(56% 40% at 46% 108%, rgba(0,190,214,.09), transparent 70%); }
+/* the light behind a conversation: the logo's, and as faint; the sidebar stays black */
+.glow { background: radial-gradient(60% 46% at 80% -10%, rgba(46,120,245,.11), transparent 72%); }
 
-/* the setup: black, white and gray, hairlines, no light. What is chosen is white (D82) */
+/* the setup. What is chosen is white (D82) */
 .setup { background: var(--bg); }
 .setup > .head { position: relative; height: 56px; padding: 0 16px; border-bottom-color: transparent; }
-.setup img, .sober .dialog img { filter: grayscale(1); }
 .steps { position: absolute; left: 50%; transform: translateX(-50%); display: flex; align-items: center; }
 .steps button { position: relative; display: flex; align-items: center; gap: 8px; height: 28px; padding: 0 8px; border-radius: var(--r); font-size: var(--sm); color: var(--quieter); }
 .steps button + button { margin-left: 32px; } .steps button + button::before { content: ""; position: absolute; left: -28px; width: 24px; height: 1px; background: var(--line-2); }
@@ -117,38 +116,26 @@ button.who { max-width: 420px; } button.who:hover, button.who[aria-expanded="tru
 .hello { min-height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 24px 24px 72px; text-align: center; }
 .hello h1 { margin-top: 28px; font-size: 30px; letter-spacing: -.02em; color: #fff; } .hello .lead { margin-top: 10px; }
 .hello .ways { width: 100%; max-width: 860px; margin: 32px 0 0; } .hello .way { padding: 18px; gap: 7px; } .hello .way .row { color: var(--faint); } .hello .way b { color: var(--ink); } .hello .way .muted { text-wrap: balance; } .hello .note { margin-top: 16px; }
+.setup .ok { color: var(--ink); }
 .btn.big.skip { margin-top: 8px; } .note.center { text-align: center; }
 .ok { display: inline-flex; align-items: center; gap: 8px; color: #3fb950; }
 .kv .err { font-size: var(--sm); } .kv .bar { margin: 8px 0 2px; }
 .form .code { margin-top: 24px; } .acts { margin-top: 20px; }
 
-/* the main buttons: the logo's blue as a thin line of light, never a full block */
-:root { --logo-1: #3f86f8; --logo-2: #0b4fc4; }
+/* the main buttons: a white line, never a full block */
 .btn, .send, .pick-menu { border-radius: 8px; }
-.btn.primary, .send { border: 0; color: #cfe0ff; background: rgba(63,134,248,.09); box-shadow: inset 0 0 0 1px rgba(98,158,255,.7), 0 0 9px -1px rgba(46,120,245,.38); transition: background .12s, box-shadow .12s, color .12s; }
-.btn.primary:hover:not(:disabled), .send:hover:not(:disabled) { color: #fff; background: rgba(63,134,248,.17); box-shadow: inset 0 0 0 1px rgba(125,176,255,.95), 0 0 13px -1px rgba(46,120,245,.55); }
-.btn.primary:active:not(:disabled), .send:active:not(:disabled) { background: rgba(63,134,248,.26); }
-.btn.primary:disabled, .send:disabled { box-shadow: inset 0 0 0 1px rgba(98,158,255,.6); }
+.btn.primary, .send { border: 0; color: #fff; background: rgba(255,255,255,.07); box-shadow: inset 0 0 0 1px var(--primary); transition: background .12s, box-shadow .12s, color .12s; }
+.btn.primary:hover:not(:disabled), .send:hover:not(:disabled) { background: rgba(255,255,255,.14); box-shadow: inset 0 0 0 1px #fff; }
+.btn.primary:active:not(:disabled), .send:active:not(:disabled) { background: rgba(255,255,255,.2); }
+.btn.primary:disabled, .send:disabled { box-shadow: inset 0 0 0 1px var(--faint); }
 .send svg { stroke-width: 2.4; }
-.switch.on { background: linear-gradient(var(--logo-1), var(--logo-2)); } .switch.on::after { background: #fff; }
-.bar i { background: linear-gradient(90deg, var(--logo-2), var(--logo-1)); }
-.btn.primary .spin { border-color: rgba(98,158,255,.35); border-top-color: #cfe0ff; }
-/* in the setup, and what opens over it, the line is white and there is no light */
-.sober .btn.primary { color: #fff; background: rgba(255,255,255,.07); box-shadow: inset 0 0 0 1px var(--primary); }
-.sober .btn.primary:hover:not(:disabled) { color: #fff; background: rgba(255,255,255,.14); box-shadow: inset 0 0 0 1px #fff; }
-.sober .btn.primary:active:not(:disabled) { background: rgba(255,255,255,.2); }
-.sober .btn.primary:disabled { box-shadow: inset 0 0 0 1px var(--faint); }
-.sober .btn.primary .spin { border-color: #555; border-top-color: #fff; }
-.sober .switch.on, .sober .bar i { background: var(--primary); } .sober .switch.on::after { background: var(--on-primary); }
-.sober .dialog h1 { color: #fff; } .sober .dialog img { margin-bottom: 14px; }
-.sober .ok { color: var(--ink); } .sober .layer img { filter: grayscale(1); }
-.sober .toast { border-color: var(--line-2); background: #101010; color: var(--ink); box-shadow: 0 12px 32px #000; }
+.btn.primary .spin { border-color: #555; border-top-color: #fff; }
 
 /* what the agent thinks: one sentence, two lines at most, as quiet as the tool calls */
 .thought { display: flex; align-items: flex-start; gap: 9px; min-height: 42px; font-size: var(--md); line-height: 21px; color: var(--quiet); animation: thought .4s ease-out; }
 .thought.turned { animation-name: thought-2; }
 .thought > svg { margin-top: 3px; color: var(--quieter); }
-.thought.working > svg { color: var(--light); filter: drop-shadow(0 0 5px rgba(64,134,255,.6)); animation: pulse 2.2s ease-in-out infinite; }
+.thought.working > svg { color: var(--light); animation: pulse 2.2s ease-in-out infinite; }
 .thought .name { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; min-width: 0; }
 @keyframes thought { from { opacity: 0; } } @keyframes thought-2 { from { opacity: 0; } }
 
@@ -161,7 +148,7 @@ button.who { max-width: 420px; } button.who:hover, button.who[aria-expanded="tru
 .of-pr .num { display: inline-flex; align-items: center; gap: 7px; flex: none; } .btn.ready { height: 24px; padding: 0 9px; flex: none; font-size: var(--sm); }
 .glance.none, .glance .line.one { display: none; } .glance .agents .top { white-space: nowrap; }
 @container chat (min-width: 900px) {
-  .glance { display: block; position: absolute; z-index: 5; top: 14px; right: 16px; width: 264px; padding: 5px; border: 1px solid rgba(255,255,255,.1); border-radius: 12px; background: rgba(12,14,19,.86); box-shadow: 0 10px 30px -10px #000; }
+  .glance { display: block; position: absolute; z-index: 5; top: 14px; right: 16px; width: 264px; padding: 5px; border: 1px solid #262626; border-radius: 10px; background: rgba(11,11,11,.9); box-shadow: 0 10px 30px -10px #000; }
   .glance.none { display: none; }
   .glance .line { width: 100%; max-width: none; }
   .glance .of-pr { position: relative; } .of-pr .line { height: auto; align-items: flex-start; padding: 6px 8px; } .of-pr .line .pr { padding-top: 2px; }
@@ -190,10 +177,10 @@ button.who { max-width: 420px; } button.who:hover, button.who[aria-expanded="tru
 .msg h3 { margin: 4px 0 8px; font-size: 1.08em; font-weight: 600; } .msg > * + h3 { margin-top: 16px; }
 .msg hr { height: 1px; margin: 16px 0; border: 0; background: var(--line-2); }
 .msg blockquote { margin: 0 0 10px; padding: 1px 0 1px 13px; border-left: 2px solid var(--line-2); color: var(--muted); }
-.msg a { color: #8ab8ff; cursor: pointer; text-decoration: underline; text-decoration-color: rgba(138,184,255,.35); text-underline-offset: 3px; overflow-wrap: anywhere; } .msg a:hover { text-decoration-color: currentColor; }
+.msg a { color: #fff; cursor: pointer; text-decoration: underline; text-decoration-color: var(--faint); text-underline-offset: 3px; overflow-wrap: anywhere; } .msg a:hover { text-decoration-color: currentColor; }
 .msg :not(pre) > code { padding: 1px 5px; border-radius: 4px; background: rgba(255,255,255,.08); overflow-wrap: anywhere; }
 .msg li { white-space: pre-wrap; overflow-wrap: anywhere; } .msg li + li { margin-top: 3px; } .msg li > ul, .msg li > ol, .msg li > .src { margin: 4px 0; }
-.msg li.todo { list-style: none; margin-left: -20px; } .tick { display: inline-grid; place-items: center; width: 14px; height: 14px; margin-right: 7px; vertical-align: -2px; border: 1px solid var(--faint); border-radius: 4px; } .tick.on { color: #fff; border-color: transparent; background: linear-gradient(var(--logo-1), var(--logo-2)); }
+.msg li.todo { list-style: none; margin-left: -20px; } .tick { display: inline-grid; place-items: center; width: 14px; height: 14px; margin-right: 7px; vertical-align: -2px; border: 1px solid var(--faint); border-radius: 4px; } .tick.on { color: var(--on-primary); border-color: transparent; background: var(--primary); }
 .msg > :last-child { margin-bottom: 0; }
 .table { margin: 0 0 10px; overflow-x: auto; border: 1px solid var(--line-2); border-radius: var(--r-lg); background: rgba(11,11,11,.6); }
 .table table { width: auto; min-width: 100%; font-size: var(--md); } .table th { font-weight: 600; color: var(--ink); background: rgba(255,255,255,.045); } .table th, .table td { padding: 7px 13px; } .table .mid { text-align: center; } .table td { vertical-align: top; }
@@ -222,7 +209,7 @@ button.who { max-width: 420px; } button.who:hover, button.who[aria-expanded="tru
 .ring { width: 12px; height: 12px; border-radius: 50%; background: conic-gradient(var(--c, var(--muted)) var(--at), var(--line-2) 0); -webkit-mask: radial-gradient(circle, transparent 3.5px, #000 4px); mask: radial-gradient(circle, transparent 3.5px, #000 4px); } .ring.full { --c: var(--warn); }
 
 /* a comment on a line of the changes */
-.diff .can { cursor: pointer; } .diff .can:hover { box-shadow: inset 2px 0 0 var(--logo-1); } .diff .can:hover > span:first-child { color: #8ab8ff; }
+.diff .can { cursor: pointer; } .diff .can:hover { box-shadow: inset 2px 0 0 var(--primary); } .diff .can:hover > span:first-child { color: var(--ink); }
 .remark { padding: 8px 12px 10px; margin: 2px 0; border-block: 1px solid var(--line-2); background: var(--raise); font-family: var(--sans); } .remark .field { display: block; width: 100%; resize: none; } .remark .row { justify-content: flex-end; margin-top: 8px; }
 
 /* who answered, and the GPU's last minutes */
@@ -230,7 +217,7 @@ button.who { max-width: 420px; } button.who:hover, button.who[aria-expanded="tru
 .gpu .l2.soon { display: flex; align-items: center; gap: 8px; color: var(--warn); } .gpu .soon .btn { color: var(--ink); }
 
 /* skills */
-.ref { color: #8ab8ff; } button.ref { display: inline; font: inherit; } button.ref:hover { text-decoration: underline; text-underline-offset: 3px; }
+.ref { color: #fff; font-weight: 500; } button.ref { display: inline; font: inherit; } button.ref:hover { text-decoration: underline; text-underline-offset: 3px; }
 .ref.open { color: #62cf70; } .ref.closed { color: #b9a2ff; } .ref.draft { color: #a9b0bb; }
 .files .none { display: flex; align-items: center; gap: 9px; padding: 6px 10px; font-size: var(--md); color: var(--faint); }
 .files .num { flex: none; min-width: 34px; } .files .title { flex: 1; min-width: 0; max-width: none; text-align: left; }

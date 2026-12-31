@@ -10,9 +10,9 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/momoElbn/vramless/releases"><img alt="Release" src="https://img.shields.io/github/v/release/momoElbn/vramless?color=1668ec&style=flat-square"></a>
+  <a href="https://github.com/momoElbn/vramless/releases"><img alt="Release" src="https://img.shields.io/github/v/release/momoElbn/vramless?color=3a3a3a&style=flat-square"></a>
   <a href="https://github.com/momoElbn/vramless/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/momoElbn/vramless/ci.yml?branch=main&label=ci&style=flat-square"></a>
-  <a href="LICENSE"><img alt="License: Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-1668ec?style=flat-square"></a>
+  <a href="LICENSE"><img alt="License: Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-3a3a3a?style=flat-square"></a>
   <img alt="macOS, Linux and Windows 11" src="https://img.shields.io/badge/macOS%20%C2%B7%20Linux%20%C2%B7%20Windows%2011-supported-1a1b1f?style=flat-square">
   <img alt="No telemetry" src="https://img.shields.io/badge/telemetry-none-3ecf8e?style=flat-square">
 </p>

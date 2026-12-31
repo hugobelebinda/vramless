@@ -3,8 +3,8 @@
 Usage, from the repository's root: python packaging/icon.py <path of Chrome>
 
 Needs Pillow. It writes internal/app/window/Vramless.icns (macOS: the shape takes
-824 of 1024, as Apple's own icons do) and the 256 px vramless.png of Windows and
-Linux. The programs' own icon on Windows is made from that one (PLAN.md, Phase 11F).
+824 of 1024, as Apple's own icons do), the 256 px vramless.png of Windows and
+Linux, and packaging/windows/vramless.ico, the setup program's. The programs' own icon on Windows is made from that one (PLAN.md, Phase 11F).
 """
 import base64
 import io
@@ -54,8 +54,20 @@ def icns(image):
     return b"icns" + struct.pack(">I", len(body) + 8) + body
 
 
+def ico(image):
+    sizes = [16, 24, 32, 48, 64, 256]
+    pngs = [png(image, size) for size in sizes]
+    head, at = struct.pack("<HHH", 0, 1, len(sizes)), 6 + 16 * len(sizes)
+    for size, data in zip(sizes, pngs):
+        head += struct.pack("<BBBBHHII", size % 256, size % 256, 0, 0, 1, 32, len(data), at)
+        at += len(data)
+    return head + b"".join(pngs)
+
+
 chrome = sys.argv[1]
 (APP / "Vramless.icns").write_bytes(icns(draw(chrome, 824 / 1024)))
-small = png(draw(chrome, 228 / 256), 256)
+flat = draw(chrome, 228 / 256)
+pathlib.Path("packaging/windows/vramless.ico").write_bytes(ico(flat))
+small = png(flat, 256)
 (APP / "vramless.png").write_bytes(small)
 (NOTIFY / "vramless.png").write_bytes(small)

@@ -47,7 +47,7 @@ textarea.field { height: auto; padding: 8px 10px; resize: vertical; }
 .spin { width: 11px; height: 11px; border-radius: 50%; border: 1.5px solid var(--line-2); border-top-color: var(--ink); animation: spin .8s linear infinite; flex: none; }
 @keyframes spin { to { transform: rotate(360deg); } }
 @keyframes pulse { 50% { opacity: .35; } }
-.toast { position: fixed; left: 50%; top: 14px; transform: translate(-50%, -14px); padding: 8px 15px; border: 1px solid rgba(120,168,255,.22); border-radius: var(--r-xl); background: #0d0f14; color: #cfd3da; font-size: var(--md); box-shadow: 0 14px 36px -8px #000, 0 0 26px rgba(22,104,236,.16); opacity: 0; pointer-events: none; transition: opacity .18s, transform .22s cubic-bezier(.2,.9,.3,1); z-index: 50; max-width: min(90vw, 560px); overflow-wrap: anywhere; }
+.toast { position: fixed; left: 50%; top: 14px; transform: translate(-50%, -14px); padding: 8px 15px; border: 1px solid var(--line-2); border-radius: var(--r-xl); background: #101010; color: var(--ink); font-size: var(--md); box-shadow: 0 12px 32px #000; opacity: 0; pointer-events: none; transition: opacity .18s, transform .22s cubic-bezier(.2,.9,.3,1); z-index: 50; max-width: min(90vw, 560px); overflow-wrap: anywhere; }
 .toast.on { opacity: 1; transform: translate(-50%, 0); }
 
 /* the parts that have color */
@@ -90,16 +90,16 @@ textarea.field { height: auto; padding: 8px 10px; resize: vertical; }
 .proj > button:first-child:hover { color: var(--ink); } .proj [aria-expanded="true"] .turn { transform: rotate(90deg); }
 .branch { margin-left: 16px; border-left: 1px solid #1f1f1f; }
 .proj .icon { width: 26px; height: 26px; color: var(--faint); } .proj .icon:hover { color: var(--ink); }
-/* a task is one line of plain text. The open one is lit, with a blue mark on the project's line */
+/* a task is one line of plain text. The open one is lit, with a white mark on the project's line */
 .task { position: relative; display: flex; align-items: center; gap: 8px; width: 100%; height: 27px; padding: 0 8px 0 14px; font-size: var(--md); text-align: left; border-radius: var(--r); color: #7d7d7d; }
 .task-row { position: relative; }
 .task:hover, .task.unread { color: #b8b8b8; } .task.on { color: #e6e6e6; }
-.branch .task.on::before { content: ""; position: absolute; left: -1px; top: 5px; bottom: 5px; width: 1px; background: var(--light); box-shadow: 0 0 8px 1px rgba(64,134,255,.7); }
+.branch .task.on::before { content: ""; position: absolute; left: -1px; top: 5px; bottom: 5px; width: 1px; background: var(--light); }
 .task .t { flex: 1; min-width: 0; } .task .when { color: #5f5f5f; } .task .pr { opacity: .8; } .task.on .pr { opacity: 1; }
 .task .mk { display: inline-flex; flex: none; width: 14px; opacity: .75; } .task.on .mk { opacity: 1; }
 .when { font-size: var(--xs); color: var(--faint); flex: none; font-variant-numeric: tabular-nums; }
 .live { color: #2dd4bf; }
-.ask-tag { font-size: 11px; line-height: 17px; padding: 0 6px; border-radius: 4px; border: 1px solid rgba(74,140,255,.45); color: #8ab8ff; flex: none; }
+.ask-tag { font-size: 11px; line-height: 17px; padding: 0 6px; border-radius: 4px; border: 1px solid #6b6b6b; color: #fff; flex: none; }
 .add-row { display: flex; align-items: center; gap: 12px; height: 28px; margin-top: 8px; padding-left: 10px; font-size: var(--md); color: #6f6f6f; width: 100%; border-radius: var(--r); }
 .add-row:hover { color: var(--ink); }
 .none-found { padding: 8px 10px; font-size: var(--sm); color: var(--faint); }

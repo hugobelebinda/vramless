@@ -248,7 +248,7 @@
       : a.state === "checking" ? [VR.hero(mark(), "Connect your AWS account"), h("p", { class: "row muted wait" }, spinner(), "Checking your AWS account")]
       : a.state === "choose" ? choices() : ways();
     return { body: h("div", { class: "setup" },
-      S.guide ? VR.guideHead() : h("header", { class: "head" }, h("img", { src: "logo-mono.svg", width: 18, height: 18, alt: "" }), h("b", {}, "Vramless"), h("span", { class: "grow" }), h("button", { class: "btn plain", onclick: leave }, S.setup && S.setup.configured ? "Close" : "Not now")),
+      S.guide ? VR.guideHead() : h("header", { class: "head" }, h("img", { src: "logo.svg", width: 18, height: 18, alt: "" }), h("b", {}, "Vramless"), h("span", { class: "grow" }), h("button", { class: "btn plain", onclick: leave }, S.setup && S.setup.configured ? "Close" : "Not now")),
       h("div", { class: "body", "data-scroll": "connect" }, h("div", { class: "form narrow" + VR.rise() }, main))) };
   };
   VR.leaveConnect = leave;
