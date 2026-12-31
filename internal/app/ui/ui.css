@@ -69,11 +69,11 @@ button.who { max-width: 420px; } button.who:hover, button.who[aria-expanded="tru
 .layer .group { display: flex; align-items: center; gap: 7px; padding: 8px 10px 5px; font-size: var(--xs); font-weight: 600; color: var(--muted); }
 .layer .group:not(:first-child) { margin-top: 5px; padding-top: 11px; border-top: 1px solid var(--line-2); }
 
-/* the light behind a conversation: the logo's, and as faint; the sidebar stays black */
-.glow { background: radial-gradient(60% 46% at 80% -10%, rgba(46,120,245,.11), transparent 72%); }
+/* the blue light behind every view and the setup: the logo's. The sidebar stays black */
+.main { background: radial-gradient(82% 70% at 74% -8%, rgba(46,120,245,.5), rgba(46,120,245,.17) 46%, transparent 78%), radial-gradient(60% 46% at 0% 106%, rgba(46,120,245,.24), transparent 74%), var(--bg); }
+.setup { background: radial-gradient(78% 66% at 50% -10%, rgba(46,120,245,.56), rgba(46,120,245,.18) 46%, transparent 78%), radial-gradient(74% 42% at 50% 112%, rgba(46,120,245,.28), transparent 74%), var(--bg); }
 
 /* the setup. What is chosen is white (D82) */
-.setup { background: var(--bg); }
 .setup > .head { position: relative; height: 56px; padding: 0 16px; border-bottom-color: transparent; }
 .steps { position: absolute; left: 50%; transform: translateX(-50%); display: flex; align-items: center; }
 .steps button { position: relative; display: flex; align-items: center; gap: 8px; height: 28px; padding: 0 8px; border-radius: var(--r); font-size: var(--sm); color: var(--quieter); }
@@ -227,7 +227,7 @@ button.who { max-width: 420px; } button.who:hover, button.who[aria-expanded="tru
 .skill .about { text-align: left; min-width: 0; } .skill .about .sub { display: block; } .skill .about[aria-expanded="true"] .turn { transform: rotate(90deg); }
 .skill .text { padding: 4px 16px 14px; border-top: 1px solid var(--line); background: var(--raise); max-height: 420px; overflow-y: auto; font-size: var(--md); }
 .dialog .ask-for + .note { margin: 6px 0 -4px; }
-.ask-for { display: block; margin-top: 14px; font-size: var(--sm); color: var(--muted); } .ask-for .field { display: block; width: 100%; margin-top: 6px; color: var(--ink); } .ask-for textarea.field { height: auto; padding: 9px 11px; line-height: 1.5; resize: vertical; }
+.ask-for { display: block; margin-top: 14px; font-size: var(--sm); color: var(--muted); } .ask-for .field { display: block; width: 100%; margin-top: 6px; color: var(--ink); } .ask-for .row { margin-top: 6px; } .ask-for .row .field { margin: 0; } .ask-for textarea.field { height: auto; padding: 9px 11px; line-height: 1.5; resize: vertical; }
 
 /* AI accounts and the person's own hardware */
 .layer .group .goes { margin-left: auto; padding-left: 16px; font-weight: 400; color: var(--faint); }

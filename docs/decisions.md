@@ -966,7 +966,7 @@ Why Vramless is built the way it is: each decision, the reason, and what was tur
 
 ## D82: One dark look, and a dark logo
 
-**Decision.** (2026-12-31) The app, its setup, the website and the icons share one look: black, hairlines, gray text, and white for what is chosen, done or pressed next. The logo is a near-black tile with the white V, and a faint blue light at its foot. The same light, as faint, lies at the top of a conversation and of the website's pages. Nothing else is blue for looks.
+**Decision.** (2026-12-31) The app, its setup, the website and the icons share one look: black, hairlines, gray text, and white for what is chosen, done or pressed next. The logo is a near-black tile with the white V, and a faint blue light at its foot. The same light lies behind the app's views, its setup and the website's pages, strong enough to be seen at once: it is what makes them Vramless. Nothing else is blue for looks.
 
 **Why.** The setup had the website's glow, glass and shadows on every part, more style than content. In black and white it was calmer, and the person asked for the same everywhere. This takes the place of the blue in D47: the line around the main buttons, the light on what runs, and the person's messages.
 
@@ -975,7 +975,21 @@ Why Vramless is built the way it is: each decision, the reason, and what was tur
 - **The website keeps its light mode,** in the same grays. Dark is still what a visitor sees first.
 - **The CLI's headline stays blue** in a terminal, and so in the website's pictures of one.
 
-**Known limit.** The macOS notification helper still has the blue icon. Its bundle is signed on a Mac, so a new icon has to be put in there (`internal/notify/macos/README.md`).
+- **The macOS notification helper has the new icon too.** Its bundle was signed again on a Mac, one of GitHub's, with the steps of `internal/notify/macos/README.md`.
+
+## D83: A model server is found and used as it runs, with nothing to confirm
+
+**Decision.** (2026-12-31) Vramless asks every port of this computer that a program listens on whether it has the OpenAI API, and reads the context from the server itself. The only server there is used at once. The person is asked for something only when there are several servers, or none.
+
+**Why.** The app looked on four ports, and asked the person to check a context that the server knows. Most people don't remember it, and one that is too large makes long tasks fail.
+
+- **Any engine, without a list of them.** The context isn't part of the OpenAI API, and every engine puts it somewhere else. Vramless reads the places they use (`/v1/models`, `/props`, `/health`, `/server_info`, `/v1/model`, `/info`, and LM Studio's and Ollama's own) and searches them for the names they use. That covers llama.cpp, Strata, Basalt, Radiance, vLLM, SGLang, TabbyAPI, KoboldCpp, LM Studio and Ollama, read from their source or documentation, and others that use the same names.
+- **The context it runs with, never the one the model could take.** Names such as `n_ctx_train` and `max_context_length` aren't read. When a server names none, Vramless takes 32K, and **Change** lets the person set it. That is the only case.
+- **The server's word goes before what was saved.** It is asked again when the app starts and when the person comes back to it. A server that was started again with another context, model or port is followed; on another port only with the same model. One that is off changes nothing.
+- **Nothing is loaded by asking.** A model that isn't loaded has no context yet, so it has the 32K until it runs.
+- **Only this computer is searched.** For another one the person gives the address. A search of the network would look like an attack.
+
+**Turned down.** Setting the context for the server: it is the person's, and they chose what fits their card.
 
 ---
 

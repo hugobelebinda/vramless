@@ -1,15 +1,20 @@
 package app
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"iter"
+	"maps"
 	"net/http"
 	"net/url"
 	"reflect"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -31,12 +36,16 @@ type LocalModel struct {
 	Name    string `json:"name"`
 	Context int    `json:"context"` // tokens
 	Images  bool   `json:"images"`  // it reads pictures
+	// The server doesn't say these two: they are a guess, or what the person said.
+	ContextGuess bool `json:"context_guess,omitempty"`
+	ImagesGuess  bool `json:"images_guess,omitempty"`
 }
 
 const (
 	localProvider  = "vramless-local" // its name in opencode
 	configVar      = "OPENCODE_CONFIG_CONTENT"
-	minContext     = 4096
+	minContext     = 512
+	maxContext     = 10_000_000
 	defaultContext = 32768 // when the server doesn't say
 	maxLocalModels = 50
 )
@@ -55,7 +64,7 @@ func (l *Local) check() error {
 		if m.ID == "" || len(m.ID) > 256 || len(m.Name) > 128 {
 			return errors.New("a model of the server has no name")
 		}
-		if m.Context < minContext || m.Context > 10_000_000 {
+		if m.Context < minContext || m.Context > maxContext {
 			return fmt.Errorf("the context of %s has to be at least %d tokens", m.ID, minContext)
 		}
 	}
@@ -81,12 +90,28 @@ func localURL(address string) (string, error) {
 }
 
 // localPorts are where the usual servers listen: llama.cpp and Strata, LM Studio,
-// Ollama, vLLM.
+// Ollama, vLLM. They come first, before the other ports of this computer.
 var localPorts = []string{"8080", "1234", "11434", "8000"}
 
-// localHandler looks for a model server: at the address it is given, or on this
-// computer's usual ports.
+// maxPorts is how many ports of this computer are asked for a model server.
+const maxPorts = 200
+
+// localHandler looks for a model server: at the address it is given, or on the
+// ports of this computer that a program listens on. A POST asks the one the
+// person uses again, and answers with the preferences.
 func (s *server) localHandler(w http.ResponseWriter, r *http.Request) {
+	if r.Method == http.MethodPost {
+		p, changed, err := s.prefs.follow(r.Context())
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, err)
+			return
+		}
+		if changed && s.opencode != nil {
+			go s.opencode.Refresh(s.life) // with the new context, once no task works
+		}
+		writeJSON(w, http.StatusOK, p)
+		return
+	}
 	if at := r.URL.Query().Get("url"); at != "" {
 		address, err := localURL(at)
 		if err != nil {
@@ -101,12 +126,27 @@ func (s *server) localHandler(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, []Local{{URL: address, Models: models}})
 		return
 	}
-	found := make([]*Local, len(localPorts))
+	writeJSON(w, http.StatusOK, localServers(r.Context()))
+}
+
+// localServers are the model servers of this computer, on whatever port.
+func localServers(ctx context.Context) []Local {
+	ports := slices.Clone(localPorts)
+	if open, err := listening(ctx); err == nil {
+		// Only the ones that are open: Windows takes two seconds to say that one isn't.
+		ports = slices.DeleteFunc(ports, func(p string) bool { return !slices.Contains(open, p) })
+		for _, p := range open {
+			if !slices.Contains(ports, p) {
+				ports = append(ports, p)
+			}
+		}
+	}
+	found := make([]*Local, min(len(ports), maxPorts))
 	var wg sync.WaitGroup
-	for i, port := range localPorts {
+	for i := range found {
 		wg.Go(func() {
-			address := "http://127.0.0.1:" + port + "/v1"
-			if models, err := localModels(r.Context(), address, 2*time.Second); err == nil {
+			address := "http://127.0.0.1:" + ports[i] + "/v1"
+			if models, err := localModels(ctx, address, 2*time.Second); err == nil {
 				found[i] = &Local{URL: address, Models: models}
 			}
 		})
@@ -118,54 +158,277 @@ func (s *server) localHandler(w http.ResponseWriter, r *http.Request) {
 			out = append(out, *l)
 		}
 	}
-	writeJSON(w, http.StatusOK, out)
+	return out
 }
 
-// localModels asks the server which models it has, and how much context each takes
-// where it says so.
-func localModels(ctx context.Context, address string, within time.Duration) ([]LocalModel, error) {
-	ctx, cancel := context.WithTimeout(ctx, within)
-	defer cancel()
-	var list struct {
-		Data []struct {
-			ID       string `json:"id"`
-			MaxModel int    `json:"max_model_len"` // vLLM
-			Meta     struct {
-				Now   int `json:"n_ctx"`
-				Train int `json:"n_ctx_train"` // what the model could take, not what the server gives it
-			} `json:"meta"`
-		} `json:"data"`
+// follow asks the person's model server what it runs now, and keeps that: it may
+// have been started again with another model or context, or on another port. A
+// server that is off changes nothing.
+func (s *prefsStore) follow(ctx context.Context) (Prefs, bool, error) {
+	p, err := s.load()
+	if err != nil || p.Local == nil {
+		return p, false, err
 	}
-	if err := getJSON(ctx, address+"/models", &list); err != nil {
-		return nil, err
+	was := *p.Local
+	now, ok := askAgain(ctx, was)
+	if !ok {
+		return p, false, nil
 	}
-	var props struct { // llama.cpp
-		Default struct {
-			Context int `json:"n_ctx"`
-		} `json:"default_generation_settings"`
-		Sees struct {
-			Vision bool `json:"vision"`
-		} `json:"modalities"`
-	}
-	_ = getJSON(ctx, strings.TrimSuffix(address, "/v1")+"/props", &props) // the others have none
-	var out []LocalModel
-	for _, m := range list.Data {
-		if m.ID == "" || strings.Contains(strings.ToLower(m.ID), "embed") {
-			continue
+	changed := false
+	p, err = s.change(func(p *Prefs) bool {
+		if p.Local == nil || p.Local.URL != was.URL || !slices.Equal(p.Local.Models, was.Models) {
+			return false // the person chose another one meanwhile
 		}
-		context := defaultContext
-		for _, n := range []int{m.MaxModel, props.Default.Context, m.Meta.Now} {
-			if n >= minContext {
-				context = n
-				break
+		changed = now.URL != was.URL || !slices.Equal(now.Models, was.Models)
+		p.Local = &now
+		for _, m := range []**ModelRef{&p.Model, &p.Plan, &p.Helper} {
+			if *m == nil || (*m).ProviderID != localProvider || slices.ContainsFunc(now.Models, func(l LocalModel) bool { return l.ID == (*m).ID }) {
+				continue
+			}
+			if *m = nil; len(now.Models) == 1 {
+				*m = &ModelRef{ProviderID: localProvider, ID: now.Models[0].ID}
 			}
 		}
-		out = append(out, LocalModel{ID: m.ID, Name: localName(m.ID), Context: context, Images: props.Sees.Vision})
+		return changed
+	})
+	return p, changed, err
+}
+
+// askAgain is the server as it is now, and whether it was found.
+func askAgain(ctx context.Context, was Local) (Local, bool) {
+	now := Local{URL: was.URL}
+	var err error
+	u, _ := url.Parse(was.URL)
+	here := u != nil && slices.Contains([]string{"127.0.0.1", "localhost", "::1"}, u.Hostname())
+	open, unknown := listening(ctx)
+	if gone := here && unknown == nil && !slices.Contains(open, u.Port()); !gone {
+		if now.Models, err = localModels(ctx, was.URL, 2*time.Second); err == nil {
+			now.Models = keepSaid(now.Models, was.Models)
+			return now, true
+		}
 	}
-	if len(out) == 0 {
+	if !here {
+		return was, false
+	}
+	// On another port only with the same model: another server isn't what they chose.
+	for _, l := range localServers(ctx) {
+		if slices.ContainsFunc(l.Models, func(m LocalModel) bool {
+			return slices.ContainsFunc(was.Models, func(w LocalModel) bool { return w.ID == m.ID })
+		}) {
+			l.Models = keepSaid(l.Models, was.Models)
+			return l, true
+		}
+	}
+	return was, false
+}
+
+// keepSaid fills in what the server doesn't say now with what was known.
+func keepSaid(now, was []LocalModel) []LocalModel {
+	for i, m := range now {
+		at := slices.IndexFunc(was, func(w LocalModel) bool { return w.ID == m.ID })
+		if at < 0 {
+			continue
+		}
+		if m.ContextGuess {
+			now[i].Context = was[at].Context
+		}
+		if m.ImagesGuess {
+			now[i].Images = was[at].Images
+		}
+	}
+	return now
+}
+
+// localModels asks the server which models it has, and how much context each runs
+// with. That isn't part of the OpenAI API, and there are many servers: whatever
+// they answer is searched for the names they use. The loaded models come first.
+func localModels(ctx context.Context, address string, limit time.Duration) ([]LocalModel, error) {
+	ctx, cancel := context.WithTimeout(ctx, limit)
+	defer cancel()
+	var list, studio struct {
+		Data []map[string]any `json:"data"`
+	}
+	if err := askJSON(ctx, address+"/models", nil, &list); err != nil {
+		return nil, err
+	}
+	root := strings.TrimSuffix(address, "/v1")
+	var ollama struct { // the models it has loaded
+		Models []struct {
+			Model   string `json:"model"`
+			Context int    `json:"context_length"`
+		} `json:"models"`
+	}
+	var noOllama error
+	// What a server says about itself: llama.cpp and the ones like it, Strata,
+	// Radiance, TabbyAPI, TGI. A server says 404 to what it doesn't have.
+	places := []string{"/props", "/health", "/server_info", "/v1/model", "/info"}
+	about := make([]map[string]any, len(places))
+	var wg sync.WaitGroup
+	for i, path := range places {
+		wg.Go(func() { _ = askJSON(ctx, root+path, nil, &about[i]) })
+	}
+	wg.Go(func() { _ = askJSON(ctx, root+"/api/v0/models", nil, &studio) }) // LM Studio says more there
+	wg.Go(func() { noOllama = askJSON(ctx, root+"/api/ps", nil, &ollama) })
+	wg.Wait()
+
+	type model struct {
+		LocalModel
+		loaded, stated bool // it is loaded; the server says whether it is
+	}
+	var found []model
+	for _, row := range list.Data {
+		id, _ := row["id"].(string)
+		for _, more := range studio.Data {
+			if more["id"] == id {
+				maps.Copy(row, more)
+			}
+		}
+		if id == "" || strings.Contains(strings.ToLower(id), "embed") || row["type"] == "embeddings" || len(found) == maxLocalModels {
+			continue
+		}
+		m := model{LocalModel: LocalModel{ID: id, Name: localName(id), Context: contextIn(row)}}
+		m.loaded, m.stated = loadedIn(row)
+		images, said := imagesIn(row)
+		m.Images, m.ImagesGuess = images, !said
+		for _, o := range ollama.Models {
+			if o.Model == id {
+				m.Context, m.loaded = o.Context, true
+			}
+		}
+		found = append(found, m)
+	}
+	for i := range found {
+		wg.Go(func() {
+			m, about := &found[i], about
+			if noOllama == nil && ollama.Models != nil {
+				askOllama(ctx, root, &m.LocalModel)
+			}
+			if m.stated && len(found) > 1 {
+				about = nil                     // that is about another model, or about none
+				if m.loaded && m.Context == 0 { // llama.cpp with several. Asking for one that isn't loaded would load it
+					own := map[string]any{}
+					_ = askJSON(ctx, root+"/props?model="+url.QueryEscape(m.ID), nil, &own)
+					about = append(about, own)
+				}
+			}
+			for _, says := range about {
+				if m.Context == 0 {
+					m.Context = contextIn(says)
+				}
+				if images, said := imagesIn(says); m.ImagesGuess && said {
+					m.Images, m.ImagesGuess = images, false
+				}
+			}
+			if m.Context < minContext {
+				m.Context, m.ContextGuess = defaultContext, true
+			}
+		})
+	}
+	wg.Wait()
+	if len(found) == 0 {
 		return nil, errors.New("the server has no model loaded")
 	}
-	return out[:min(len(out), maxLocalModels)], nil
+	var out []LocalModel
+	for _, first := range []bool{true, false} {
+		for _, m := range found {
+			if m.loaded == first {
+				out = append(out, m.LocalModel)
+			}
+		}
+	}
+	return out, nil
+}
+
+// contextNames are what servers call the context that a model runs with, from
+// the clearest. What the model could take has other names (n_ctx_train,
+// max_context_length, max_position_embeddings), and is no use here.
+var contextNames = []string{"loaded_context_length", "effective_context", "max_model_len", "n_ctx", "max_seq_len", "max_total_tokens", "max_context", "context_length", "context_window", "context_size", "ctx_size", "num_ctx"}
+
+// contextIn is the context an answer names, or 0. llama.cpp's is the one of a
+// single request, when it answers several at once.
+func contextIn(answer map[string]any) int {
+	for _, name := range contextNames {
+		for at := range within(answer, 3) {
+			if n, ok := at[name].(float64); ok && n >= 1 && n <= maxContext {
+				return int(n)
+			}
+		}
+	}
+	return 0
+}
+
+// imagesIn is whether an answer says that the model reads pictures, and whether
+// it says anything about it.
+func imagesIn(answer map[string]any) (images, said bool) {
+	if kind, ok := answer["type"].(string); ok && (kind == "vlm" || kind == "llm") {
+		return kind == "vlm", true // LM Studio
+	}
+	for at := range within(answer, 3) {
+		for _, name := range []string{"vision", "images", "supports_vision"} {
+			if v, ok := at[name].(bool); ok {
+				return v, true
+			}
+		}
+		for _, name := range []string{"input_modalities", "modalities"} {
+			if v, ok := at[name].([]any); ok {
+				return slices.Contains(v, any("image")), true
+			}
+		}
+	}
+	return false, false
+}
+
+// loadedIn is whether a model is loaded, and whether the server says so.
+func loadedIn(row map[string]any) (loaded, said bool) {
+	for _, name := range []string{"status", "state"} {
+		v := row[name]
+		if inner, ok := v.(map[string]any); ok {
+			v = inner["value"]
+		}
+		if text, ok := v.(string); ok {
+			return text == "loaded", true
+		}
+	}
+	return false, false
+}
+
+// within goes through an answer and the objects in it, the outer ones first.
+func within(answer map[string]any, deep int) iter.Seq[map[string]any] {
+	return func(yield func(map[string]any) bool) {
+		level := []map[string]any{answer}
+		for range deep {
+			var next []map[string]any
+			for _, at := range level {
+				if !yield(at) {
+					return
+				}
+				for _, name := range slices.Sorted(maps.Keys(at)) {
+					if inner, ok := at[name].(map[string]any); ok {
+						next = append(next, inner)
+					}
+				}
+			}
+			level = next
+		}
+	}
+}
+
+var numCtx = regexp.MustCompile(`(?m)^num_ctx\s+(\d+)`)
+
+// askOllama adds what Ollama says about a model that isn't loaded: the context
+// only when the model has one of its own, since Ollama chooses it at the start.
+func askOllama(ctx context.Context, root string, m *LocalModel) {
+	var show struct {
+		Parameters   string   `json:"parameters"`
+		Capabilities []string `json:"capabilities"`
+	}
+	if askJSON(ctx, root+"/api/show", map[string]string{"model": m.ID}, &show) != nil {
+		return
+	}
+	m.Images, m.ImagesGuess = slices.Contains(show.Capabilities, "vision"), show.Capabilities == nil
+	if own := numCtx.FindStringSubmatch(show.Parameters); own != nil && m.Context == 0 {
+		m.Context, _ = strconv.Atoi(own[1])
+	}
 }
 
 // localName is a model's name for people: a file's without its folder and ending.
@@ -174,16 +437,35 @@ func localName(id string) string {
 	return strings.TrimSuffix(name, ".gguf")
 }
 
-func getJSON(ctx context.Context, address string, v any) error {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
+// asker asks the ports of this computer: whatever listens there must not send
+// the question on to somewhere else.
+var asker = &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+
+// askJSON reads the answer to a GET, or to a POST of body.
+func askJSON(ctx context.Context, address string, body, v any) error {
+	method, sent := http.MethodGet, io.Reader(nil)
+	if body != nil {
+		data, err := json.Marshal(body)
+		if err != nil {
+			return fmt.Errorf("app: %w", err)
+		}
+		method, sent = http.MethodPost, bytes.NewReader(data)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, address, sent) //nolint:gosec // G704: the person's own server, at the address they give
 	if err != nil {
 		return errors.New("that address can't be asked")
 	}
-	resp, err := http.DefaultClient.Do(req)
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	resp, err := asker.Do(req) //nolint:gosec // G704: as above
 	if err != nil {
 		return errors.New("nothing answers at that address")
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
+		return errors.New("the server asks for a key, which Vramless can't give it yet")
+	}
 	if resp.StatusCode != http.StatusOK {
 		return fmt.Errorf("the server answers %s", resp.Status)
 	}

@@ -484,9 +484,9 @@ td > code { white-space: nowrap; }
 .float .tile { width: 42px; height: 42px; border-radius: 12px; background: var(--blue-soft); color: var(--accent); display: grid; place-items: center; flex: none; }
 .float .tile svg { width: 24px; height: 24px; }
 
-/* the polish: a faint blue light at the top of the page, the logo's, with a dot grid and film
+/* the polish: a blue light at the top of the page, the logo's, with a dot grid and film
    grain over it. Light mode has the same three, and the light there is fainter still. */
-:root:not([data-theme="light"]) body::before { background: radial-gradient(56vw 40vh at 50% -14%, rgba(46, 120, 245, 0.16), transparent 72%); }
+:root:not([data-theme="light"]) body::before { background: radial-gradient(72vw 70vh at 50% -10%, rgba(46, 120, 245, 0.6), rgba(46, 120, 245, 0.19) 46%, transparent 78%), radial-gradient(46vw 56vh at 104% 72%, rgba(46, 120, 245, 0.26), transparent 74%), radial-gradient(44vw 52vh at -4% 100%, rgba(46, 120, 245, 0.24), transparent 74%); }
 :root:not([data-theme="light"]) body::after {
   content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none;
   background-image: radial-gradient(rgba(255, 255, 255, 0.09) 1px, transparent 1.2px);
@@ -501,7 +501,7 @@ td > code { white-space: nowrap; }
 :root:not([data-theme="light"]) .nav.scrolled { box-shadow: 0 1px 0 var(--line); }
 :root:not([data-theme="light"]) .dark-band { background: #0a0a0a; border-block: 1px solid var(--line); }
 
-:root[data-theme="light"] body::before { background: radial-gradient(56vw 40vh at 50% -14%, rgba(46, 120, 245, 0.08), transparent 72%); }
+:root[data-theme="light"] body::before { background: radial-gradient(72vw 64vh at 50% -10%, rgba(46, 120, 245, 0.34), rgba(46, 120, 245, 0.1) 46%, transparent 78%), radial-gradient(46vw 52vh at 104% 78%, rgba(46, 120, 245, 0.14), transparent 74%); }
 :root[data-theme="light"] body::after {
   content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none;
   background-image: radial-gradient(rgba(26, 27, 31, 0.12) 1px, transparent 1.2px);

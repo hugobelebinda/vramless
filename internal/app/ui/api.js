@@ -83,6 +83,7 @@ VR.api = (() => {
     accountCancel: () => send("/api/app/accounts/connect", "DELETE"),
     accountPage: () => send("/api/app/accounts/page", "POST"),
     accountDrop: id => send("/api/app/accounts/disconnect", "POST", { id }),
+    localAgain: () => send("/api/app/local", "POST"),
     local: url => send("/api/app/local" + (url ? "?url=" + encodeURIComponent(url) : "")),
     pickFolder: () => send("/api/app/folder", "POST"),
     folders: dir => send("/api/app/folders?dir=" + encodeURIComponent(dir)),

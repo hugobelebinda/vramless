@@ -212,7 +212,7 @@ func Run(ctx context.Context, o Options) error {
 	defer me.forget(o.Dir)
 	prefs := newPrefsStore(filepath.Join(o.Dir, "app.json"))
 	environ := func(ctx context.Context) []string {
-		p, err := prefs.load()
+		p, _, err := prefs.follow(ctx) // the model server may run with another context by now
 		if err != nil {
 			return o.Environ(ctx) // the interface says what is wrong with the file
 		}

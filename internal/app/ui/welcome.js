@@ -17,7 +17,7 @@
     if (step === "gpu") return VR.openSetup();
     VR.go("welcome");
     if (step === "tools" || step === "models") VR.pollPrograms();
-    if (step === "models") VR.loadAccounts();
+    if (step === "models") { VR.loadAccounts(); VR.watchLocal(); }
     if (step === "github" && (!S.github || S.github.sign_in)) VR.loadGitHub(true);
   };
   VR.nextGuide = () => {
@@ -81,7 +81,7 @@
   // What the person has already, the kind they chose first.
   function modelsStep() {
     const local = S.way === "local", lists = [h("div", { class: "list" }, VR.accountRows()), h("div", { class: "list" }, VR.localRow())];
-    return [local ? VR.hero("monitor", "Your own hardware", "Start your model server, and Vramless finds it. An AI account can help it, if you have one.")
+    return [local ? VR.hero("monitor", "Your own hardware", "Vramless finds the model server that runs on your computer. An AI account can help it, if you have one.")
       : VR.hero("agents", "Your AI accounts", "Connect the ones you have. A model on your own hardware works beside them."),
       local ? lists.reverse() : lists, VR.stepDone(S, "models") ? big("Continue", VR.nextGuide) : VR.guideSkip()];
   }

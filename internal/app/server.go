@@ -339,7 +339,7 @@ func (s *server) appRoutes() map[string]appRoute {
 		"/api/app/accounts/connect":    {s.accountConnectHandler, flow},
 		"/api/app/accounts/disconnect": {s.accountDropHandler, post},
 		"/api/app/accounts/page":       {s.accountPageHandler, post},
-		"/api/app/local":               {s.localHandler, get},
+		"/api/app/local":               {s.localHandler, []string{http.MethodGet, http.MethodPost}},
 		"/api/app/setup":               {s.setupHandler, []string{http.MethodGet, http.MethodPut}},
 		"/api/app/scores":              {s.scoresHandler, get},
 		"/api/app/teams":               {s.teamsHandler, get},

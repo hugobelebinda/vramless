@@ -293,7 +293,7 @@
       project: VR.base(VR.projectOf(S, t) || VR.dirOf(t)), title: VR.titleOf(t), mark: VR.prMark(VR.pullOf(S, t)),
       toggle: [VR.statusOf(t) === "idle" && (VR.isSettled(S, t) ? VR.iconBtn("undo", "Take this task up again", () => VR.settle(t, false)) : VR.iconBtn("check", "Settle this task", () => VR.settle(t, true))),
         VR.iconBtn("panel-right", S.panel ? "Hide the changes" : "Show the changes", () => VR.set({ panel: S.panel ? null : "changes" }), !!S.panel)],
-      body: h("div", { class: "chat glow", ondrop: drop(t.id) }, glance(t), flow(t), h("div", { class: "dock" }, ask(t),
+      body: h("div", { class: "chat", ondrop: drop(t.id) }, glance(t), flow(t), h("div", { class: "dock" }, ask(t),
         box(t, t.id, "Ask for a change", (v, more) => VR.sendPrompt(t, v, more), [
           room(t),
           S.panel && branch && h("span", {}, I("git-branch", 13), h("span", { class: "cut", title: branch }, branch)), h("span", { class: "grow" }),
@@ -306,12 +306,12 @@
 
   // A new task on its way, drawn as the task it becomes: what is typed meanwhile goes along.
   const sending = t => ({ project: VR.base(t.folder), title: "New task",
-    body: h("div", { class: "chat glow", ondrop: drop("next") }, h("aside", { class: "glance none" }), flow(t), h("div", { class: "dock" }, ask(t), box(null, "next", "Ask for a change", null, [h("span", { class: "grow" })]))) });
+    body: h("div", { class: "chat", ondrop: drop("next") }, h("aside", { class: "glance none" }), flow(t), h("div", { class: "dock" }, ask(t), box(null, "next", "Ask for a change", null, [h("span", { class: "grow" })]))) });
 
   VR.views.new = () => {
     if (S.sending) return sending(S.sending);
     // The box is where a task has it, so that it does not move down when the task begins.
-    const page = (over, dock) => ({ title: "New task", body: h("div", { class: "chat glow", ondrop: drop("new") }, h("div", { class: "first", "data-scroll": "new" }, h("div", {}, h("h1", {}, "What should we work on?"), over)), dock && h("div", { class: "dock" }, dock)) });
+    const page = (over, dock) => ({ title: "New task", body: h("div", { class: "chat", ondrop: drop("new") }, h("div", { class: "first", "data-scroll": "new" }, h("div", {}, h("h1", {}, "What should we work on?"), over)), dock && h("div", { class: "dock" }, dock)) });
     if (!S.projects.length) return page(h("div", { class: "row middle" }, h("button", { class: "btn primary", disabled: S.picking, onclick: () => VR.pickProject() }, S.picking && h("span", { class: "spin" }), "Add a project")));
     const folder = S.project || S.projects[0], home = S.info && S.info.home, gh = S.github;
     const issues = ((gh && !gh.problem && gh.issues) || []).filter(i => !VR.taskOfIssue(S, i)).slice(0, 3);

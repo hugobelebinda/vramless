@@ -774,10 +774,11 @@
     S.settled = true;
     VR.startGpu();
     loadUsage();
+    VR.localAgain();
     lookForUpdate();
     loadGitHub();
     // What changes outside the app: read again when the person comes back to it, and now and then.
-    const again = () => { if (!document.hidden) { if (!(S.update || {}).state) lookForUpdate(); loadGitHub(); loadGits(); if (S.view === "task") loadChanges(here()); if (S.view === "new" && S.project) freshen(S.project); } };
+    const again = () => { if (!document.hidden) { if (!(S.update || {}).state) lookForUpdate(); loadGitHub(); loadGits(); VR.localAgain(); if (S.view === "task") loadChanges(here()); if (S.view === "new" && S.project) freshen(S.project); } };
     addEventListener("focus", again);
     setInterval(again, 2 * 60 * 1000);
     setInterval(() => { if (!document.hidden && S.view === "new" && S.project && (S.drafts.new || "").trim()) freshen(S.project); }, 45 * 1000); // a long message
