@@ -50,6 +50,10 @@ const (
 	BackendFallback = "bedrock" // the default FallbackName
 )
 
+// causeSignIn is why the fallback couldn't answer when the AWS sign-in has
+// ended.
+const causeSignIn = "aws_sign_in"
+
 // Why a request went to the fallback.
 const (
 	ReasonCold      = "cold"       // the GPU was off
@@ -215,10 +219,14 @@ type Router struct {
 	retryAfter    time.Duration
 	log           *slog.Logger
 
-	mu       sync.Mutex
-	woken    bool // Wake was called in this cold period
-	inflight int  // requests on the GPU
-	queued   int  // requests waiting for the GPU
+	mu    sync.Mutex
+	woken bool // Wake was called in this cold period
+	// barred is closed, and replaced, when the GPU can't be woken because the
+	// AWS sign-in has ended (barredBy): nothing else would end a request's wait.
+	barred   chan struct{}
+	barredBy error
+	inflight int // requests on the GPU
+	queued   int // requests waiting for the GPU
 	// The fallback rests until restUntil after refusing a request, for
 	// restCause.
 	restUntil time.Time
@@ -278,6 +286,7 @@ func New(cfg Config) (*Router, error) {
 		retryAfter:   orDefault(cfg.RetryAfter, DefaultRetryAfter),
 		log:          cfg.Logger,
 		watchDone:    make(chan struct{}),
+		barred:       make(chan struct{}),
 	}
 	if r.log == nil {
 		r.log = slog.Default()
@@ -362,8 +371,8 @@ func (r *Router) Queued() int {
 // stream.
 //
 // Open returns ErrUnknownModel (as *UnknownModelError), *UnavailableError,
-// *BrokenError, a backend's error (such as *backend.HTTPError), or the
-// context's error.
+// *BrokenError, a backend's error (such as *backend.HTTPError), an error with
+// a *backend.SignInError when AWS can't be asked, or the context's error.
 func (r *Router) Open(ctx context.Context, req *backend.Request, keepalive func()) (*Answer, error) {
 	if slices.Contains(r.hybridModels, req.Model) {
 		return r.openHybrid(ctx, req)
@@ -375,7 +384,7 @@ func (r *Router) Open(ctx context.Context, req *backend.Request, keepalive func(
 	if state == wake.Ready {
 		return r.openGPU(ctx, req, 0, "")
 	}
-	r.wakeIfCold(ctx)
+	barred := r.wakeIfCold(ctx)
 
 	switch {
 	case r.policy == config.ColdFallback && r.fallback != nil:
@@ -387,6 +396,8 @@ func (r *Router) Open(ctx context.Context, req *backend.Request, keepalive func(
 			return r.waitGPU(ctx, req, keepalive, cause)
 		}
 		return a, err
+	case barred != nil:
+		return nil, barred
 	case r.policy == config.ColdWait:
 		return r.waitGPU(ctx, req, keepalive, "")
 	default: // error, or fallback with no fallback backend
@@ -452,8 +463,12 @@ func (r *Router) resting() string {
 
 // refused reports why the fallback refused a request with err, and rests it
 // until its Retry-After (DefaultRest without one); "" when err isn't a 402
-// or 429.
+// or 429. A fallback that needs an AWS sign-in doesn't rest: it answers as
+// soon as the person has signed in.
 func (r *Router) refused(ctx context.Context, err error) string {
+	if backend.NeedsSignIn(err) != nil {
+		return causeSignIn
+	}
 	var he *backend.HTTPError
 	if !errors.As(err, &he) || (he.StatusCode != http.StatusPaymentRequired && he.StatusCode != http.StatusTooManyRequests) {
 		return ""
@@ -519,12 +534,13 @@ func (r *Router) unavailable(s wake.State, suffix string) *UnavailableError {
 }
 
 // wakeIfCold wakes the GPU if it is cold and nobody has woken it in this
-// cold period.
-func (r *Router) wakeIfCold(ctx context.Context) {
+// cold period. It returns an error only when the AWS sign-in has ended, which
+// is also given to the requests that wait already.
+func (r *Router) wakeIfCold(ctx context.Context) error {
 	r.mu.Lock()
 	if r.woken || r.states.State() != wake.Cold {
 		r.mu.Unlock()
-		return
+		return nil
 	}
 	r.woken = true
 	r.mu.Unlock()
@@ -533,13 +549,20 @@ func (r *Router) wakeIfCold(ctx context.Context) {
 	wctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), wakeTimeout)
 	defer cancel()
 	if err := r.states.Wake(wctx); err != nil {
-		r.log.LogAttrs(ctx, slog.LevelError, "wake the GPU", slog.String("error", err.Error()))
 		r.mu.Lock()
+		defer r.mu.Unlock()
 		r.woken = false // the next request tries again
-		r.mu.Unlock()
-		return
+		if out := backend.NeedsSignIn(err); out != nil {
+			r.barredBy = &backend.SignInError{Msg: "the GPU can't be started: " + out.Msg, Err: err}
+			close(r.barred)
+			r.barred = make(chan struct{})
+			return r.barredBy
+		}
+		r.log.LogAttrs(ctx, slog.LevelError, "wake the GPU", slog.String("error", err.Error()))
+		return nil
 	}
 	r.log.LogAttrs(ctx, slog.LevelInfo, "waking the GPU")
+	return nil
 }
 
 // waitReady waits until the GPU is ready, the wait times out, or ctx ends.
@@ -549,6 +572,7 @@ func (r *Router) waitReady(ctx context.Context, keepalive func()) error {
 	defer stop()
 	r.mu.Lock()
 	r.queued++
+	barred := r.barred
 	r.mu.Unlock()
 	defer func() {
 		r.mu.Lock()
@@ -570,13 +594,19 @@ func (r *Router) waitReady(ctx context.Context, keepalive func()) error {
 			return nil
 		}
 		if s == wake.Cold {
-			r.wakeIfCold(ctx)
+			if err := r.wakeIfCold(ctx); err != nil {
+				return err
+			}
 		}
 		select {
 		case <-ctx.Done():
 			return fmt.Errorf("wait for the GPU: %w", ctx.Err())
 		case <-timeout.C:
 			return r.unavailable(s, fmt.Sprintf("it was not ready within wait_timeout (%s)", r.waitTimeout))
+		case <-barred:
+			r.mu.Lock()
+			defer r.mu.Unlock()
+			return r.barredBy
 		case <-tick:
 			keepalive()
 		case <-ch:
@@ -609,7 +639,7 @@ func (r *Router) openGPU(ctx context.Context, req *backend.Request, waited time.
 	r.log.LogAttrs(ctx, slog.LevelWarn, "the GPU failed before the first token; retrying on the fallback",
 		slog.String("error", describe(err)))
 	a, ferr := r.openFallback(ctx, req, ReasonGPUFailed, waited)
-	if r.refused(ctx, ferr) != "" {
+	if cause := r.refused(ctx, ferr); cause != "" && cause != causeSignIn {
 		return nil, err // the GPU's own failure says more than the refusal
 	}
 	return a, ferr

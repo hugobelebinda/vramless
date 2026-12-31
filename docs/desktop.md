@@ -133,7 +133,7 @@ The app runs a server that only this computer can reach, with a key that only it
 
 | What you see | What to do |
 |---|---|
-| "Your AWS sign-in has ended" | Press **Sign in**. AWS ends a sign-in after some hours |
+| "Your AWS sign-in has ended" | Press **Sign in**. AWS ends a sign-in after some hours. A task that waits for it goes on by itself |
 | The company sign-in says no account | Ask whoever manages AWS for a role that may create resources |
 | The GPU stays on "Starting" | AWS may have none to spare. The frontier model goes on answering; another region or GPU may have a better score |
 | The app doesn't open | Its log is `~/.vramless/app.log` |

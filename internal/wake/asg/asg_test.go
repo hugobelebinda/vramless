@@ -411,3 +411,48 @@ func TestRunPollsUntilStopped(t *testing.T) {
 	cancel()
 	<-done
 }
+
+// While the AWS sign-in has ended, a GPU that is ready keeps answering. Once
+// its agent is gone the GPU counts as off, so that a request finds out why it
+// can't be started. Signed in again, the source goes on.
+func TestSourceFollowsTheAgentWithoutAWS(t *testing.T) {
+	f := newFixture(t)
+	f.agent.set(agent.Ready, false)
+	if err := f.src.Wake(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	f.poll(t, wake.Ready)
+
+	ended := &backend.SignInError{Msg: "sign in"}
+	f.cloud.Update(func() {
+		for _, op := range []string{"DescribeAutoScalingGroups", "SetDesiredCapacity", "GetParameter"} {
+			f.cloud.Errors[op] = ended
+		}
+	})
+	look := func(n int) wake.State {
+		for range n {
+			_, _ = f.src.Poll(context.Background())
+		}
+		return f.src.State()
+	}
+	if got := look(12); got != wake.Ready {
+		t.Fatalf("state = %s while the agent answers", got)
+	}
+	f.agent.set(agent.Ready, true) // one answer goes missing: the hash can't be read again
+	look(1)
+	f.agent.set(agent.Ready, false)
+	if got := look(6); got != wake.Ready {
+		t.Fatalf("state = %s after one missed check", got)
+	}
+	f.agent.set(agent.Ready, true)
+	if got := look(6); got != wake.Cold {
+		t.Fatalf("state = %s once the agent is gone, want COLD", got)
+	}
+	if err := f.src.Wake(context.Background()); backend.NeedsSignIn(err) == nil || f.src.State() != wake.Cold {
+		t.Errorf("Wake = %v, state %s", err, f.src.State())
+	}
+
+	f.cloud.Update(func() { clear(f.cloud.Errors) })
+	f.agent.set(agent.Ready, false)
+	f.poll(t, wake.Ready)
+}

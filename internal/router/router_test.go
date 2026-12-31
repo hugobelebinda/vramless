@@ -271,3 +271,105 @@ func TestTheGPUGetsOnlyItsOwnEfforts(t *testing.T) {
 		}
 	}
 }
+
+var errSignIn = &backend.SignInError{Msg: "your AWS sign-in has ended: run `aws sso login`", Err: errors.New("expired")}
+
+// signedOutBackend is Bedrock once the AWS sign-in has ended.
+type signedOutBackend struct{}
+
+func (signedOutBackend) Chat(context.Context, *backend.Request) (backend.Stream, error) {
+	return nil, errSignIn
+}
+func (signedOutBackend) Health(context.Context) error { return errSignIn }
+
+// A GPU that can't be woken since the AWS sign-in has ended (issue #11): a
+// request says so at once, whatever the policy, and the next one tries again.
+func TestSignInEndedIsSaidAtOnce(t *testing.T) {
+	signedOut := signedOutBackend{}
+	for name, cfg := range map[string]Config{
+		"wait":                    {ColdPolicy: config.ColdWait},
+		"error":                   {ColdPolicy: config.ColdError},
+		"fallback without one":    {ColdPolicy: config.ColdFallback},
+		"fallback that needs AWS": {ColdPolicy: config.ColdFallback, Fallback: signedOut},
+	} {
+		t.Run(name, func(t *testing.T) {
+			states := wake.NewFake(wake.Cold)
+			states.WakeErr = errSignIn
+			cfg.GPU, cfg.States = mock.New(mock.Config{}), states
+			r := newRouter(t, cfg)
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			defer cancel()
+			if _, err := r.Open(ctx, chatReq(true), func() {}); backend.NeedsSignIn(err) == nil {
+				t.Errorf("Open = %v, want the sign-in", err)
+			}
+			before := states.Wakes()
+			if _, err := r.Open(ctx, chatReq(true), func() {}); backend.NeedsSignIn(err) == nil || states.Wakes() == before {
+				t.Errorf("the next request: %v, wakes %d then %d", err, before, states.Wakes())
+			}
+		})
+	}
+}
+
+// A fallback that doesn't need AWS still answers.
+func TestSignInEndedLeavesTheFallback(t *testing.T) {
+	states := wake.NewFake(wake.Cold)
+	states.WakeErr = errSignIn
+	r := newRouter(t, Config{GPU: mock.New(mock.Config{}), Fallback: mock.New(mock.Config{}), States: states, ColdPolicy: config.ColdFallback})
+	a, err := r.Open(t.Context(), chatReq(false), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = a.Stream.Close()
+	if a.Backend != BackendFallback {
+		t.Errorf("answered by %s", a.Backend)
+	}
+}
+
+// slowWake fails its wake once told to.
+type slowWake struct {
+	*wake.Fake
+	fail chan struct{}
+}
+
+func (s slowWake) Wake(context.Context) error { <-s.fail; return errSignIn }
+
+// The requests that wait for another one's wake hear of it too.
+func TestSignInEndedReachesEveryWaitingRequest(t *testing.T) {
+	states := slowWake{wake.NewFake(wake.Cold), make(chan struct{})}
+	r := newRouter(t, Config{GPU: mock.New(mock.Config{}), States: states, ColdPolicy: config.ColdWait})
+	done := make(chan error, 3)
+	for range 3 {
+		go func() { _, err := r.Open(context.Background(), chatReq(false), nil); done <- err }()
+	}
+	waitFor(t, func() bool { return r.Queued() == 2 }) // the third one wakes the GPU
+	close(states.fail)
+	for range 3 {
+		select {
+		case err := <-done:
+			if backend.NeedsSignIn(err) == nil {
+				t.Errorf("Open = %v, want the sign-in", err)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("a request still waits")
+		}
+	}
+}
+
+// A full GPU queues the overflow that a signed-out fallback can't take, and
+// the fallback isn't rested.
+func TestSignInEndedQueuesOverflowOnTheGPU(t *testing.T) {
+	r := newRouter(t, Config{GPU: mock.New(mock.Config{}), Fallback: signedOutBackend{}, States: wake.NewFake(wake.Ready), MaxConcurrency: 1})
+	first, err := r.Open(t.Context(), chatReq(false), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer first.Stream.Close()
+	second, err := r.Open(t.Context(), chatReq(false), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer second.Stream.Close()
+	if second.Backend != BackendGPU || r.resting() != "" {
+		t.Errorf("answered by %s, the fallback rests for %q", second.Backend, r.resting())
+	}
+}

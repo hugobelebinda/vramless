@@ -25,6 +25,7 @@ import (
 
 	"github.com/momoElbn/vramless/internal/agent"
 	"github.com/momoElbn/vramless/internal/awsx"
+	"github.com/momoElbn/vramless/internal/backend"
 	"github.com/momoElbn/vramless/internal/backend/vllm"
 	"github.com/momoElbn/vramless/internal/wake"
 )
@@ -96,6 +97,7 @@ type Source struct {
 	pin    string // the hash health is pinned to
 	addrs  map[string]awsx.Address
 	missed int // health checks in a row that got no answer
+	blind  int // looks in a row without AWS in which no agent answered
 	polls  int
 	last   Status
 
@@ -192,6 +194,7 @@ func (s *Source) Run(ctx context.Context) {
 			failure = ""
 		case ctx.Err() != nil:
 			return
+		case backend.NeedsSignIn(err) != nil: // logged once for all of the gateway
 		case err.Error() != failure:
 			failure = err.Error()
 			s.cfg.Logger.Warn("check the GPU", slog.String("error", failure))
@@ -217,15 +220,60 @@ func (s *Source) Poll(ctx context.Context) (Status, error) {
 	s.mu.Unlock()
 
 	st, err := s.look(ctx, state)
+	if backend.NeedsSignIn(err) != nil && state != wake.Cold {
+		st = s.lookBlind(ctx, state)
+		s.apply(gen, st)
+		return st, err
+	}
 	if err != nil {
 		return st, err
 	}
+	s.blind = 0
 	// Just after a wake, AWS may still answer with the group at 0.
 	if st.State == wake.Cold && !wokeAt.IsZero() && s.cfg.Now().Sub(wokeAt) < wakeSettle && st.Group.Desired == 0 {
 		st.State = wake.Warming
 	}
 	s.apply(gen, st)
 	return st, nil
+}
+
+// lookBlind follows the GPU by its agents alone, while the AWS sign-in has
+// ended. One that is ready keeps answering. Once none has answered for a few
+// looks the GPU counts as off, as it turned itself off or can't be found: the
+// next request then finds out that it can't be woken, and why.
+func (s *Source) lookBlind(ctx context.Context, state wake.State) Status {
+	st := Status{State: state, Group: s.last.Group, Instances: slices.Clone(s.last.Instances)}
+	answered := false
+	for n := range st.Instances {
+		in := &st.Instances[n]
+		if in.Health = nil; in.PublicIP == "" {
+			continue
+		}
+		h, err := s.check(ctx, in.PublicIP)
+		if err != nil {
+			continue
+		}
+		in.Health, answered = &h, true
+		switch h.State {
+		case agent.Ready:
+			st.State = wake.Ready
+			s.mu.Lock()
+			s.ip, s.pinned = in.PublicIP, s.pin
+			s.mu.Unlock()
+		case agent.Draining:
+			st.State = wake.Draining
+		default:
+			st.State = wake.Warming
+		}
+	}
+	if answered {
+		s.blind = 0
+	} else if s.blind++; s.blind >= unreachableAfter {
+		st.State = wake.Cold
+		s.missed = 0
+	}
+	s.last = st
+	return st
 }
 
 // look reads the group, when it is due, and asks the agents how they are.
@@ -372,10 +420,12 @@ func (s *Source) check(ctx context.Context, ip string) (agent.Health, error) {
 	var h agent.Health
 	if s.cert == "" {
 		out, err := s.cfg.SSM.GetParameter(ctx, &ssm.GetParameterInput{Name: aws.String(awsx.CertParam(s.cfg.Stack))})
-		if err != nil {
+		switch {
+		case backend.NeedsSignIn(err) != nil && s.pin != "":
+			s.cert = s.pin // the last one known: a new instance has another, and fails
+		case err != nil:
 			return h, fmt.Errorf("read the certificate's hash: %w", err)
-		}
-		if out.Parameter != nil {
+		case out.Parameter != nil:
 			s.cert = aws.ToString(out.Parameter.Value)
 		}
 	}

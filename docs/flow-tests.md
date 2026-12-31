@@ -11,6 +11,7 @@ Each branch of the flow view ([docs/architecture](architecture/README.md#one-req
 | ⑪ | Cold + wait, streamed: an SSE comment every keepalive interval; backend and wait come as trailers | `TestFlowColdWaitKeepalive` |
 | ⑪ | Cold + wait past `wait_timeout`: 503 + `Retry-After`, or an SSE error event once the stream has started | `TestFlowColdWaitTimeout` |
 | ⑦ → error | Cold + error: 503 + `Retry-After` at once, GPU woken | `TestFlowColdError` |
+| ⑦ | The AWS sign-in has ended: 503 `aws_sign_in` at once whatever the policy, unless a fallback that doesn't need AWS answers | `TestSignInEnded…` in `internal/router/router_test.go`, and `TestServeSaysThatTheSignInEnded` in `cmd/vramless` |
 | ⑩ → ⑫ | Cold + fallback: the fallback answers, GPU woken; the GPU answers once READY | `TestFlowColdFallback` |
 | ⑩ | Fallback policy with no fallback backend → 503 | `TestFlowColdFallbackWithoutBackend` |
 | ⑮ | Draining: new requests follow the cold policy (fallback, error, wait for the replacement); no wake | `TestFlowDraining` |

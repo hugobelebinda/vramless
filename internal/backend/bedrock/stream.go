@@ -242,8 +242,11 @@ func finishReason(r types.StopReason) string {
 // 400 for a validation error, 403 for access denied (which the gateway
 // answers with 502), 429 for throttling and quotas, 5xx for the service's
 // own failures. An error without a status (a network failure) is returned
-// as it is.
+// as it is, and so is an AWS sign-in that has ended.
 func apiError(err error) error {
+	if out := backend.NeedsSignIn(err); out != nil {
+		return out
+	}
 	var re *awshttp.ResponseError
 	if !errors.As(err, &re) {
 		return fmt.Errorf("bedrock: %w", err)

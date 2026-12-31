@@ -17,6 +17,7 @@ import (
 
 	"github.com/momoElbn/vramless/internal/api"
 	"github.com/momoElbn/vramless/internal/awsx"
+	"github.com/momoElbn/vramless/internal/backend"
 	"github.com/momoElbn/vramless/internal/meter"
 	"github.com/momoElbn/vramless/internal/notify"
 	"github.com/momoElbn/vramless/internal/team"
@@ -60,7 +61,7 @@ func (m *teamMeter) Record(ctx context.Context, r meter.Request) error {
 	err := m.inner.Record(ctx, r)
 	tctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), teamRecordTimeout)
 	defer cancel()
-	if uerr := m.store.RecordUsage(tctx, m.user, r.PromptTokens, r.CompletionTokens); uerr != nil {
+	if uerr := m.store.RecordUsage(tctx, m.user, r.PromptTokens, r.CompletionTokens); uerr != nil && backend.NeedsSignIn(uerr) == nil {
 		m.logger.Warn("record the team usage", slog.String("error", uerr.Error()))
 	}
 	return err
@@ -90,7 +91,7 @@ func runTeamHeartbeat(ctx context.Context, store team.Store, user string, logger
 func beat(ctx context.Context, store team.Store, user string, logger *slog.Logger) {
 	bctx, cancel := context.WithTimeout(ctx, teamRecordTimeout)
 	defer cancel()
-	if err := store.Heartbeat(bctx, user); err != nil {
+	if err := store.Heartbeat(bctx, user); err != nil && backend.NeedsSignIn(err) == nil {
 		logger.Warn("team heartbeat", slog.String("error", err.Error()))
 	}
 }
@@ -122,7 +123,7 @@ func runTeamInvites(ctx context.Context, clients *awsx.Clients, region, stack st
 			ti.run(ctx, interval)
 			return
 		}
-		if ctx.Err() == nil && !said {
+		if ctx.Err() == nil && !said && backend.NeedsSignIn(err) == nil {
 			said = true
 			logger.Warn("look up the account for team invitations", slog.String("error", err.Error()))
 		}
@@ -175,7 +176,9 @@ func (ti *teamInvite) run(ctx context.Context, interval time.Duration) {
 func (ti *teamInvite) check(ctx context.Context) {
 	teams, err := discoverTeams(ctx, ti.clients, ti.account, ti.region)
 	if err != nil {
-		ti.logger.Warn("look for team stacks", slog.String("error", err.Error()))
+		if backend.NeedsSignIn(err) == nil { // that is logged once for all of the gateway
+			ti.logger.Warn("look for team stacks", slog.String("error", err.Error()))
+		}
 		return
 	}
 	for _, name := range teams {
