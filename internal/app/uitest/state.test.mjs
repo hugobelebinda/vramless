@@ -341,6 +341,9 @@ test("each account has a heading of its own, and never answers unasked while the
   assert.equal(VR.paidBy({ accounts: [{ id: "openai", using: ["key"] }] }, gpt), "Your API key");
   const st = stateWith({ models: [claude, mine] });
   same([claude, mine].map(x => VR.whoAnswered(st, { answered: [] }, { model: x }).why), ["Your Claude plan", "On your computer"]);
+  st.prefs = { ...st.prefs, local: { computer: "0123456789abcdef", computer_name: "Desktop", models: [{ id: "qwen4", name: "Qwen4" }] } };
+  assert.equal(VR.whoAnswered(st, { answered: [] }, { model: mine }).why, "On Desktop", "a paired computer's model says where it runs");
+  same([VR.localPlace(st), VR.localPlace({ prefs: { local: { models: [] } } }), VR.localPlace({ prefs: {} })], ["Desktop", "", ""]);
   assert.ok(![claude, gpt, mine].some(VR.costs), "the daily limit is about AWS");
 });
 

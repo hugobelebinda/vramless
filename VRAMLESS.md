@@ -2,7 +2,7 @@
 
 > Big models, your cloud, zero idle cost.
 
-What Vramless is, who it is for, how it works and the choices behind it. Each choice has a number (D1 to D83) and its full story in [docs/decisions.md](docs/decisions.md). The build plan is [PLAN.md](PLAN.md), and the diagrams are in [docs/architecture](docs/architecture/README.md).
+What Vramless is, who it is for, how it works and the choices behind it. Each choice has a number (D1 to D84) and its full story in [docs/decisions.md](docs/decisions.md). The build plan is [PLAN.md](PLAN.md), and the diagrams are in [docs/architecture](docs/architecture/README.md).
 
 ## 1. What it is
 
@@ -18,7 +18,7 @@ Vramless is a **desktop app** for coding agents, on macOS, Windows and Linux (D4
 
 Only the first needs AWS. It is where Vramless began: good open coding models need a GPU with a lot of memory (VRAM), which most laptops don't have. For it you sign in to AWS in your browser and pick a GPU and a region, and the GPU's state, Start, Stop and today's cost are always in the corner.
 
-One model can also lead while others work (D69), and the window can be on your laptop while the agents, the code and the models are on your desktop (D70).
+One model can also lead while others work (D69), and the window can be on your laptop while the agents, the code and the models are on your desktop (D70), or only the model is (D84).
 
 The same download has a command, for people who use the GPU in AWS from their own editor or terminal:
 
@@ -113,7 +113,7 @@ The rest of this section is about a GPU in AWS.
 | Desktop app | The main way in: one download, everything in the window, each task in its own copy of the code | D41, D42, D43, D44, D45 |
 | What answers | A GPU in AWS, the person's own hardware or their AI accounts, as equals; a GPU isn't needed | D67, D68, D75 |
 | Local model servers | Found on any port and used as they run, whatever the engine | D83 |
-| Other computers | The window on one, the agents on another, paired once and encrypted | D70, D73, D74 |
+| Other computers | Paired once and encrypted: the model of one for the projects of another, or the window on one and everything else on the other | D70, D73, D74, D84 |
 | Signing in to AWS | On AWS's own page, with temporary credentials; the app never asks for an access key | D46 |
 | Commands | A few for every day, each question with a flag | D16 |
 

@@ -117,18 +117,21 @@
   const size = n => n >= 1e6 ? Math.round(n / 1048576) + "M" : Math.round(n / 1024) + "K";
   const cap = text => text[0].toUpperCase() + text.slice(1) + ".";
   const SMALL = 16384; // the agent's own instructions and tools fill much of it
-  const runs = l => `${size(l.models[0].context)} context, at ${l.url.replace(/^https?:\/\//, "").replace(/\/v1$/, "")}`;
+  const runs = l => `${size(l.models[0].context)} context, ${l.computer ? "on " + l.computer_name : "at " + l.url.replace(/^https?:\/\//, "").replace(/\/v1$/, "")}`;
+  const sameServer = (a, b) => !!a && !!b && a.url === b.url && (a.computer || "") === (b.computer || "");
+  // The computers this one is paired with (D84). Pairing is the window's own computer's, so not while it shows another.
+  const others = () => VR.hostNow(S) ? [] : ((S.hosts || {}).hosts || []);
   const names = l => l.models[0].name + (l.models.length > 1 ? ` and ${l.models.length - 1} more` : "");
   VR.localRow = () => {
     const l = S.prefs.local, f = S.finding || {}, many = f.found && f.found.length > 1;
     const text = (name, ...sub) => h("div", { class: "grow" }, name, h("div", { class: "sub" }, sub)), open = () => VR.openDialog("local", { found: f.found, address: "" });
-    if (l) return h("div", { class: "kv" }, text(names(l), `${runs(l)}. Your code stays there`, l.models[0].context < SMALL && !l.models[0].context_guess && h("div", { class: "err" }, "This context is too small for most tasks. Start your server with a larger one.")),
+    if (l) return h("div", { class: "kv" }, text(names(l), l.computer ? `${runs(l)}. Your projects stay here` : `${runs(l)}. Your code stays there`, l.models[0].context < SMALL && !l.models[0].context_guess && h("div", { class: "err" }, "This context is too small for most tasks. Start your server with a larger one.")),
       h("button", { class: "btn plain", onclick: () => VR.saveLocal(null) }, "Remove"), h("button", { class: "btn", onclick: () => { VR.openDialog("local", { looking: true, address: "" }); look(); } }, "Change"));
     if (f.busy || f.watch && !many) return h("div", { class: "kv" }, text(f.busy === "saving" ? "Connecting your model" : "Looking for your model server", f.busy === "saving" ? "" : "Start it, and it shows up here. Any server with the OpenAI API works"), spinner(), f.busy !== "saving" && h("button", { class: "btn", onclick: open }, "Enter an address"));
-    return h("div", { class: "kv" }, text(many ? `${f.found.length} model servers run here` : "A model on your own computer", many ? "Choose the one to use" : "From any server with the OpenAI API. No AWS needed"),
+    return h("div", { class: "kv" }, text(many ? `${f.found.length} model servers run ${f.found.some(x => x.computer) ? "on your computers" : "here"}` : "A model on your own computer", many ? "Choose the one to use" : "This one, or another that you pair. Any server with the OpenAI API"),
       h("button", { class: "btn", onclick: many ? open : () => VR.findLocal() }, many ? "Choose" : "Find it"));
   };
-  // Looks on this computer. The only server there is used at once: nothing to fill in or confirm.
+  // Looks on this computer and the paired ones. The only server there is used at once: nothing to fill in or confirm.
   VR.findLocal = async quiet => {
     if (S.finding && S.finding.busy) return;
     const watch = !!quiet;
@@ -175,6 +178,13 @@
     const was = S.prefs.local; // what the person said about a model whose server doesn't
     if (was) for (const f of found) f.models = f.models.map(m => { const w = was.models.find(w => w.id === m.id); return w ? { ...m, ...(m.context_guess ? { context: w.context } : {}), ...(m.images_guess ? { images: w.images } : {}) } : m; });
     put({ looking: false, error: error && cap(error), found });
+    if (!found.length && others().length) VR.lookAtHosts(); // which of them are there
+  };
+  // Its computer isn't paired any more: the preferences are without it already.
+  VR.localGone = () => {
+    const p = S.prefs, theirs = m => m && m.providerID === "vramless-local", keep = m => theirs(m) ? null : m;
+    S.models = S.models.filter(m => !theirs(m));
+    VR.set({ prefs: { ...p, local: null, model: keep(p.model), plan: keep(p.plan), helper: keep(p.helper) } });
   };
   VR.saveLocal = async local => {
     const p = S.prefs, theirs = m => m && m.providerID === "vramless-local", keep = m => theirs(m) && !(local && local.models.some(x => x.id === m.id)) ? null : m;
@@ -187,18 +197,20 @@
     const go = () => (d.address || "").trim() && look(d.address);
     const search = h("div", { class: "ask-for" }, h("label", { for: "local-address" }, "Another address"), h("div", { class: "row" }, h("input", { id: "local-address", class: "field grow", "data-key": "local-address", placeholder: "http://192.168.1.20:8080/v1", value: d.address || "", oninput: e => put({ address: e.target.value }), onkeydown: e => { if (e.key === "Enter") go(); } }), button("Look there", go, false, !(d.address || "").trim())));
     if (d.looking) return { title: "Your own hardware", body: h("p", { class: "note row" }, spinner(), "Looking for a model server"), actions: cancel };
-    if (!found.length) return { title: "No model server found", body: [say("Start your model server on this computer, or give the address of one in your network. Any server with the OpenAI API works."), search, wrong(d.error)],
+    const more = !VR.hostNow(S) && h("p", { class: "or" }, h("button", { class: "link", onclick: () => VR.pairComputer("model") }, others().length ? "Connect another computer" : "It runs on another computer of mine"));
+    if (!found.length) return { title: "No model server found", body: [say("Start your model server on this computer, or give the address of one in your network. Any server with the OpenAI API works."),
+      others().map(c => note(c.state && c.state !== "connected" ? `${c.name} doesn't answer. It has to be on, with Vramless letting this computer in.` : `None runs on ${c.name}. Start it there, and update Vramless there if it is older than this one.`)), search, more, wrong(d.error)],
       actions: [cancel, button("Look again", () => look(), true)] };
-    const change = (url, id, patch) => put({ found: found.map(f => f.url !== url ? f : { ...f, models: f.models.map(m => m.id === id ? { ...m, ...patch } : m) }) });
+    const change = (at, id, patch) => put({ found: found.map(f => f !== at ? f : { ...f, models: f.models.map(m => m.id === id ? { ...m, ...patch } : m) }) });
     const use = f => { VR.closeDialog("local"); VR.saveLocal(f); };
     // Only what a server doesn't say can be set: it says the rest better.
     const asks = f => f.models.flatMap(m => [["context", "The context it was started with"], ["images", "Reads pictures"]].filter(([k]) => m[k + "_guess"]).map(([k, sub]) => h("div", { class: "kv" }, h("div", { class: "grow cut" }, m.name, h("div", { class: "sub" }, sub)),
-      k === "context" ? VR.menu({ key: "local-" + m.id, label: "Context of " + m.name, value: m.context, options: [...new Set([m.context, 8192, 16384, 32768, 65536, 131072, 262144, 1048576])].sort((a, b) => a - b).map(n => ({ id: n, name: size(n) })), pick: v => change(f.url, m.id, { context: v }) })
-        : VR.switch("Reads pictures: " + m.name, m.images, () => change(f.url, m.id, { images: !m.images })))));
-    const mine = now && found.length === 1 && found[0].url === now.url ? asks(found[0]) : [];
+      k === "context" ? VR.menu({ key: "local-" + m.id, label: "Context of " + m.name, value: m.context, options: [...new Set([m.context, 8192, 16384, 32768, 65536, 131072, 262144, 1048576])].sort((a, b) => a - b).map(n => ({ id: n, name: size(n) })), pick: v => change(f, m.id, { context: v }) })
+        : VR.switch("Reads pictures: " + m.name, m.images, () => change(f, m.id, { images: !m.images })))));
+    const mine = found.length === 1 && sameServer(found[0], now) ? asks(found[0]) : [];
     return { title: found.length > 1 ? "Choose your model server" : "Your own hardware", body: [
-      h("div", { class: "list models" }, found.map(f => h("div", { class: "kv" }, h("div", { class: "grow" }, names(f), h("div", { class: "sub" }, runs(f))), now && now.url === f.url && !mine.length ? h("span", { class: "ok" }, VR.icon("check", 15)) : !mine.length && h("button", { class: "btn", "aria-label": "Use " + names(f), onclick: () => use(f) }, "Use"))), mine),
-      search, wrong(d.error)],
+      h("div", { class: "list models" }, found.map(f => h("div", { class: "kv" }, h("div", { class: "grow" }, names(f), h("div", { class: "sub" }, runs(f))), sameServer(f, now) && !mine.length ? h("span", { class: "ok" }, VR.icon("check", 15)) : !mine.length && h("button", { class: "btn", "aria-label": "Use " + names(f), onclick: () => use(f) }, "Use"))), mine),
+      search, more, wrong(d.error)],
     actions: mine.length ? [cancel, button("Save", () => use(found[0]), true)] : cancel };
   };
 })();

@@ -28,6 +28,10 @@ import (
 type Local struct {
 	URL    string       `json:"url"` // http://127.0.0.1:8080/v1
 	Models []LocalModel `json:"models"`
+	// Computer is the paired computer it runs on (D84), and URL its address there;
+	// empty: this computer reaches it itself.
+	Computer     string `json:"computer,omitempty"`
+	ComputerName string `json:"computer_name,omitempty"`
 }
 
 // LocalModel is one model of it.
@@ -50,12 +54,17 @@ const (
 	maxLocalModels = 50
 )
 
+var validComputer = regexp.MustCompile(`^[0-9a-f]{16}$`) // remote.Computer's ID
+
 func (l *Local) check() error {
 	if l == nil {
 		return nil
 	}
 	if _, err := localURL(l.URL); err != nil {
 		return err
+	}
+	if l.Computer != "" && !validComputer.MatchString(l.Computer) || len(l.ComputerName) > 128 {
+		return errors.New("that isn't a paired computer")
 	}
 	if len(l.Models) == 0 || len(l.Models) > maxLocalModels {
 		return fmt.Errorf("choose between 1 and %d models", maxLocalModels)
@@ -97,11 +106,11 @@ var localPorts = []string{"8080", "1234", "11434", "8000"}
 const maxPorts = 200
 
 // localHandler looks for a model server: at the address it is given, or on the
-// ports of this computer that a program listens on. A POST asks the one the
+// ports that a program listens on, here and on the paired computers. A POST asks the one the
 // person uses again, and answers with the preferences.
 func (s *server) localHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method == http.MethodPost {
-		p, changed, err := s.prefs.follow(r.Context())
+		p, changed, err := s.prefs.follow(r.Context(), s.borrowedNow)
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, err)
 			return
@@ -126,7 +135,7 @@ func (s *server) localHandler(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, []Local{{URL: address, Models: models}})
 		return
 	}
-	writeJSON(w, http.StatusOK, localServers(r.Context()))
+	writeJSON(w, http.StatusOK, s.allServers(r.Context()))
 }
 
 // localServers are the model servers of this computer, on whatever port.
@@ -163,23 +172,31 @@ func localServers(ctx context.Context) []Local {
 
 // follow asks the person's model server what it runs now, and keeps that: it may
 // have been started again with another model or context, or on another port. A
-// server that is off changes nothing.
-func (s *prefsStore) follow(ctx context.Context) (Prefs, bool, error) {
+// server that is off changes nothing. there asks for one on another computer; nil
+// leaves that one as it is.
+func (s *prefsStore) follow(ctx context.Context, there func(context.Context, Local) (Local, bool)) (Prefs, bool, error) {
 	p, err := s.load()
 	if err != nil || p.Local == nil {
 		return p, false, err
 	}
 	was := *p.Local
-	now, ok := askAgain(ctx, was)
+	ask := askAgain
+	if was.Computer != "" {
+		ask = there
+	}
+	if ask == nil {
+		return p, false, nil
+	}
+	now, ok := ask(ctx, was)
 	if !ok {
 		return p, false, nil
 	}
 	changed := false
 	p, err = s.change(func(p *Prefs) bool {
-		if p.Local == nil || p.Local.URL != was.URL || !slices.Equal(p.Local.Models, was.Models) {
+		if p.Local == nil || !sameServer(*p.Local, was) {
 			return false // the person chose another one meanwhile
 		}
-		changed = now.URL != was.URL || !slices.Equal(now.Models, was.Models)
+		changed = !sameServer(now, was)
 		p.Local = &now
 		for _, m := range []**ModelRef{&p.Model, &p.Plan, &p.Helper} {
 			if *m == nil || (*m).ProviderID != localProvider || slices.ContainsFunc(now.Models, func(l LocalModel) bool { return l.ID == (*m).ID }) {
@@ -199,7 +216,7 @@ func askAgain(ctx context.Context, was Local) (Local, bool) {
 	now := Local{URL: was.URL}
 	var err error
 	u, _ := url.Parse(was.URL)
-	here := u != nil && slices.Contains([]string{"127.0.0.1", "localhost", "::1"}, u.Hostname())
+	here := u != nil && isHere(u.Hostname())
 	open, unknown := listening(ctx)
 	if gone := here && unknown == nil && !slices.Contains(open, u.Port()); !gone {
 		if now.Models, err = localModels(ctx, was.URL, 2*time.Second); err == nil {
@@ -212,14 +229,18 @@ func askAgain(ctx context.Context, was Local) (Local, bool) {
 	}
 	// On another port only with the same model: another server isn't what they chose.
 	for _, l := range localServers(ctx) {
-		if slices.ContainsFunc(l.Models, func(m LocalModel) bool {
-			return slices.ContainsFunc(was.Models, func(w LocalModel) bool { return w.ID == m.ID })
-		}) {
+		if sharesModel(l, was) {
 			l.Models = keepSaid(l.Models, was.Models)
 			return l, true
 		}
 	}
 	return was, false
+}
+
+func sharesModel(a, b Local) bool {
+	return slices.ContainsFunc(a.Models, func(m LocalModel) bool {
+		return slices.ContainsFunc(b.Models, func(w LocalModel) bool { return w.ID == m.ID })
+	})
 }
 
 // keepSaid fills in what the server doesn't say now with what was known.
@@ -480,8 +501,9 @@ const helperSays = "Does a well-defined piece of work: an edit, a test, a search
 	"Prefer it for work you can describe completely, run at most two at a time, never two on the same files, and check what it did."
 
 // withModels adds the person's own server and the helper to the settings that
-// opencode gets in its environment.
-func withModels(environ []string, p Prefs) []string {
+// opencode gets in its environment. opencode reaches another computer's server
+// through at, whose key goes in a variable of its own.
+func withModels(environ []string, p Prefs, at door) []string {
 	if p.Local == nil && p.Helper == nil {
 		return environ
 	}
@@ -509,9 +531,13 @@ func withModels(environ []string, p Prefs) []string {
 				"limit":      map[string]any{"context": m.Context, "output": min(m.Context/4, 32768)},
 			}
 		}
+		name, options := "Your computer", map[string]any{"baseURL": p.Local.URL}
+		if p.Local.Computer != "" {
+			name, options = p.Local.ComputerName, map[string]any{"baseURL": at.url, "apiKey": "{env:" + computerKeyVar + "}"}
+			out = append(out, computerKeyVar+"="+at.key)
+		}
 		section(inline, "provider")[localProvider] = map[string]any{
-			"npm": "@ai-sdk/openai-compatible", "name": "Your computer",
-			"options": map[string]any{"baseURL": p.Local.URL}, "models": models,
+			"npm": "@ai-sdk/openai-compatible", "name": name, "options": options, "models": models,
 		}
 	}
 	if p.Helper != nil {
@@ -540,5 +566,9 @@ func sameModels(a, b Prefs) bool {
 	if a.NoGPU != b.NoGPU || !reflect.DeepEqual(a.Helper, b.Helper) || (a.Local == nil) != (b.Local == nil) {
 		return false
 	}
-	return a.Local == nil || a.Local.URL == b.Local.URL && slices.Equal(a.Local.Models, b.Local.Models)
+	return a.Local == nil || sameServer(*a.Local, *b.Local)
+}
+
+func sameServer(a, b Local) bool {
+	return a.URL == b.URL && a.Computer == b.Computer && a.ComputerName == b.ComputerName && slices.Equal(a.Models, b.Models)
 }

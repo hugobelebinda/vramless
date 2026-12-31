@@ -164,7 +164,7 @@
     const own = m => VR.ownModel(S.setup, m), bed = m => VR.bedrockOf(S.setup, m), front = m => m.providerID === "vramless" && S.setup && S.setup.frontier.find(f => f.served === m.id || f.id === m.id), none = () => null;
     return [...g.vramless.map(option("Vramless", m => (own(m) || {}).family || (bed(m) || front(m) || {}).name,
       m => own(m) ? "Your GPU" : bed(m) ? "Amazon Bedrock, on your AWS bill" + (bed(m).ready ? "" : ". Needs a request to AWS") : "Frontier model", m => (own(m) || {}).brand)),
-    ...g.computer.map(option("Your computer", none, () => "Your own hardware: your code stays there", none)),
+    ...g.computer.map(option(VR.localPlace(S) || "Your computer", none, () => VR.localPlace(S) ? "Your own hardware, on your other computer" : "Your own hardware: your code stays there", none)),
     ...g.accounts.flatMap(a => {
       const { main, more } = VR.mainModels(a.models, chosen), all = S.allOf[a.id], head = { groupLogo: a.logo || a.id, groupNote: "Your code goes to " + a.maker };
       return [...(all ? a.models : main).map(m => ({ ...option(a.name, none, () => VR.paidBy(S, m), none)(m), ...head })),

@@ -2,7 +2,12 @@
 
 # Work on another computer
 
-The [desktop app](desktop.md) can show the projects of another of your computers: the window is on your laptop, and the agents, the terminal, git and your local models are on the desktop at home.
+The [desktop app](desktop.md) can use another of your computers in two ways:
+
+| | On your laptop | On the desktop at home |
+|---|---|---|
+| **Use only its model** | Your projects, the agents, git and the terminal | The model |
+| **Work there** | The window | Everything else: its projects, the agents, the terminal, git and the models |
 
 Install Vramless on both, in the same version.
 
@@ -12,6 +17,18 @@ Install Vramless on both, in the same version.
 2. **On the other one,** open **Settings**, find **Other computers** and press **Connect** next to **Use another computer**. Enter the address and the code. macOS may ask whether Vramless may find devices on your network: allow it.
 
 The code works once, for ten minutes. The two computers then know each other, and you don't need a code again.
+
+The app then asks what you want: **Use its model** or **Open**. To change your mind later, open **Settings**, find the computer under **Other computers** and press **Use**.
+
+## Use only its model
+
+Start your model server on the desktop. Its Vramless finds it, and your laptop's asks for it: there is no address to enter and no port to open for the model. It shows up in the model menu under the desktop's name, and as a helper's model if you [use helpers](own-models.md#let-one-model-lead-and-another-work).
+
+- **Your code** stays on the laptop. What the agent sends to the model goes to the desktop, encrypted, and no further.
+- **When the desktop is off,** the task says so. Choose another model, or turn it on and send your message again.
+- **Another model or context there?** The laptop notices when you come back to its window.
+
+## Work there
 
 The name at the top of the sidebar switches between your computers. Each has its own projects, tasks, accounts and settings.
 

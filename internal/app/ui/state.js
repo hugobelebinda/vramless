@@ -128,6 +128,8 @@ VR.bootFill = (was, b) => {
 
 // The person has a model that needs nothing in AWS: on their own hardware, or of an AI account.
 VR.hasOther = S => !!S.prefs.local || (S.accounts || []).some(a => a.using.length > 0);
+// The other computer that their own model runs on (D84), if it isn't this one.
+VR.localPlace = S => ((S.prefs || {}).local || {}).computer_name || "";
 // They work without their GPU (D75): what is set up in AWS waits, and its models can't answer.
 const without = state => !!(state.prefs && state.prefs.no_gpu), gone = (state, m) => without(state) && !!m && m.providerID === "vramless";
 VR.withoutGpu = models => models.filter(m => m.providerID !== "vramless");
@@ -689,7 +691,7 @@ VR.whoAnswered = (state, t, m) => {
   if (!x) return null;
   if (x.providerID !== "vramless") {
     const b = VR.bedrockOf(s, x), known = state.models.find(k => same(k, x));
-    return { name: b ? b.name : (known && known.name) || x.id, logo: VR.brand(x.id) || VR.brand(known && known.name), why: x.providerID === BEDROCK ? "On Amazon Bedrock" : x.providerID === "opencode" ? "Hosted by opencode" : x.providerID === LOCAL ? "On your computer" : VR.accountOf(x) ? VR.paidBy(state, x) : "Through " + x.providerID };
+    return { name: b ? b.name : (known && known.name) || x.id, logo: VR.brand(x.id) || VR.brand(known && known.name), why: x.providerID === BEDROCK ? "On Amazon Bedrock" : x.providerID === "opencode" ? "Hosted by opencode" : x.providerID === LOCAL ? "On " + (VR.localPlace(state) || "your computer") : VR.accountOf(x) ? VR.paidBy(state, x) : "Through " + x.providerID };
   }
   const own = VR.ownModel(s, x), { created = 0, completed = 0 } = m.time || {};
   // A message starts with its request, and ends after its commands: the request nearest to its start is its own.

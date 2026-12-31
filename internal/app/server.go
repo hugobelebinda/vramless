@@ -32,6 +32,7 @@ type serverConfig struct {
 	HostPort   string // "127.0.0.1:<port>": the only Host and Origin allowed
 	Key        string // the one-time key in the window's URL
 	Session    string // the value of the cookie the key buys
+	ModelKey   string // opencode's, for the model of another computer; empty: none
 	OcURL      string // opencode's base URL, http://127.0.0.1:<port>
 	OcPassword string // opencode's HTTP Basic password
 	PrefsDir   string // ~/.vramless, where app.json lives
@@ -70,6 +71,7 @@ type server struct {
 	hostPort   string
 	key        string
 	session    string
+	modelKey   string
 	cookieName string
 	proxy      *ocProxy
 	prefs      *prefsStore
@@ -134,6 +136,7 @@ func newServer(c serverConfig) *server {
 		hostPort:   c.HostPort,
 		key:        c.Key,
 		session:    c.Session,
+		modelKey:   c.ModelKey,
 		cookieName: "vramless_app_" + port,
 		proxy:      newOcProxy(c.OcURL, c.OcPassword, c.Log),
 		prefs:      newPrefsStore(filepath.Join(c.PrefsDir, "app.json")),
@@ -234,6 +237,10 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.Method == http.MethodGet && r.URL.Path == "/running" { // before the key is sent here
 		_, _ = io.WriteString(w, runningProof(s.key, r.URL.Query().Get("ask")))
+		return
+	}
+	if strings.HasPrefix(r.URL.Path, modelPath+"/") { // opencode's, with a key of its own
+		s.modelHandler(w, r)
 		return
 	}
 	if !s.hasCookie(r) {

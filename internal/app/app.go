@@ -187,6 +187,10 @@ func Run(ctx context.Context, o Options) error {
 	if err != nil {
 		return fmt.Errorf("app: session: %w", err)
 	}
+	modelKey, err := randomHex(32)
+	if err != nil {
+		return fmt.Errorf("app: model key: %w", err)
+	}
 	uiFS, err := fs.Sub(uiAssets, "ui")
 	if err != nil {
 		return fmt.Errorf("app: interface: %w", err)
@@ -212,11 +216,13 @@ func Run(ctx context.Context, o Options) error {
 	defer me.forget(o.Dir)
 	prefs := newPrefsStore(filepath.Join(o.Dir, "app.json"))
 	environ := func(ctx context.Context) []string {
-		p, _, err := prefs.follow(ctx) // the model server may run with another context by now
+		// The model server may run with another context by now. One on another computer
+		// is asked later: that computer may be off, and opencode can start meanwhile.
+		p, _, err := prefs.follow(ctx, nil)
 		if err != nil {
 			return o.Environ(ctx) // the interface says what is wrong with the file
 		}
-		return withModels(o.Environ(ctx), p)
+		return withModels(o.Environ(ctx), p, door{url: "http://" + hostPort + modelPath, key: modelKey})
 	}
 	opencode := &keeper{find: o.FindOpencode, install: o.Install, environ: environ, log: o.Logger}
 	var handler *server
@@ -226,6 +232,7 @@ func Run(ctx context.Context, o Options) error {
 		HostPort:   hostPort,
 		Key:        key,
 		Session:    session,
+		ModelKey:   modelKey,
 		PrefsDir:   o.Dir,
 		GPU:        o.GPU,
 		Version:    o.Version,
