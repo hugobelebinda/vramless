@@ -15,17 +15,35 @@
     if (VR.ocReady()) try { S.accounts = await api.accounts(); } catch (e) { error = e.message; }
     asking = null;
     S.accountsError = error;
+    if (VR.hasOpenRouter(S)) VR.loadOpenRouter();
+    if (VR.hasClaudePlan(S)) VR.loadPlans();
     if (error && ["welcome", "settings"].includes(S.view)) setTimeout(VR.loadAccounts, 1500);
     VR.set({});
   })();
   const nowOf = id => (S.accounts || []).find(a => a.id === id) || null;
+
+  // The models offered on OpenRouter, with what they cost now.
+  let pricing = null;
+  VR.loadOpenRouter = () => pricing = pricing || (async () => {
+    try { S.openRouter = await api.openRouterModels(); S.models = VR.privateOnly(S, S.models); } catch { /* asked again */ }
+    pricing = null;
+    VR.set({});
+  })();
+  // How much of the person's Claude plan is used. Claude Code is asked, which takes a moment.
+  VR.hasClaudePlan = state => (state.accounts || []).some(a => a.id === "claude" && a.using.includes("plan"));
+  let planning = null;
+  VR.loadPlans = fresh => planning = planning || (async () => {
+    try { S.plans = await api.plans(fresh); } catch { /* what is known stays */ }
+    planning = null;
+    VR.set({});
+  })();
 
   // ---- the accounts
   // The makers' own programs, which keep the sign-in of a plan.
   const PROGRAMS = { claude: { name: "Claude Code", needs: "claude", runs: "Vramless uses it through opencode" }, google: { name: "Antigravity", needs: "antigravity", runs: "It runs your tasks with Google's models" } };
   const status = (a, now) => {
     const how = now.using.map(u => ({ plan: `Your ${a.plan}`, key: "Your API key", env: "A key in your environment" })[u]);
-    return how.length ? `${how.join(" and ")}. Your code goes to ${a.maker}` : a.plan ? `With your ${a.plan}` + (now.ways.includes("key") ? " or an API key" : "") : "With an API key";
+    return how.length ? `${how.join(" and ")}. Your code goes to ${a.to || a.maker}` : a.plan ? `With your ${a.plan}` + (now.ways.includes("key") ? " or an API key" : "") : "With an API key";
   };
   function accountRow(a) {
     const now = nowOf(a.id) || { using: [], ways: [] }, on = now.using.length > 0, own = now.using.some(u => u !== "env");
@@ -33,14 +51,17 @@
       on ? own && h("button", { class: "btn plain", "aria-label": "Disconnect " + a.name, onclick: () => VR.openDialog("dropAccount", { id: a.id }) }, "Disconnect")
         : h("button", { class: "btn", "aria-label": "Connect " + a.name, onclick: () => VR.connectAccount(a.id) }, "Connect"));
   }
-  VR.accountRows = () => {
-    if (!S.accounts) {
-      const p = VR.program("opencode") || {};
-      return ["missing", "failed"].includes(p.state) ? h("div", { class: "kv" }, h("div", { class: "grow" }, "Accounts need opencode", h("div", { class: "sub" }, "It signs in to them, and runs your tasks")), h("button", { class: "btn", onclick: () => VR.openDialog("opencode") }, "Install"))
-        : h("div", { class: "kv" }, h("span", { class: "row faint" }, spinner(), S.accountsError || "Asking opencode"));
-    }
-    const main = a => !!a.plan, on = a => (nowOf(a.id) || { using: [] }).using.length > 0, more = VR.ACCOUNTS.filter(a => !main(a) && !on(a));
-    return [VR.ACCOUNTS.filter(a => main(a) || on(a)).map(accountRow),
+  // Stands for the accounts until opencode has said which there are.
+  VR.accountsWait = () => {
+    const p = VR.program("opencode") || {};
+    return ["missing", "failed"].includes(p.state) ? h("div", { class: "kv" }, h("div", { class: "grow" }, "Accounts need opencode", h("div", { class: "sub" }, "It signs in to them, and runs your tasks")), h("button", { class: "btn", onclick: () => VR.openDialog("opencode") }, "Install"))
+      : h("div", { class: "kv" }, h("span", { class: "row faint" }, spinner(), S.accountsError || "Asking opencode"));
+  };
+  // but: an account that has its own place on the screen.
+  VR.accountRows = but => {
+    if (!S.accounts) return VR.accountsWait();
+    const main = a => !!a.plan || a.id === "openrouter", on = a => (nowOf(a.id) || { using: [] }).using.length > 0, all = VR.ACCOUNTS.filter(a => a.id !== but), more = all.filter(a => !main(a) && !on(a));
+    return [all.filter(a => main(a) || on(a)).map(accountRow),
       more.length > 0 && h("div", { class: "kv" }, h("div", { class: "grow" }, "Another service", h("div", { class: "sub" }, "With an API key")),
         VR.menu({ key: "account-more", label: "Another service", text: "Choose", value: null, options: more.map(a => ({ id: a.id, name: a.name, logo: a.id })), pick: VR.connectAccount }))];
   };
@@ -54,6 +75,7 @@
     if (now.state === "done" && a) {
       S.accountLogin = { state: "idle" };
       VR.closeDialog("account");
+      S.orKey = "";
       await VR.loadAccounts();
       VR.toast(`${a.name} is connected`);
       if (!(await VR.awaitModels(a.has)) && S.project) VR.toast(`${a.name}'s models aren't here yet. Open the app again if they stay away.`);
@@ -67,6 +89,13 @@
     S.accountLogin = { id: request.id, state: "working" };
     put({ error: null });
     try { S.accountLogin = await api.accountConnect(request); } catch (e) { S.accountLogin = { state: "idle" }; return put({ error: e.message }); }
+    poll();
+  };
+  // A key pasted into a screen itself, without the pop-up.
+  VR.connectKey = async (id, key) => {
+    S.accountLogin = { id, state: "working" };
+    VR.set({});
+    try { S.accountLogin = await api.accountConnect({ id, how: "key", key }); } catch (e) { S.accountLogin = { id, state: "failed", error: e.message }; return VR.set({}); }
     poll();
   };
   VR.connectAccount = id => {
@@ -89,7 +118,7 @@
       const go = () => connect({ id: a.id, how: "key", key: d.key.trim() });
       return { icon, title: `Connect ${a.name} with an API key`, body: [say(`${a.maker} bills what you use. opencode keeps the key on ${(VR.hostNow(S) || { name: "this computer" }).name}, and Vramless doesn't.`),
         h("label", { class: "ask-for" }, "API key", h("input", { class: "field", type: "password", autocomplete: "off", spellcheck: "false", "data-key": "account-key", value: d.key, oninput: e => put({ key: e.target.value }), onkeydown: e => { if (e.key === "Enter" && d.key.trim()) go(); } })),
-        h("p", { class: "or" }, h("button", { class: "link", onclick: () => VR.openPage(a.keys) }, `Get a key from ${a.maker}`)), canada, wrong(error), swap],
+        h("p", { class: "or" }, h("button", { class: "link", onclick: () => VR.openPage(a.keys) }, `Get a key from ${a.maker}`)), a.id === "openrouter" && note("Vramless only uses providers that keep nothing and don't train on your code."), canada, wrong(error), swap],
       actions: [cancel, button("Connect", go, true, !d.key.trim())] };
     }
     const theirs = a.id === "google" && h("p", { class: "note" }, "Google may use what you send to improve its products, and people there may read it. ", h("button", { class: "link", onclick: () => VR.openPage("https://antigravity.google/terms") }, "Google's terms"));
@@ -107,8 +136,8 @@
         VR.closeDialog("dropAccount");
         const left = S.models.filter(m => !a.has.includes(m.providerID)), gone = m => m && a.has.includes(m.providerID) ? null : m;
         S.models = left;
-        const p = S.prefs, patch = { model: gone(p.model), plan: gone(p.plan), helper: gone(p.helper) };
-        if (patch.model !== p.model || patch.plan !== p.plan || patch.helper !== p.helper) await VR.setPref(patch);
+        const p = S.prefs, patch = { model: gone(p.model), plan: gone(p.plan), helper: gone(p.helper), backup: gone(p.backup) };
+        if (patch.model !== p.model || patch.plan !== p.plan || patch.helper !== p.helper || patch.backup !== p.backup) await VR.setPref(patch);
         VR.loadAccounts();
       }, true, d.busy)] };
   };

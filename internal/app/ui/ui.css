@@ -266,3 +266,14 @@ button.who { max-width: 420px; } button.who:hover, button.who[aria-expanded="tru
 .dialog .list.folders { height: 280px; overflow-y: auto; margin-top: 10px; } .folders .note { padding: 10px 12px; margin: 0; }
 .folder { display: flex; align-items: center; gap: 10px; width: 100%; height: 32px; padding: 0 12px; text-align: left; color: var(--muted); font-size: var(--md); }
 .folder:hover, .folder:focus-visible { color: var(--ink); background: var(--hover); }
+
+/* the four ways of the first run, two by two */
+.hello .ways.four { grid-template-columns: 1fr 1fr; max-width: 640px; }
+@media (max-width: 620px) { .hello .ways.four { grid-template-columns: 1fr; } }
+.setup .pick small { color: var(--faint); } .setup .list > .pick + .pick { border-top: 1px solid var(--line); } .setup .pick .num { font-size: var(--sm); white-space: nowrap; }
+
+/* a plan at its limit, and what of the plans is used */
+.ask.out { flex-direction: column; align-items: stretch; } .ask.out > .row { justify-content: flex-end; }
+.plans { margin-bottom: 32px; } .plans h2 { margin-bottom: 8px; } .plans .kv .bar { width: 180px; flex: none; margin: 0; } .plans .share { min-width: 76px; text-align: right; font-size: var(--sm); color: var(--muted); }
+.plans .bar.full i { background: var(--warn); }
+.gpu .l2.plan { display: block; width: 100%; margin-top: 8px; text-align: left; } .gpu .l2.plan:hover { color: var(--muted); } .gpu .l2.plan.high { color: var(--warn); }

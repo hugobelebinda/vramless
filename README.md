@@ -38,6 +38,7 @@ Describe a change, and an agent makes it in its own copy of your project. You ap
 | **A GPU in AWS** | An open model on a private GPU. It wakes when you code, and turns itself off after 15 minutes without a request | An AWS account | [What AWS bills](#what-it-costs) while it's on, and a little storage |
 | **Your own hardware** | The model server that runs on your computer or in your network. The app finds it, with its model and context | Any server with the OpenAI API, such as llama.cpp, Ollama, LM Studio or vLLM | Nothing |
 | **An AI account** | Your Claude, ChatGPT, GitHub Copilot or Google plan, or an API key | An account | The plan you pay for |
+| **OpenRouter** | Models of many companies with one key, on their own or for [when your plan runs out](docs/desktop.md#your-plans) | An OpenRouter key | What you use, per token |
 
 There is no Vramless server, no sign-up and no telemetry.
 
@@ -180,9 +181,10 @@ These are [estimates from AWS prices](bench/results/cost-month-2026-12-23.json) 
 
 - **Your own hardware:** your prompts stay on your computer or your network.
 - **An AI account:** your code goes to the company behind it, and the model menu says so. The sign-in stays on your computer.
+- **OpenRouter in the app:** your code goes to OpenRouter and the model's provider. Every request asks for providers that keep nothing and don't train on it, and fails rather than go elsewhere.
 - **A GPU in AWS:** prompts to it go only to your AWS account. One port is open, to your address alone, and there is no SSH.
 - **You choose the frontier model's provider.** Bedrock runs under your AWS account and doesn't train on your prompts. OpenRouter and your own API are options, and `--fallback off` uses none.
-- **Keys for AWS and frontier models never go in files.** They live in AWS Systems Manager.
+- **Keys for AWS and your stack's frontier models never go in files.** They live in AWS Systems Manager. A key you connect in the app, such as OpenRouter's, is kept by opencode on your computer.
 - **You can see and delete all of it.** Every AWS resource is tagged, and **Delete everything** in the app's settings removes them.
 
 By default, frontier models process requests in the US. If your data has to stay in Canada, read [Regions](docs/regions.md#when-data-has-to-stay-in-canada). Vramless holds no certification of its own; the [privacy page](https://vramless.com/privacy/) says exactly what is and isn't covered.

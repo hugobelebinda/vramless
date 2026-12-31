@@ -177,6 +177,22 @@
         h("button", { class: "btn primary", onclick: () => VR.reply(t, req, "once") }, "Allow")));
   }
 
+  // ---- a plan ran out (D89): above the box, what the task can do now.
+  function limit(t) {
+    const stop = VR.planStop(S, t);
+    if (!stop) return null;
+    const plan = stop.account.plan, who = plan.replace(/ (plan|account)$/, ""), or = VR.hasOpenRouter(S), next = or && VR.backupModel(S);
+    const resets = stop.resets ? `It resets ${VR.atTime(stop.resets)}. ` : "";
+    return h("div", { class: "ask out", role: "group", "aria-label": "Plan limit" },
+      h("b", {}, `Your ${plan} reached its limit`),
+      h("span", { class: "muted" }, resets + (or ? "The task can go on now with a model on OpenRouter, which bills what you use." : "With OpenRouter the task can go on now, on a model that bills what you use.")),
+      h("div", { class: "row wrap" },
+        h("button", { class: "btn plain", onclick: () => VR.set({ waited: { ...S.waited, [t.id]: stop.reply } }) }, `Wait for ${who}`),
+        or ? [h("button", { class: "btn", onclick: () => VR.set({ menu: "model" }) }, "Choose another model"),
+          next && h("button", { class: "btn primary", onclick: () => VR.goOnWith(t, next) }, `Go on with ${VR.modelName(next)}`)]
+          : h("button", { class: "btn primary", onclick: () => VR.connectAccount("openrouter") }, "Add OpenRouter")));
+  }
+
   // ---- the message box. Enter sends, Shift+Enter is a new line. While the agent works
   // and the box is empty, the button stops it.
   const idOf = m => m ? m.providerID + "/" + m.id : null;
@@ -189,8 +205,8 @@
       m => own(m) ? "Your GPU" : bed(m) ? "Amazon Bedrock, on your AWS bill" + (bed(m).ready ? "" : ". Needs a request to AWS") : "Frontier model", m => (own(m) || {}).brand)),
     ...g.computer.map(option(VR.localPlace(S) || "Your computer", none, () => VR.localPlace(S) ? "Your own hardware, on your other computer" : "Your own hardware: your code stays there", none)),
     ...g.accounts.flatMap(a => {
-      const { main, more } = VR.mainModels(a.models, chosen), all = S.allOf[a.id], head = { groupLogo: a.logo || a.id, groupNote: "Your code goes to " + a.maker };
-      return [...(all ? a.models : main).map(m => ({ ...option(a.name, none, () => VR.paidBy(S, m), none)(m), ...head })),
+      const { main, more } = VR.mainModels(a.models, chosen, VR.picksOf(S, a.id)), all = S.allOf[a.id], head = { groupLogo: a.logo || a.id, groupNote: "Your code goes to " + (a.to || a.maker) };
+      return [...(all ? a.models : main).map(m => ({ ...option(a.name, none, () => VR.priceOf(S, m) || VR.paidBy(S, m), none)(m), ...head })),
         more > 0 && !all && { id: "all:" + a.id, group: a.name, name: `Show all ${a.models.length}`, stay: true }].filter(Boolean);
     }),
     ...g.opencode.map(option("opencode", none, m => m.providerID === "opencode" ? "Hosted by opencode: your code leaves this computer" : (m.providerName || m.providerID) + ", from your opencode settings", none))];
@@ -316,7 +332,7 @@
       project: VR.base(VR.projectOf(S, t) || VR.dirOf(t)), title: VR.titleOf(t), mark: VR.prMark(VR.pullOf(S, t)),
       toggle: [VR.statusOf(t) === "idle" && (VR.isSettled(S, t) ? VR.iconBtn("undo", "Take this task up again", () => VR.settle(t, false)) : VR.iconBtn("check", "Settle this task", () => VR.settle(t, true))),
         VR.iconBtn("panel-right", S.panel ? "Hide the panel" : "Show the changes", () => VR.set({ panel: S.panel ? null : "changes", sub: null }), !!S.panel)],
-      body: h("div", { class: "chat", ondrop: drop(t.id) }, glance(t), flow(t), h("div", { class: "dock" }, ask(t),
+      body: h("div", { class: "chat", ondrop: drop(t.id) }, glance(t), flow(t), h("div", { class: "dock" }, limit(t), ask(t),
         box(t, t.id, "Ask for a change", (v, more) => VR.sendPrompt(t, v, more), [
           room(t),
           S.panel && branch && h("span", {}, I("git-branch", 13), h("span", { class: "cut", title: branch }, branch)), h("span", { class: "grow" }),

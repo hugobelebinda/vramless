@@ -359,6 +359,57 @@ test("an account shows the newest of each line first, and the rest on request", 
   assert.equal(VR.mainModels([at("x-preview", 1)]).main.length, 1, "never an empty list");
 });
 
+const orModel = id => ({ providerID: "openrouter", id, name: id, time: { released: 1 } });
+const orState = more => ({ accounts: [{ id: "openrouter", using: ["key"] }, { id: "claude", using: ["plan"] }], prefs: {}, waited: {}, models: [orModel("a/cheap"), orModel("b/big"), orModel("c/other-pro"), orModel("d/kept")],
+  openRouter: { models: [{ id: "a/cheap", in: 0.105, out: 0.4 }, { id: "b/big", in: 4, out: 20 }], private: ["a/cheap", "b/big", "c/other-pro"] }, ...more });
+
+test("OpenRouter: the proposed models first, with their prices, and none that keeps what it is sent", () => {
+  const s = orState(), kept = VR.privateOnly(s, [...s.models, { providerID: "openai", id: "d/kept" }]);
+  same(kept.map(m => m.providerID + "/" + m.id), ["openrouter/a/cheap", "openrouter/b/big", "openrouter/c/other-pro", "openai/d/kept"]);
+  assert.equal(VR.privateOnly(orState({ openRouter: { models: [], private: [] } }), s.models).length, 4, "without the list nothing is hidden");
+  const { main, more } = VR.mainModels(s.models, null, VR.picksOf(s, "openrouter"));
+  same(main.map(m => m.id), ["a/cheap", "b/big"]);
+  assert.equal(more, 2);
+  same([VR.priceOf(s, orModel("a/cheap")), VR.priceOf(s, orModel("c/other-pro"))], ["$0.105 / $0.40 per 1M tokens", null]);
+  same(VR.backupModel(s), { providerID: "openrouter", id: "a/cheap" });
+  same(VR.backupModel({ ...s, prefs: { backup: { providerID: "openrouter", id: "b/big" } } }), { providerID: "openrouter", id: "b/big" });
+  same(VR.backupModel({ ...s, prefs: { backup: { providerID: "openrouter", id: "gone" } } }), { providerID: "openrouter", id: "a/cheap" });
+  assert.equal(VR.backupModel({ ...s, models: [] }), null);
+  assert.equal(VR.brand("openrouter"), "openrouter");
+  assert.notEqual(VR.brand("openrouter/auto"), "openrouter", "a model of it has its maker's logo, or none");
+});
+
+test("a plan at its limit: which task stopped, and when the plan is back", () => {
+  const now = Date.UTC(2026, 11, 31, 12), claude = { providerID: "claude-agent", id: "claude-opus-5-5" };
+  const quota = more => ({ type: "provider.quota", message: "usage limit", ...more });
+  const task = (error, more) => ({ id: "ses_1", model: claude, running: false, asks: [], msgs: [{ kind: "user", id: "u1" }, { kind: "assistant", id: "a1", model: claude, error, time: { completed: now - 1000 } }], ...more });
+  const s = orState({ plans: null }), stop = (t, st = s) => VR.planStop(st, t, now);
+  const hour = stop(task(quota({ retryAfterMs: 3600000 })));
+  assert.equal(hour.account.id, "claude");
+  assert.equal(hour.resets, now - 1000 + 3600000);
+  assert.equal(stop(task(quota({ response: { body: "{\"error\":{\"resets_in_seconds\":9000}}" } }))).resets, now - 1000 + 9000000);
+  assert.equal(stop(task(quota())).resets, null, "it may not say");
+  const week = new Date(now + 3 * 86400000).toISOString();
+  assert.equal(stop(task(quota({ retryAfterMs: 1000 * 60 })), { ...s, plans: { claude: { limits: [{ id: "week", used: 100, resets: week }, { id: "session", used: 40, resets: week }] } } }).resets, Date.parse(week), "Claude Code knows it better");
+  assert.equal(stop(task(quota({ retryAfterMs: 500 }))), null, "it is back already");
+  assert.equal(stop(task({ type: "provider.rate-limit" })), null, "busy isn't used up");
+  assert.equal(stop(task(quota(), { running: true })), null);
+  assert.equal(stop(task(quota(), { id: "agy_1" })), null, "Antigravity's tasks can't move");
+  assert.equal(stop(task(quota(), { model: { providerID: "openrouter", id: "a/cheap" } })), null, "they chose another model already");
+  const keyed = { providerID: "anthropic", id: "claude-opus-5-5" }, withKey = { ...task(quota(), { model: keyed }), msgs: [{ kind: "assistant", id: "a1", model: keyed, error: quota() }] };
+  assert.equal(stop(withKey, { ...s, accounts: [{ id: "claude", using: ["key"] }] }), null, "a key has no plan to wait for");
+  assert.equal(stop(task(quota()), { ...s, waited: { ses_1: "a1" } }), null, "they wait");
+  assert.equal(stop({ ...task(null), msgs: [{ kind: "user", id: "u2" }], error: null }), null, "they wrote again");
+  assert.equal(stop({ ...task(null), msgs: [{ kind: "user", id: "u2" }], error: quota() }).reply, "");
+});
+
+test("a time says its day when it isn't today", () => {
+  const now = new Date(2026, 11, 31, 12).getTime();
+  assert.match(VR.atTime(new Date(2026, 11, 31, 16).getTime(), now), /^at 4:00\sPM$/);
+  assert.match(VR.atTime(new Date(2027, 0, 2, 9).getTime(), now), /^Saturday at 9:00\sAM$/);
+  assert.match(VR.atTime(new Date(2027, 0, 9, 9).getTime(), now), /^Jan 9 at 9:00\sAM$/);
+});
+
 test("a place is the best scored type, then the cheapest", () => {
   const scores = { types: { g6: { r: { score: 9, price: 2 } }, gr6: { r: { score: 9, price: 1 } } } };
   assert.equal(VR.place(scores, setup.models[0], "r").type, "gr6");
@@ -453,7 +504,9 @@ test("the first run: who gets it, its steps, and what each still needs", () => {
   assert.ok(!VR.isNew({ ...S, setup: { configured: false, deployed: true } }));
   assert.ok(!VR.isNew({ ...S, projects: ["/shop"] }));
   const steps = s => { const out = []; for (let at = s.guide; at; at = VR.nextStep({ ...s, guide: at })) out.push(at); return out.join(" "); };
-  for (const way of ["account", "local"]) assert.equal(steps({ ...S, way }), "hello tools models github", "no word of AWS");
+  assert.equal(steps({ ...S, way: "account" }), "hello tools models openrouter github", "no word of AWS");
+  assert.equal(steps({ ...S, way: "openrouter" }), "hello tools openrouter github");
+  assert.equal(steps({ ...S, way: "local" }), "hello tools models github");
   assert.equal(steps({ ...S, way: "aws", account: { account: "9012" } }), "hello tools aws github gpu");
   assert.equal(steps({ ...S, way: "aws" }), "hello tools aws github", "a GPU needs an AWS account");
   const p = (name, state) => ({ name, state }), done = (id, x) => VR.stepDone({ ...S, ...x }, id);
@@ -464,6 +517,8 @@ test("the first run: who gets it, its steps, and what each still needs", () => {
   same(VR.toolsOf([p("git", "missing"), p("opencode", "ready")]).map(x => x.name), ["opencode", "git"]);
   assert.ok(!done("aws") && !done("aws", { account: { account: "", problem: "x" } }) && done("aws", { account: { account: "9012" } }));
   assert.ok(!done("models") && !done("models", { accounts: [{ using: [] }] }) && done("models", { accounts: [{ using: ["plan"] }] }) && done("models", { prefs: { local: { url: "x", models: [] } } }));
+  const or = { accounts: [{ id: "openrouter", using: ["key"] }] };
+  assert.ok(!done("openrouter") && done("openrouter", or) && !done("models", or), "OpenRouter has a step of its own");
   assert.ok(!done("github") && !done("github", { github: { sign_in: true } }) && !done("github", { github: { problem: "offline" } }) && done("github", { github: { repos: [] } }));
 });
 

@@ -65,6 +65,8 @@ type serverConfig struct {
 	Run        runFunc                                                                         // nil: runProgram
 	Follow     func(ctx context.Context, line func(string), name string, args ...string) error // nil: followProgram
 	Has        func(ctx context.Context, name string) bool                                     // nil: hasProgram
+	AskClaude  func(ctx context.Context, dir string) ([]byte, error)                           // nil: askClaude
+	OpenRouter string                                                                          // its site; empty: openrouter.DefaultSite
 }
 
 type server struct {
@@ -123,6 +125,11 @@ type server struct {
 	opening    sync.Mutex
 	agy        *antigravity.Agent
 	freshening sync.Mutex // one look at Antigravity's models at a time
+	askClaude  func(ctx context.Context, dir string) ([]byte, error)
+	plans      plansCache
+
+	openRouterSite string
+	orModels       openRouterCache
 }
 
 func newServer(c serverConfig) *server {
@@ -186,6 +193,10 @@ func newServer(c serverConfig) *server {
 	if s.reveal == nil {
 		s.reveal = reveal
 	}
+	s.openRouterSite = c.OpenRouter
+	if s.askClaude = c.AskClaude; s.askClaude == nil {
+		s.askClaude = askClaude
+	}
 	if s.follow == nil {
 		s.follow = followProgram
 	}
@@ -237,6 +248,10 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.Method == http.MethodGet && r.URL.Path == "/running" { // before the key is sent here
 		_, _ = io.WriteString(w, runningProof(s.key, r.URL.Query().Get("ask")))
+		return
+	}
+	if strings.HasPrefix(r.URL.Path, openRouterPath+"/") { // opencode's too
+		s.openRouterRelay(w, r)
 		return
 	}
 	if strings.HasPrefix(r.URL.Path, modelPath+"/") { // opencode's, with a key of its own
@@ -339,6 +354,8 @@ func (s *server) appRoutes() map[string]appRoute {
 		"/api/app/aws/page":            {s.awsPageHandler, post},
 		"/api/app/aws/role":            {s.awsRoleHandler, post},
 		"/api/app/openrouter":          {s.openRouterHandler, post},
+		"/api/app/openrouter/models":   {s.openRouterModelsHandler, get},
+		"/api/app/plans":               {s.plansHandler, get},
 		"/api/app/setup/remove":        {s.removeHandler, post},
 		"/api/app/erase":               {s.eraseHandler, post},
 		"/api/app/github/connect":      {s.ghConnectHandler, flow},
@@ -487,6 +504,7 @@ func (s *server) prefsHandler(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 			return
 		}
+		saved.OpenRouter = before.OpenRouter // the server's own note, never the window's
 		if err := s.prefs.set(saved); err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 			return
