@@ -136,9 +136,10 @@
       n > 0 && h("button", { class: "line", title: n === 1 ? "1 file changed. Show it" : n + " files changed. Show them", onclick: () => VR.set({ panel: "changes" }) }, I("file-diff", 14), h("span", {}, "Changes"), h("span", { class: "grow cut faint" }, VR.against(S, t)), VR.delta(...total(S.changes))),
       agents.length > 0 && h("div", { class: "agents" },
         h("button", { class: "line top", title: "Show the subagents", onclick: VR.openAgents }, I("agents", 14), h("span", { class: "grow" }, "Subagents"), h("span", { class: "faint num" }, busy ? `${busy} working` : agents.length)),
-        agents.slice(0, AGENTS).map(a => h("button", { class: "line one", title: `${a.name}: ${doing(a)}`, onclick: () => show(a) }, mark(a), h("span", { class: "grow cut" }, a.name))),
+        agents.slice(0, AGENTS).map(a => h("button", { class: "line one", title: `${a.name}: ${doing(a)}`, onclick: () => show(a) }, mark(a), h("span", { class: "grow cut" }, a.name), on(t, a))),
         agents.length > AGENTS && h("button", { class: "line one faint", title: "Show all of them", onclick: VR.openAgents }, h("span", { style: "width:13px" }), `${agents.length - AGENTS} more`)));
   }
+  const on = (t, a) => { const m = VR.otherModel(S, t, a); return m && h("span", { class: "on-model cut" }, VR.modelName(m)); };
   // How a subagent stands: in a word, and as a sign.
   const doing = a => a.asks ? "needs your approval" : { running: "working", done: "done", failed: "didn't finish" }[a.state];
   const mark = a => a.state === "running" ? h("span", { class: "spin" }) : h("span", { class: a.state === "done" ? "good" : "bad" }, I(a.state === "done" ? "check" : "x", 13));
@@ -147,7 +148,7 @@
   function agentsPanel(t) {
     const all = VR.agentsOf(S, t), sub = S.sub;
     if (!sub) return h("div", { class: "in", "data-scroll": "panel-agents" }, !all.length ? note("This task has no subagents.") : h("div", { class: "agent-list" }, all.map(a =>
-      h("button", { class: "agent-row", disabled: !a.child, title: a.name, onclick: () => VR.openAgent(t, a) }, mark(a), h("span", { class: "grow cut" }, a.name), h("span", { class: a.asks ? "ask-tag" : "faint" }, a.asks ? "Approve" : doing(a)[0].toUpperCase() + doing(a).slice(1)), I("chevron-right", 13)))));
+      h("button", { class: "agent-row", disabled: !a.child, title: a.name, onclick: () => VR.openAgent(t, a) }, mark(a), h("span", { class: "grow cut" }, a.name), on(t, a), h("span", { class: a.asks ? "ask-tag" : "faint" }, a.asks ? "Approve" : doing(a)[0].toUpperCase() + doing(a).slice(1)), I("chevron-right", 13)))));
     // One of a subagent's own isn't in the task's list: its session says how it stands.
     const a = all.find(x => x.child === sub.id) || { state: sub.running ? "running" : (sub.msgs[sub.msgs.length - 1] || {}).error ? "failed" : "done", asks: t.asks.some(r => r.sessionID === sub.id) };
     const begun = sub.msgs.length > 0;

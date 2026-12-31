@@ -1035,6 +1035,23 @@ Why Vramless is built the way it is: each decision, the reason, and what was tur
 
 **Turned down.** Writing to a subagent: its task gives it its work, and would not know what else it was told. A bin on tasks that aren't settled: one slip would cost work that goes on.
 
+## D87: `/delegate`, a skill that comes with the app
+
+**Decision.** (2026-12-31) The app brings a skill named `delegate`. With `/delegate` in a message, the task's model plans the work, gives the pieces to helpers (D69), reads what they changed, runs the checks itself, and sends back what is wrong.
+
+**Why.** With a model named for Helpers, the task's model decides alone when to use one, and nothing says how to lead it. A strong model that leads and a smaller one on the person's own hardware that writes is what Helpers are for. How to do that well takes a page of instructions that nobody should have to write first.
+
+- **It names no model.** It says `helper`, and the person chooses in the settings what that is: a model on their own hardware, their GPU in AWS, or one of an account.
+- **It is only used when asked for.** The skill's description says so. Without `/delegate` a task works as before.
+- **A model for Helpers has to be chosen.** Without one the app asks for it, and the message waits in its box. Otherwise the helpers would run on the task's own model, which is the opposite of what the person asked for.
+- **It isn't among the person's files.** It is in `~/.vramless/skills`, written again at each start, and opencode in the terminal doesn't have it. The Skills page lists it under "From Vramless".
+- **One of the person's with that name goes first.** opencode would take the app's instead of theirs, so the app doesn't offer its own then.
+- **The helpers' model is shown** next to each of them when it isn't the task's.
+
+**Known limits.** Antigravity's tasks have no helpers. A person whose opencode settings are given with comments in `OPENCODE_CONFIG_CONTENT` gets neither Helpers nor this skill. Whether it saves some of a subscription's limit isn't measured, so nothing says that it does.
+
+**Turned down.** Instructions in every task: they would cost context where nobody delegates. A mode next to Build and Plan: a third button for something that a word in the message does. A copy in `~/.agents/skills`: it would show up in other agents, which have no helpers.
+
 ---
 
 ## Research behind the decisions

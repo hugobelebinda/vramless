@@ -133,6 +133,9 @@
     actions: [h("button", { class: "btn plain", disabled: d.busy, onclick: () => VR.closeDialog() }, "No"), h("button", { class: "btn danger", disabled: d.busy || busy, onclick: go }, d.busy && h("span", { class: "spin" }), d.busy ? "Deleting" : "Yes, delete everything")] };
   };
 
+  VR.helperLine = () => { const at = S.prefs.helper;
+    return line("Helpers", at ? "A task's model hands them well-defined work, and checks it. Ask for it with /delegate" : "Name a model to let a strong one lead and another do the work", VR.menu({ key: "helper", label: "Helpers", value: at ? at.providerID + "/" + at.id : "", text: at ? VR.modelName(at) : "None",
+      options: [{ id: "", name: "None", sub: "The task's model does everything" }, ...VR.modelOptions(at, false)], pick: v => v ? VR.pickModel(m => VR.setPref({ helper: m }))(v) : VR.setPref({ helper: null }) })); };
   VR.views.settings = () => {
     const s = S.setup, a = S.account, p = S.prefs;
     return { title: VR.hostNow(S) ? "Settings of " + VR.hostNow(S).name : "Settings", body: h("div", { class: "body", "data-scroll": "settings" }, h("div", { class: "page" },
@@ -143,8 +146,7 @@
       sect("Your own hardware", VR.localRow()),
       sect("AWS", awsRows(a, p)),
       sect("Agents",
-        line("Helpers", p.helper ? "A task's model hands them well-defined work, and checks it" : "Name a model to let a strong one lead and another do the work", VR.menu({ key: "helper", label: "Helpers", value: p.helper ? p.helper.providerID + "/" + p.helper.id : "", text: p.helper ? VR.modelName(p.helper) : "None",
-          options: [{ id: "", name: "None", sub: "The task's model does everything" }, ...VR.modelOptions(p.helper, false)], pick: v => v ? VR.pickModel(m => VR.setPref({ helper: m }))(v) : VR.setPref({ helper: null }) })),
+        VR.helperLine(),
         line("Permissions", VR.accessById(p.access).sub, VR.accessMenu(false, p.access || "commands", v => VR.setAccess(null, v))),
         line("Work in a separate copy", "Each new task gets its own git worktree of the latest default branch", VR.switch("Work in a separate copy", !p.inplace, () => VR.setPref({ inplace: !p.inplace }))),
         copiesRow()),

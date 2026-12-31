@@ -164,6 +164,7 @@ button.who { max-width: 420px; } button.who:hover, button.who[aria-expanded="tru
 /* the subagents in the panel: all of them, or what one was given and does */
 .agent-list { padding: 6px 8px; } .agent-row { display: flex; align-items: center; gap: 10px; width: 100%; height: 34px; padding: 0 10px; border-radius: var(--r); text-align: left; color: #c9c9c9; font-size: var(--md); }
 .agent-row:hover:not(:disabled) { color: var(--ink); background: var(--hover); } .agent-row > svg { color: var(--faint); } .agent-row .spin, .agent-top .spin { width: 11px; height: 11px; margin: 0 1px; }
+.on-model { flex: none; max-width: 50%; font-size: var(--sm); color: var(--faint); }
 .agent-row .faint, .agent-top .faint { flex: none; font-size: var(--sm); }
 .agent-top { display: flex; align-items: center; gap: 8px; flex: none; height: 40px; padding: 0 16px 0 8px; border-bottom: 1px solid var(--line); font-size: var(--md); }
 .agent-asks { flex: none; padding: 0 12px 12px; } .agent-asks .ask { margin: 0; flex-wrap: wrap; }

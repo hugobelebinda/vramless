@@ -46,6 +46,7 @@ VR.newState = () => ({
   tasks: {},              // sessionID -> the task
   children: {},           // a subagent's sessionID -> the task it works for
   working: {},            // a subagent's sessionID -> it works right now
+  runsOn: {},             // a subagent's sessionID -> its model; null: opencode doesn't say
   open: null,             // the sessionID on screen
   project: null,          // the folder a new task goes to
   newAgent: "build",      // the agent a new task starts with
@@ -218,11 +219,12 @@ VR.applyEvent = (state, e) => {
   if (e.type.startsWith("permission.")) return applyPermission(state, e.type, d);
   if (!state.tasks[d.sessionID] && e.type === "session.created" && d.parentID) { // a subagent: its questions go to the task on top
     state.children[d.sessionID] = state.children[d.parentID] || d.parentID;
+    if (d.model) state.runsOn[d.sessionID] = d.model;
     return state;
   }
   if (!state.tasks[d.sessionID] && e.type.startsWith("session.execution.")) state.working[d.sessionID] = e.type === "session.execution.started";
   if (e.type === "session.deleted") {
-    for (const of of [state.tasks, state.children, state.working]) delete of[d.sessionID];
+    for (const of of [state.tasks, state.children, state.working, state.runsOn]) delete of[d.sessionID];
     if (state.sub && [state.sub.id, state.sub.top].includes(d.sessionID)) state.sub = null;
     return state;
   }
@@ -393,6 +395,9 @@ VR.atWord = (text, caret) => { const m = text.slice(0, caret).match(/(^|[\s(])@(
 // ---- "/": the skills a message can ask for. The ones that come with opencode are about opencode, and aren't offered.
 VR.slashWord = (text, caret) => { const m = text.slice(0, caret).match(/(^|\s)\/([^\s/]*)$/); return m && { start: caret - m[2].length - 1, query: m[2], kind: "skill" }; };
 VR.ownSkills = list => (list || []).filter(s => !/^skill:/.test(s.path)).sort((a, b) => a.id < b.id ? -1 : 1);
+// The skill of the app's own that leads helpers, if the message asks for it (D87). One of the person's with that name isn't.
+VR.appSkill = (state, s) => VR.within(s.path, state.info && state.info.skills);
+VR.delegates = (state, skills) => (skills || []).some(s => s.skill.id === "delegate" && VR.appSkill(state, s.skill));
 VR.findSkills = (list, query) => {
   const q = query.toLowerCase(), rank = s => s.id.toLowerCase().startsWith(q) ? 0 : (s.id + " " + s.name).toLowerCase().includes(q) ? 1 : 2;
   return list.filter(s => rank(s) < 2).sort((a, b) => rank(a) - rank(b));
@@ -561,6 +566,8 @@ VR.agentsOf = (state, t) => t.msgs.flatMap(m => m.content || []).filter(p => p.t
   const input = p.state.input || {}, child = (p.state.metadata || {}).sessionID, called = ["streaming", "running"].includes(p.state.status);
   return { id: p.id, child: child || null, name: input.description || input.agent || "Subagent", agent: input.agent || "", asks: !!child && t.asks.some(r => r.sessionID === child), state: (called && t.running) || state.working[child] ? "running" : p.state.status === "completed" ? "done" : "failed" };
 }).reverse().filter((a, i, all) => !a.child || all.findIndex(x => x.child === a.child) === i).sort((a, b) => (b.state === "running") - (a.state === "running"));
+// A subagent's model, when it isn't the task's.
+VR.otherModel = (state, t, a) => { const m = state.runsOn[a.child]; return m && !(t.model && t.model.providerID === m.providerID && t.model.id === m.id) ? m : null; };
 // The lines a task's edits changed, when its folder isn't its own.
 VR.editsOf = t => {
   let a = 0, d = 0;
