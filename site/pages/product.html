@@ -38,14 +38,15 @@ path: /product/
 <section class="wrap reveal" id="frontier">
   <div class="section-head">
     <h2>A frontier model, <span class="blue">where you choose.</span></h2>
-    <p>For the gaps while the GPU starts, for opencode's plan agent, or for everything. <code>vramless init</code> asks which, and where it runs.</p>
+    <p>For the gaps while the GPU starts, for opencode's plan agent, or for everything. <code>vramless init</code> asks which, and where it runs. In the app, the AI plan you pay for works too.</p>
   </div>
-  <div class="grid g3">
+  <div class="grid g2">
     <div class="card sel"><div class="kicker">Amazon Bedrock <span class="pill">Default</span></div><h3>In your own account.</h3><p>The same AWS account and the same bill. The default model, Amazon Ergo 1.0, and its backups work on a new account without asking AWS for anything. <a href="/models/#frontier">See every model.</a></p><ul><li>Not trained on, and not shared with the model's maker</li><li>Backups with their own limits take over when a limit is hit</li></ul></div>
+    <div class="card"><div class="kicker">AI subscriptions <span class="pill grey">In the app</span></div><h3>The plan you already pay for.</h3><p>Connect your Claude, ChatGPT, Google or GitHub Copilot plan. Its models are in the menu next to your own, and you don't need an AWS account for them. <a href="https://github.com/momoElbn/vramless/blob/main/docs/own-models.md">See how it works.</a></p><ul><li>One can lead while your own model does the edits</li><li>Your plan's limits and terms apply</li></ul></div>
     <div class="card"><div class="kicker">OpenRouter</div><h3>One key, many models.</h3><p>Sign in with your browser and click Authorize. You pay OpenRouter from prepaid credits, a second bill next to AWS.</p><ul><li>Every request requires zero-retention providers that don't collect data</li><li>Fails rather than going elsewhere</li></ul></div>
     <div class="card"><div class="kicker">Your own API</div><h3>Bring your key.</h3><p>Any OpenAI-compatible endpoint you already pay for. <code>init</code> asks for its URL, model and key, and checks it for free.</p><ul><li>Billed by your provider</li><li>Your provider's terms apply</li></ul></div>
   </div>
-  <p class="source">Keys are stored only in SSM in your AWS account, never in a file, a log or opencode's config. With Bedrock, a new account's limit covers a developer's cold start and then runs out under steady use; a stack lists backups (DeepSeek V3.2, then MiniMax M2.5) that take a refused request at once.</p>
+  <p class="source">The keys for OpenRouter and your own API are stored only in SSM in your AWS account, never in a file, a log or opencode's config. The sign-in to an AI plan stays on your computer, with opencode, Claude Code or Google's Antigravity. With Bedrock, a new account's limit covers a developer's cold start and then runs out under steady use; a stack lists backups (DeepSeek V3.2, then MiniMax M2.5) that take a refused request at once.</p>
 </section>
 
 <section class="wrap reveal">
