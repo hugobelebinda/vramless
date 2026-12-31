@@ -92,6 +92,10 @@ func newPrefsStore(path string) *prefsStore {
 func (s *prefsStore) load() (Prefs, error) {
 	s.mu.Lock() // Windows can't replace a file that is being read
 	defer s.mu.Unlock()
+	return s.read()
+}
+
+func (s *prefsStore) read() (Prefs, error) {
 	data, err := os.ReadFile(s.path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return defaultPrefs(), nil
@@ -205,7 +209,22 @@ func validAccess(access string) bool {
 func (s *prefsStore) set(p Prefs) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.write(p)
+}
 
+// change saves what edit makes of the preferences, if it reports a change. No
+// other change comes in between.
+func (s *prefsStore) change(edit func(*Prefs) bool) (Prefs, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	p, err := s.read()
+	if err != nil || !edit(&p) {
+		return p, err
+	}
+	return p, s.write(p)
+}
+
+func (s *prefsStore) write(p Prefs) error {
 	if data, err := os.ReadFile(s.path); err == nil {
 		if _, perr := parsePrefs(data, s.path); perr != nil {
 			// Broken already: keep it as app.json.broken, never

@@ -88,7 +88,7 @@ await test("the top bar has no Install link, only the Get started button", async
   await ctx.close();
 });
 
-await test("the box under the pointer glows blue and follows it", async () => {
+await test("the box under the pointer is lit, and the light follows it", async () => {
   const ctx = await browser.newContext({ viewport: viewports.desktop });
   const page = await ctx.newPage();
   await page.goto(base + "/product/");
@@ -100,7 +100,7 @@ await test("the box under the pointer glows blue and follows it", async () => {
   await page.mouse.move(box.x + 60, box.y + 50);
   await page.waitForTimeout(500);
   const glow = await card.evaluate((el) => ({ shadow: getComputedStyle(el).boxShadow, spot: getComputedStyle(el, "::after").opacity, mx: el.style.getPropertyValue("--mx") }));
-  assert.match(glow.shadow, /22, 104, 236/, "no blue glow: " + glow.shadow);
+  assert.match(glow.shadow, /255, 255, 255/, "no light: " + glow.shadow);
   assert.equal(glow.spot, "1");
   assert.ok(glow.mx.endsWith("px"), "the spotlight doesn't follow the pointer");
   await ctx.close();
@@ -180,7 +180,7 @@ await test("the fallback section explains the handover and shows the notificatio
 		mx: el.style.getPropertyValue("--mx"),
 		translate: getComputedStyle(el).translate,
 	}));
-	assert.match(hover.shadow, /22, 104, 236/, "no blue glow: " + hover.shadow);
+	assert.match(hover.shadow, /255, 255, 255/, "no light: " + hover.shadow);
 	assert.equal(hover.spot, "1");
 	assert.ok(hover.mx.endsWith("px"), "the spotlight doesn't follow the pointer");
 	assert.match(hover.translate, /-4px/, "no lift: " + hover.translate);

@@ -158,7 +158,7 @@ request.`,
 					return err
 				}
 				signIn := &signInWatch{logger: logger, why: func() string { return signInFix(awsFiles(), awsProfile()) }}
-				clients = clients.Watch(signIn.see)
+				clients = clients.Watch(signIn.begin)
 				// A user service can't inherit the shell's environment.
 				if key == "" {
 					waitCtx, stopWait := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)

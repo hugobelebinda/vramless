@@ -22,40 +22,54 @@ import (
 const signInRecheck = 2 * time.Second
 
 // signInWatch follows whether the gateway's AWS credentials work (D81). Every
-// call to AWS goes through see, so that a sign-in that has ended is logged
+// call to AWS goes through begin, so that a sign-in that has ended is logged
 // once, with what fixes it, and once more when it works again.
 type signInWatch struct {
 	logger *slog.Logger
 	why    func() string // what happened and what fixes it
 
-	mu    sync.Mutex
-	ended bool
+	mu      sync.Mutex
+	ended   bool
+	changes int // how many times ended changed
 }
 
-// see gives err back, as a *backend.SignInError when the credentials are why.
-func (w *signInWatch) see(err error) error {
-	switch {
-	case err == nil:
-		w.mu.Lock()
-		again := w.ended
-		w.ended = false
-		w.mu.Unlock()
-		if again {
-			w.logger.Info("the AWS sign-in works again")
-		}
-		return nil
-	case !awsx.SignedOut(err):
-		return err
-	}
-	out := &backend.SignInError{Msg: w.why(), Err: err}
+// begin is called when a call to AWS begins, and what it returns when the call
+// ends. That gives the call's error back, as a *backend.SignInError when the
+// credentials are why.
+func (w *signInWatch) begin() func(error) error {
 	w.mu.Lock()
-	first := !w.ended
-	w.ended = true
+	began := w.changes
 	w.mu.Unlock()
-	if first {
-		w.logger.Error(out.Msg, slog.String("error", err.Error()))
+	return func(err error) error {
+		if err == nil {
+			if w.learn(began, false) {
+				w.logger.Info("the AWS sign-in works again")
+			}
+			return nil
+		}
+		if !awsx.SignedOut(err) {
+			return err
+		}
+		out := &backend.SignInError{Msg: w.why(), Err: err}
+		if w.learn(began, true) {
+			w.logger.Error(out.Msg, slog.String("error", err.Error()))
+		}
+		return out
 	}
-	return out
+}
+
+// learn takes what a call found and reports whether that is new. A call that
+// began before the last change says nothing about now: one that AWS refused
+// can end just after the person has signed in and another call has worked.
+func (w *signInWatch) learn(began int, ended bool) bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if began != w.changes || ended == w.ended {
+		return false
+	}
+	w.ended = ended
+	w.changes++
+	return true
 }
 
 // signInFix says that the AWS sign-in has ended and how to sign in again, for

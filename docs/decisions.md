@@ -958,11 +958,38 @@ Why Vramless is built the way it is: each decision, the reason, and what was tur
 **Why.** Company and console sign-ins end after some hours (issue #11). The gateway then went on but couldn't wake the GPU, its log had only a 403, and a request waited for `wait_timeout` or was told that the GPU was being started.
 
 - **503, not 401.** opencode shows the message of a 503 and tries again until it works, so the task goes on once the person has signed in. A 401 ends the task.
-- **One place notices it.** Every AWS call of the gateway goes through one check (`awsx.Clients.Watch`), so the parts that ask AWS on their own don't each log it. A missing permission, a wrong clock, being offline and a failure on AWS's side are not an ended sign-in.
+- **One place notices it.** Every AWS call of the gateway goes through one check (`awsx.Clients.Watch`), so the parts that ask AWS on their own don't each log it. Calls overlap, so one that began before the last change is left out: a refused call can end just after the person has signed in. A missing permission, a wrong clock, being offline and a failure on AWS's side are not an ended sign-in.
 - **Refused keys are renewed at once, and the call made once more.** The SDK alone keeps refused keys for a minute or more after it failed to renew them. That would delay the way back, and report an ended sign-in when a computer only woke before its network.
 - **A gateway that starts signed out listens anyway,** as after a restart of the computer. It can't read its API key from SSM then, so it checks none and answers only with why. The answer names the AWS profile, nothing else.
 - **No warning ahead of time.** How long a sign-in lasts is the company's choice, and what the computer stores doesn't always say when it ends. A warning at each `up` would soon be ignored, and the end now costs one sign-in and no work.
 - **No long-lived keys for the gateway,** as before. Access keys that are written in the profile by hand are read when the gateway starts, so new ones need it started again.
+
+## D82: One dark look, and a dark logo
+
+**Decision.** (2026-12-31) The app, its setup, the website and the icons share one look: black, hairlines, gray text, and white for what is chosen, done or pressed next. The logo is a near-black tile with the white V, and a faint blue light at its foot. The same light lies behind the app's views, its setup and the website's pages, strong enough to be seen at once: it is what makes them Vramless. Nothing else is blue for looks.
+
+**Why.** The setup had the website's glow, glass and shadows on every part, more style than content. In black and white it was calmer, and the person asked for the same everywhere. This takes the place of the blue in D47: the line around the main buttons, the light on what runs, and the person's messages.
+
+- **Color is for meaning, and for others' logos.** An error is red, a diff red and green, and the GPU and a pull request have the colors of their state. The logos of the models and services keep their own.
+- **The main button is a white line in the app, not a block,** as before in blue. On the website, where it is the one thing to press, it is filled.
+- **The website keeps its light mode,** in the same grays. Dark is still what a visitor sees first.
+- **The CLI's headline stays blue** in a terminal, and so in the website's pictures of one.
+
+- **The macOS notification helper has the new icon too.** Its bundle was signed again on a Mac, one of GitHub's, with the steps of `internal/notify/macos/README.md`.
+
+## D83: A model server is found and used as it runs, with nothing to confirm
+
+**Decision.** (2026-12-31) Vramless asks every port of this computer that a program listens on whether it has the OpenAI API, and reads the context from the server itself. The only server there is used at once. The person is asked for something only when there are several servers, or none.
+
+**Why.** The app looked on four ports, and asked the person to check a context that the server knows. Most people don't remember it, and one that is too large makes long tasks fail.
+
+- **Any engine, without a list of them.** The context isn't part of the OpenAI API, and every engine puts it somewhere else. Vramless reads the places they use (`/v1/models`, `/props`, `/health`, `/server_info`, `/v1/model`, `/info`, and LM Studio's and Ollama's own) and searches them for the names they use. That covers llama.cpp, Strata, Basalt, Radiance, vLLM, SGLang, TabbyAPI, KoboldCpp, LM Studio and Ollama, read from their source or documentation, and others that use the same names.
+- **The context it runs with, never the one the model could take.** Names such as `n_ctx_train` and `max_context_length` aren't read. When a server names none, Vramless takes 32K, and **Change** lets the person set it. That is the only case.
+- **The server's word goes before what was saved.** It is asked again when the app starts and when the person comes back to it. A server that was started again with another context, model or port is followed; on another port only with the same model. One that is off changes nothing.
+- **Nothing is loaded by asking.** A model that isn't loaded has no context yet, so it has the 32K until it runs.
+- **Only this computer is searched.** For another one the person gives the address. A search of the network would look like an attack.
+
+**Turned down.** Setting the context for the server: it is the person's, and they chose what fits their card.
 
 ---
 

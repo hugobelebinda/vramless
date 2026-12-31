@@ -31,21 +31,20 @@
 .flow > div, .dock { max-width: var(--col); margin: 0 auto; padding: 0 24px; width: 100%; }
 .flow > div { padding-top: 20px; padding-bottom: 28px; font-size: var(--text); line-height: 1.6; display: flex; flex-direction: column; gap: 16px; }
 /* the person on the right, the agent on the left */
-.you { max-width: min(78%, 620px); padding: 8px 14px; border-radius: 16px 16px 4px 16px; color: #e3ecfb; background: rgba(146,186,255,.18); border: 1px solid rgba(166,200,255,.28); box-shadow: 0 0 28px rgba(96,152,255,.24); }
+.you { max-width: min(78%, 620px); padding: 8px 14px; border-radius: 16px 16px 4px 16px; color: #ececec; background: #1b1b1c; border: 1px solid #303030; }
 .flow > div > * { margin-right: 9%; }
 .tools { display: flex; flex-direction: column; margin-top: -4px; margin-bottom: -4px; }
 .tool { display: flex; align-items: center; gap: 9px; min-height: 28px; font-size: var(--md); color: var(--quiet); border-radius: var(--r); width: 100%; text-align: left; }
 .tool > svg { color: var(--quieter); flex: none; }
-/* tool calls and commands: quiet gray. The logo's blue light passes over one while it runs, and rests on one that is pointed at */
+/* tool calls and commands: quiet gray. A white light passes over one while it runs */
 .ask code { color: #cfcfcf; }
-/* room around the text, so that cutting a long name doesn't cut the glow */
 .tool .name { padding: 14px 16px; margin: -14px -16px; pointer-events: none; }
 .tool .name code { font: 12px/1 var(--mono); }
 .tool .name, .tool > svg { transition: color .12s; }
-button.tool:hover .name, button.tool[aria-expanded="true"] .name { color: #bcd3fb; text-shadow: 0 0 14px rgba(64,134,255,.55); }
+button.tool:hover .name, button.tool[aria-expanded="true"] .name { color: var(--ink); }
 button.tool:hover > svg:first-child, button.tool[aria-expanded="true"] > svg:first-child { color: var(--light); }
-.running .tool .name, .working .name { background: linear-gradient(100deg, var(--quiet) 38%, var(--light) 46%, #d3e4ff 50%, var(--light) 54%, var(--quiet) 62%) 0 0 / 250% 100%; -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; text-shadow: none; filter: drop-shadow(0 0 7px rgba(64,134,255,.5)); animation: shine 2.2s linear infinite; }
-.running .tool > svg:first-child { color: var(--light); filter: drop-shadow(0 0 5px rgba(64,134,255,.6)); }
+.running .tool .name, .working .name { background: linear-gradient(100deg, var(--quiet) 38%, var(--light) 48%, #fff 50%, var(--light) 52%, var(--quiet) 62%) 0 0 / 250% 100%; -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; animation: shine 2.2s linear infinite; }
+.running .tool > svg:first-child { color: var(--light); }
 @keyframes shine { from { background-position: 125% 0; } to { background-position: -40% 0; } }
 .turn { display: inline-flex; color: var(--faint); transition: transform .12s; } .tool[aria-expanded="true"] .turn { transform: rotate(90deg); }
 .result { margin: 4px 0 8px 23px; max-height: 320px; overflow: auto; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--raise); }

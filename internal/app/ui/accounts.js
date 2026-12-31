@@ -113,22 +113,68 @@
       }, true, d.busy)] };
   };
 
-  // ---- the person's own model server
+  // ---- the person's own model server. Vramless finds it on any port, and takes the context it runs with.
   const size = n => n >= 1e6 ? Math.round(n / 1048576) + "M" : Math.round(n / 1024) + "K";
+  const cap = text => text[0].toUpperCase() + text.slice(1) + ".";
+  const SMALL = 16384; // the agent's own instructions and tools fill much of it
+  const runs = l => `${size(l.models[0].context)} context, at ${l.url.replace(/^https?:\/\//, "").replace(/\/v1$/, "")}`;
+  const names = l => l.models[0].name + (l.models.length > 1 ? ` and ${l.models.length - 1} more` : "");
   VR.localRow = () => {
-    const l = S.prefs.local, open = () => VR.openDialog("local", { looking: true, address: l ? l.url : "" });
-    return h("div", { class: "kv" }, h("div", { class: "grow" }, l ? l.models.map(m => m.name).join(", ") : "A model on your own computer", h("div", { class: "sub" }, l ? `${l.url}. Your code stays on your own hardware` : "From llama.cpp, Strata, LM Studio, Ollama or vLLM. No AWS needed")),
-      l && h("button", { class: "btn plain", onclick: () => VR.saveLocal(null) }, "Remove"), h("button", { class: "btn", onclick: () => { open(); look(l && l.url); } }, l ? "Change" : "Find it"));
+    const l = S.prefs.local, f = S.finding || {}, many = f.found && f.found.length > 1;
+    const text = (name, ...sub) => h("div", { class: "grow" }, name, h("div", { class: "sub" }, sub)), open = () => VR.openDialog("local", { found: f.found, address: "" });
+    if (l) return h("div", { class: "kv" }, text(names(l), `${runs(l)}. Your code stays there`, l.models[0].context < SMALL && !l.models[0].context_guess && h("div", { class: "err" }, "This context is too small for most tasks. Start your server with a larger one.")),
+      h("button", { class: "btn plain", onclick: () => VR.saveLocal(null) }, "Remove"), h("button", { class: "btn", onclick: () => { VR.openDialog("local", { looking: true, address: "" }); look(); } }, "Change"));
+    if (f.busy || f.watch && !many) return h("div", { class: "kv" }, text(f.busy === "saving" ? "Connecting your model" : "Looking for your model server", f.busy === "saving" ? "" : "Start it, and it shows up here. Any server with the OpenAI API works"), spinner(), f.busy !== "saving" && h("button", { class: "btn", onclick: open }, "Enter an address"));
+    return h("div", { class: "kv" }, text(many ? `${f.found.length} model servers run here` : "A model on your own computer", many ? "Choose the one to use" : "From any server with the OpenAI API. No AWS needed"),
+      h("button", { class: "btn", onclick: many ? open : () => VR.findLocal() }, many ? "Choose" : "Find it"));
+  };
+  // Looks on this computer. The only server there is used at once: nothing to fill in or confirm.
+  VR.findLocal = async quiet => {
+    if (S.finding && S.finding.busy) return;
+    const watch = !!quiet;
+    VR.set({ finding: { watch, found: (S.finding || {}).found, busy: watch ? null : "looking" } });
+    let found = [];
+    try { found = await api.local(); } catch (e) { if (!quiet) VR.toast(e.message); }
+    if (S.prefs.local) return VR.set({ finding: null });
+    if (found.length === 1 && !S.dialog) {
+      VR.set({ finding: { busy: "saving" } });
+      try { await VR.saveLocal(found[0]); } finally { VR.set({ finding: null }); }
+      return;
+    }
+    VR.set({ finding: { watch, found } });
+    if (!quiet) VR.openDialog("local", { found, address: "" });
+  };
+  // On the setup's step it goes on looking, for a server that is only started now.
+  VR.watchLocal = async () => {
+    if (watching) return;
+    watching = true;
+    while (S.guide === "models" && S.way === "local" && !S.prefs.local) {
+      if (!S.dialog && !document.hidden) await VR.findLocal(true);
+      await new Promise(r => setTimeout(r, 4000));
+    }
+    watching = false;
+    if (S.finding && S.finding.watch) VR.set({ finding: null });
+  };
+  let watching = false, asked = 0;
+  // The server may run another model or context by now: its own word counts.
+  VR.localAgain = async () => {
+    if (!S.prefs.local || S.finding || S.dialog || Date.now() - asked < 5000) return;
+    asked = Date.now();
+    const was = JSON.stringify(S.prefs.local);
+    let p;
+    try { p = await api.localAgain(); } catch { return; }
+    if (!p.local || !S.prefs.local || JSON.stringify(S.prefs.local) !== was || JSON.stringify(p.local) === was) return;
+    VR.set({ prefs: { ...S.prefs, local: p.local, model: p.model, plan: p.plan, helper: p.helper } });
+    VR.awaitModels(["vramless-local"]);
   };
   const look = async address => {
     put({ looking: true, error: null, found: null });
     let found = [], error = null;
     try { found = await api.local(address); } catch (e) { error = e.message; }
     if (!S.dialog || S.dialog.kind !== "local") return;
-    const was = S.prefs.local, one = found[0];
-    // What the person said before about a model goes before the server's word.
-    if (one && was) one.models = one.models.map(m => was.models.find(w => w.id === m.id) || m);
-    put({ looking: false, error: error && error[0].toUpperCase() + error.slice(1) + ".", found, server: one || null });
+    const was = S.prefs.local; // what the person said about a model whose server doesn't
+    if (was) for (const f of found) f.models = f.models.map(m => { const w = was.models.find(w => w.id === m.id); return w ? { ...m, ...(m.context_guess ? { context: w.context } : {}), ...(m.images_guess ? { images: w.images } : {}) } : m; });
+    put({ looking: false, error: error && cap(error), found });
   };
   VR.saveLocal = async local => {
     const p = S.prefs, theirs = m => m && m.providerID === "vramless-local", keep = m => theirs(m) && !(local && local.models.some(x => x.id === m.id)) ? null : m;
@@ -137,18 +183,22 @@
     if (await VR.awaitModels(["vramless-local"])) VR.toast("Your own model is in the menu");
   };
   dialogs.local = d => {
-    const cancel = button("Cancel", () => VR.closeDialog()), s = d.server, change = patch => put({ server: { ...s, models: s.models.map(m => ({ ...m, ...patch(m) })) } });
-    const search = h("label", { class: "ask-for" }, "Another address", h("input", { class: "field", "data-key": "local-address", placeholder: "http://127.0.0.1:8080/v1", value: d.address || "", oninput: e => put({ address: e.target.value }), onkeydown: e => { if (e.key === "Enter" && d.address) look(d.address); } }));
+    const cancel = button("Cancel", () => VR.closeDialog()), found = d.found || [], now = S.prefs.local;
+    const go = () => (d.address || "").trim() && look(d.address);
+    const search = h("div", { class: "ask-for" }, h("label", { for: "local-address" }, "Another address"), h("div", { class: "row" }, h("input", { id: "local-address", class: "field grow", "data-key": "local-address", placeholder: "http://192.168.1.20:8080/v1", value: d.address || "", oninput: e => put({ address: e.target.value }), onkeydown: e => { if (e.key === "Enter") go(); } }), button("Look there", go, false, !(d.address || "").trim())));
     if (d.looking) return { title: "Your own hardware", body: h("p", { class: "note row" }, spinner(), "Looking for a model server"), actions: cancel };
-    if (!s) return { title: "No model server found", body: [say("Start llama.cpp, Strata, LM Studio, Ollama or vLLM on this computer, or give the address of one in your network."), search, wrong(d.error)],
-      actions: [cancel, button("Look again", () => look(d.address), true)] };
-    const sizes = m => [...new Set([m.context, 32768, 65536, 131072, 262144, 1048576])].sort((a, b) => a - b);
-    return { title: "Your own hardware", body: [
-      d.found.length > 1 ? h("div", { class: "row" }, h("span", { class: "muted grow" }, "Server"), VR.menu({ key: "local-server", label: "Server", value: s.url, options: d.found.map(f => ({ id: f.url, name: f.url, sub: f.models.map(m => m.name).join(", ") })), pick: v => put({ server: d.found.find(f => f.url === v) }) })) : say(`Found at ${s.url}. Your code stays there.`),
-      h("div", { class: "list models" }, s.models.map(m => h("div", { class: "kv" }, h("div", { class: "grow cut" }, m.name, h("div", { class: "sub" }, "Context")),
-        VR.menu({ key: "local-" + m.id, label: "Context of " + m.name, value: m.context, options: sizes(m).map(n => ({ id: n, name: size(n) })), pick: v => change(x => x.id === m.id ? { context: v } : {}) }))),
-      h("div", { class: "kv" }, h("div", { class: "grow" }, "Reads pictures"), VR.switch("Reads pictures", s.models.every(m => m.images), () => { const on = !s.models.every(m => m.images); change(() => ({ images: on })); }))),
-      note("Set the context your server was started with. A larger one here makes long tasks fail."), wrong(d.error)],
-    actions: [cancel, button("Use it", () => { VR.closeDialog("local"); VR.saveLocal(s); }, true)] };
+    if (!found.length) return { title: "No model server found", body: [say("Start your model server on this computer, or give the address of one in your network. Any server with the OpenAI API works."), search, wrong(d.error)],
+      actions: [cancel, button("Look again", () => look(), true)] };
+    const change = (url, id, patch) => put({ found: found.map(f => f.url !== url ? f : { ...f, models: f.models.map(m => m.id === id ? { ...m, ...patch } : m) }) });
+    const use = f => { VR.closeDialog("local"); VR.saveLocal(f); };
+    // Only what a server doesn't say can be set: it says the rest better.
+    const asks = f => f.models.flatMap(m => [["context", "The context it was started with"], ["images", "Reads pictures"]].filter(([k]) => m[k + "_guess"]).map(([k, sub]) => h("div", { class: "kv" }, h("div", { class: "grow cut" }, m.name, h("div", { class: "sub" }, sub)),
+      k === "context" ? VR.menu({ key: "local-" + m.id, label: "Context of " + m.name, value: m.context, options: [...new Set([m.context, 8192, 16384, 32768, 65536, 131072, 262144, 1048576])].sort((a, b) => a - b).map(n => ({ id: n, name: size(n) })), pick: v => change(f.url, m.id, { context: v }) })
+        : VR.switch("Reads pictures: " + m.name, m.images, () => change(f.url, m.id, { images: !m.images })))));
+    const mine = now && found.length === 1 && found[0].url === now.url ? asks(found[0]) : [];
+    return { title: found.length > 1 ? "Choose your model server" : "Your own hardware", body: [
+      h("div", { class: "list models" }, found.map(f => h("div", { class: "kv" }, h("div", { class: "grow" }, names(f), h("div", { class: "sub" }, runs(f))), now && now.url === f.url && !mine.length ? h("span", { class: "ok" }, VR.icon("check", 15)) : !mine.length && h("button", { class: "btn", "aria-label": "Use " + names(f), onclick: () => use(f) }, "Use"))), mine),
+      search, wrong(d.error)],
+    actions: mine.length ? [cancel, button("Save", () => use(found[0]), true)] : cancel };
   };
 })();

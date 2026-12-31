@@ -39,9 +39,14 @@ Your sign-in happens on the computer that runs the app. With [another computer](
 
 ## Use your own hardware
 
-Start your model server first: llama.cpp, Strata, LM Studio, Ollama or vLLM. Then open **Settings**, find **Your own hardware** and press **Find it**. The app looks on ports 8080, 1234, 11434 and 8000 of this computer. For another port, or another computer in your network, enter the address.
+Start your model server, and choose **Your own hardware** in the setup. The app finds the server and uses it, with the model and the context it runs with. There is nothing to fill in. Later, open **Settings**, find **Your own hardware** and press **Find it**.
 
-Check the **context**: it must be the one your server was started with. The app reads it from llama.cpp and vLLM. Other servers don't say, and with a larger one here long tasks fail.
+- **Any server with the OpenAI API works,** on any port: llama.cpp, Strata, Basalt, Radiance, vLLM, SGLang, LM Studio, Ollama and others.
+- **Several servers?** The app lists them, and you choose one.
+- **A server on another computer?** Press **Enter an address** and give its address, such as `192.168.1.20:8000`.
+- **Another model or context?** Start your server again with it. The app notices when you come back to its window.
+
+A few servers don't say their context, and Ollama only does once the model is loaded. The app then takes 32K. If yours is different, press **Change** and set it: with a larger one here than on the server, long tasks fail.
 
 Vramless doesn't start, stop or install the server, and a server that asks for a key isn't supported yet.
 
