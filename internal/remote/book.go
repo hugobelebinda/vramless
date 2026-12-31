@@ -60,7 +60,8 @@ type Book struct {
 }
 
 // Shelf reads and writes the book. More than one process may: `vramless host`
-// and the app. So nothing is kept that the file doesn't say.
+// and the app. So nothing is kept that the file doesn't say, and they take turns
+// at it (hold): without that, one's change is lost in the other's.
 type Shelf struct {
 	path string
 	mu   sync.Mutex
@@ -77,9 +78,22 @@ func NewShelf(dir string) *Shelf { return &Shelf{path: filepath.Join(dir, "host.
 func (s *Shelf) Get() (Book, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	info, err := os.Stat(s.path)
+	if err == nil && s.read && info.ModTime().Equal(s.at) && info.Size() == s.size {
+		return s.copy(), nil
+	}
+	if err == nil {
+		release, err := hold(s.path + ".lock")
+		if err != nil {
+			return Book{}, fmt.Errorf("read the paired computers: %w", err)
+		}
+		defer release()
+	}
 	return s.get()
 }
 
+// get reads the file. The caller holds it: on Windows a file that is being read
+// can't be replaced.
 func (s *Shelf) get() (Book, error) {
 	info, err := os.Stat(s.path)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -89,27 +103,39 @@ func (s *Shelf) get() (Book, error) {
 	if err != nil {
 		return Book{}, fmt.Errorf("read the paired computers: %w", err)
 	}
-	if !s.read || !info.ModTime().Equal(s.at) || info.Size() != s.size {
-		data, err := os.ReadFile(s.path)
-		if err != nil {
-			return Book{}, fmt.Errorf("read the paired computers: %w", err)
-		}
-		var b Book
-		if err := json.Unmarshal(data, &b); err != nil {
-			return Book{}, fmt.Errorf("%s is broken: %w", s.path, err)
-		}
-		s.book, s.at, s.size, s.read = b, info.ModTime(), info.Size(), true
+	data, err := os.ReadFile(s.path)
+	if err != nil {
+		return Book{}, fmt.Errorf("read the paired computers: %w", err)
 	}
+	var b Book
+	if err := json.Unmarshal(data, &b); err != nil {
+		return Book{}, fmt.Errorf("%s is broken: %w", s.path, err)
+	}
+	s.book, s.at, s.size, s.read = b, info.ModTime(), info.Size(), true
+	return s.copy(), nil
+}
+
+// copy is the book that was read last, with lists that are the caller's own.
+func (s *Shelf) copy() Book {
 	b := s.book
-	b.Guests, b.Hosts = slices.Clone(b.Guests), slices.Clone(b.Hosts) // the caller's own
-	return b, nil
+	b.Guests, b.Hosts = slices.Clone(b.Guests), slices.Clone(b.Hosts)
+	return b
 }
 
 // Change reads the book, lets edit change it, and writes it. A book that can't
-// be read is never overwritten.
+// be read is never overwritten. From the read to the write the file is this
+// shelf's alone.
 func (s *Shelf) Change(edit func(*Book)) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if err := private.MkdirAll(filepath.Dir(s.path)); err != nil {
+		return fmt.Errorf("write the paired computers: %w", err)
+	}
+	release, err := hold(s.path + ".lock")
+	if err != nil {
+		return fmt.Errorf("write the paired computers: %w", err)
+	}
+	defer release()
 	b, err := s.get()
 	if err != nil {
 		return err
@@ -121,9 +147,6 @@ func (s *Shelf) Change(edit func(*Book)) error {
 func (s *Shelf) write(b Book) error {
 	data, err := json.MarshalIndent(b, "", "  ")
 	if err != nil {
-		return fmt.Errorf("write the paired computers: %w", err)
-	}
-	if err := private.MkdirAll(filepath.Dir(s.path)); err != nil {
 		return fmt.Errorf("write the paired computers: %w", err)
 	}
 	next := s.path + ".new"
@@ -139,19 +162,21 @@ func (s *Shelf) write(b Book) error {
 
 // key returns this computer's key, made the first time.
 func (s *Shelf) key() (ed25519.PrivateKey, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	b, err := s.get()
+	b, err := s.Get()
 	if err != nil {
 		return nil, err
 	}
 	if b.Private == "" {
-		_, key, err := ed25519.GenerateKey(rand.Reader)
+		err := s.Change(func(now *Book) {
+			if now.Private == "" { // or another process was faster
+				_, key, _ := ed25519.GenerateKey(rand.Reader)
+				now.Private = base64.StdEncoding.EncodeToString(key.Seed())
+			}
+			b = *now
+		})
 		if err != nil {
 			return nil, fmt.Errorf("make this computer's key: %w", err)
 		}
-		b.Private = base64.StdEncoding.EncodeToString(key.Seed())
-		return key, s.write(b)
 	}
 	seed, err := base64.StdEncoding.DecodeString(b.Private)
 	if err != nil || len(seed) != ed25519.SeedSize {
