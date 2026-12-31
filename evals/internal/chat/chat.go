@@ -150,7 +150,7 @@ func (c *Client) Complete(ctx context.Context, r Request) (Answer, error) {
 	// A gateway that sent its headers while it waited for the GPU names the
 	// backend in a trailer, which is read at the end of the body. The gateway
 	// ends the body right after [DONE]; a server that keeps it open is cut off.
-	cut := time.AfterFunc(drainLimit, func() { resp.Body.Close() })
+	cut := time.AfterFunc(drainLimit, func() { _ = resp.Body.Close() })
 	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 16<<20)) // what is left is of no use; its error is the answer's
 	cut.Stop()
 	if b := resp.Trailer.Get(headerBackend); fromAnother(b) {
