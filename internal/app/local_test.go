@@ -201,12 +201,12 @@ func TestLocalURL(t *testing.T) {
 func TestWithModels(t *testing.T) {
 	local := &Local{URL: "http://127.0.0.1:8080/v1", Models: []LocalModel{{ID: "qwen4", Name: "Qwen4", Context: 65536, Images: true}}}
 	env := []string{"PATH=/bin", configVar + `={"model":"vramless/x","agent":{"plan":{"model":"vramless/ergo"}},"provider":{"mine":{}}}`}
-	if got := withModels(env, Prefs{}); !slices.Equal(got, env) {
+	if got := withModels(env, Prefs{}, door{}); !slices.Equal(got, env) {
 		t.Errorf("without a choice the environment changed: %q", got)
 	}
 	p := Prefs{Local: local, Helper: &ModelRef{ProviderID: localProvider, ID: "qwen4"}}
-	got := withModels(env, p)
-	if again := withModels(env, p); !slices.Equal(got, again) {
+	got := withModels(env, p, door{})
+	if again := withModels(env, p, door{}); !slices.Equal(got, again) {
 		t.Error("the same choice makes another environment, and opencode would start again")
 	}
 	var v struct {
@@ -237,7 +237,7 @@ func TestWithModels(t *testing.T) {
 		t.Errorf("what was there is lost: %+v", v)
 	}
 	broken := []string{configVar + "=// theirs"}
-	if got := withModels(broken, p); !slices.Equal(got, broken) {
+	if got := withModels(broken, p, door{}); !slices.Equal(got, broken) {
 		t.Errorf("the person's own settings were replaced: %q", got)
 	}
 }

@@ -119,6 +119,10 @@ func (s *server) serveGuest(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r) // the window's files are its own computer's
 		return
 	}
+	if r.URL.Path == sharedServers || r.URL.Path == sharedChat {
+		s.sharedHandler(w, r)
+		return
+	}
 	s.serveAPI(w, r)
 }
 
@@ -138,6 +142,7 @@ func (s *server) hostsHandler(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusInternalServerError, err)
 			return
 		}
+		s.giveUpModel(in.ID)
 	}
 	list, err := s.guest.Hosts(r.Context(), r.URL.Query().Has("look"))
 	if err != nil {

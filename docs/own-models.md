@@ -43,7 +43,8 @@ Start your model server, and choose **Your own hardware** in the setup. The app 
 
 - **Any server with the OpenAI API works,** on any port: llama.cpp, Strata, Basalt, Radiance, vLLM, SGLang, LM Studio, Ollama and others.
 - **Several servers?** The app lists them, and you choose one.
-- **A server on another computer?** Press **Enter an address** and give its address, such as `192.168.1.20:8000`.
+- **A server on another computer of yours?** [Pair the two](other-computers.md#use-only-its-model), and the app finds it there too. Your projects stay on this one.
+- **A server without Vramless next to it?** Give its address, such as `192.168.1.20:8000`.
 - **Another model or context?** Start your server again with it. The app notices when you come back to its window.
 
 A few servers don't say their context, and Ollama only does once the model is loaded. The app then takes 32K. If yours is different, press **Change** and set it: with a larger one here than on the server, long tasks fail.

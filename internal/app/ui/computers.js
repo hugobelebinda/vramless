@@ -79,12 +79,13 @@
       VR.switch(title, c.on, () => c.on ? change({ on: false }) : VR.openDialog("letin"))),
     c && c.on && c.paired.map(p => line(p.name, p.here ? "Connected" : "Last here " + VR.when(p.seen), h("button", { class: "btn plain", "aria-label": "Remove " + p.name, onclick: () => VR.openDialog("unpair", { id: p.id, name: p.name, guest: true }) }, "Remove"))),
     c && c.on && line("Add a computer", "With a code that works once", h("button", { class: "btn", onclick: async () => { if (await change({ code: true })) VR.openDialog("letin"); } }, "Show a code")),
-    list.map(p => line(p.name, VR.lineSays(p) || "Another computer", [h("button", { class: "btn plain", "aria-label": "Forget " + p.name, onclick: () => VR.openDialog("unpair", { id: p.id, name: p.name }) }, "Remove"),
-      p.id === S.hosts.active ? h("button", { class: "btn", onclick: () => useComputer("") }, "Leave") : h("button", { class: "btn", "aria-label": "Use " + p.name, onclick: () => useComputer(p.id) }, "Use")])),
-    line("Use another computer", "Your desktop's projects and models, in this window", h("button", { class: "btn", onclick: VR.pairComputer }, "Connect"))];
+    list.map(p => line(p.name, !VR.hostNow(S) && (S.prefs.local || {}).computer === p.id ? "Its model answers here" : VR.lineSays(p) || "Another computer", [h("button", { class: "btn plain", "aria-label": "Forget " + p.name, onclick: () => VR.openDialog("unpair", { id: p.id, name: p.name }) }, "Remove"),
+      p.id === S.hosts.active ? h("button", { class: "btn", onclick: () => useComputer("") }, "Leave") : h("button", { class: "btn", "aria-label": "Open " + p.name, onclick: () => VR.openDialog("paired", { id: p.id, name: p.name }) }, "Use")])),
+    line("Use another computer", "Its model for the projects here, or everything on it in this window", h("button", { class: "btn", onclick: () => VR.pairComputer() }, "Connect"))];
   };
 
-  VR.pairComputer = () => VR.openDialog("pair", { address: "", code: "" });
+  // why is "model" when only the other computer's model is wanted: the window then stays with this one.
+  VR.pairComputer = why => VR.openDialog("pair", { address: "", code: "", why });
   dialogs.letin = d => {
     const c = S.host || {}, icon = I("monitor", 26);
     if (!c.on) return { icon, title: "Let your other computers use this one?", body: [say("Another computer of yours can then work here: with your projects, your terminal and your models. You pair it once, with a code."),
@@ -102,19 +103,41 @@
       const d = S.dialog; // Enter can come before the page is drawn again
       if (!whole(d) || d.busy) return;
       put({ busy: true, error: null });
-      try { useComputer((await api.pairHost(d.address.trim(), d.code)).id); } catch (e) { put({ busy: false, error: e.message[0].toUpperCase() + e.message.slice(1) + "." }); }
+      try {
+        const c = await api.pairHost(d.address.trim(), d.code);
+        await loadHosts();
+        if (d.why !== "model") return VR.openDialog("paired", { ...c, fresh: true });
+        VR.closeDialog("pair");
+        VR.findLocal();
+      } catch (e) { put({ busy: false, error: e.message[0].toUpperCase() + e.message.slice(1) + "." }); }
     };
     const field = (name, key, hint) => h("label", { class: "ask-for" }, name, h("input", { class: "field", "data-key": "pair-" + key, autocomplete: "off", spellcheck: "false", placeholder: hint, value: d[key], oninput: e => put({ [key]: e.target.value }), onkeydown: e => { if (e.key === "Enter") go(); } }));
     return { icon: I("monitor", 26), title: "Use another computer", body: [say("There, open Vramless's settings and turn on “Let my other computers use this one”. It shows an address and a code."),
       field("Address", "address", "192.168.1.20"), field("Code", "code", "ABCD-EFGH-JKMN-PQRS"), /^Mac/.test(navigator.platform) && note("macOS may ask whether Vramless may find devices on your network: allow it."), wrong(d.error)],
     actions: [button("Cancel", () => VR.closeDialog()), button(d.busy ? "Connecting" : "Connect", go, true, !ready || d.busy)] };
   };
-  dialogs.unpair = d => ({ icon: I("monitor", 26), title: `Remove ${d.name}?`, body: [say(d.guest ? "It is cut off at once, also from a task it is looking at. The task goes on." : "This window can't show it any more. Its projects and tasks stay there."), wrong(d.error)],
+  // Paired: work with its model from here, or go there.
+  dialogs.paired = d => ({ icon: I("monitor", 26), title: d.fresh ? `${d.name} is connected` : `Use ${d.name}`, body: h("div", { class: "list" },
+    !VR.hostNow(S) && line("Use its model here", `Your projects, agents and terminal stay on this computer, and the model on ${d.name} answers`, h("button", { class: "btn", onclick: () => { VR.closeDialog("paired"); useModel(d.id); } }, "Use its model")),
+    line("Work there", `The window shows the projects, tasks and terminal of ${d.name}`, h("button", { class: "btn", onclick: () => useComputer(d.id) }, "Open"))),
+  actions: button("Not now", () => VR.closeDialog()) });
+  // Its only model server at once, or the choice between them.
+  const useModel = async id => {
+    VR.openDialog("local", { looking: true, address: "" });
+    let found = [], error = null;
+    try { found = (await api.local()).filter(l => l.computer === id); } catch (e) { error = e.message; }
+    if (!S.dialog || S.dialog.kind !== "local") return;
+    if (found.length !== 1) return VR.openDialog("local", { found, error, address: "" });
+    VR.closeDialog("local");
+    VR.saveLocal(found[0]);
+  };
+  dialogs.unpair = d => ({ icon: I("monitor", 26), title: `Remove ${d.name}?`, body: [say(d.guest ? "It is cut off at once, also from a task it is looking at. The task goes on." : "This window can't show it any more. Its projects and tasks stay there." + (!VR.hostNow(S) && (S.prefs.local || {}).computer === d.id ? " Its model leaves the menu here." : "")), wrong(d.error)],
     actions: [button("Cancel", () => VR.closeDialog()), button("Remove", async () => {
       if (d.guest) { if (await change({ remove: d.id })) VR.closeDialog("unpair"); return; }
       const shown = d.id === S.hosts.active;
       try { VR.set({ hosts: await api.dropHost(d.id) }); } catch (e) { return put({ error: e.message }); }
       if (shown) return location.reload();
+      if (!VR.hostNow(S) && (S.prefs.local || {}).computer === d.id) VR.localGone(); // the server gave it up already
       VR.closeDialog("unpair");
     }, true)] });
 

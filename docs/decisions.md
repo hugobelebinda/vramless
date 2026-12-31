@@ -987,9 +987,25 @@ Why Vramless is built the way it is: each decision, the reason, and what was tur
 - **The context it runs with, never the one the model could take.** Names such as `n_ctx_train` and `max_context_length` aren't read. When a server names none, Vramless takes 32K, and **Change** lets the person set it. That is the only case.
 - **The server's word goes before what was saved.** It is asked again when the app starts and when the person comes back to it. A server that was started again with another context, model or port is followed; on another port only with the same model. One that is off changes nothing.
 - **Nothing is loaded by asking.** A model that isn't loaded has no context yet, so it has the 32K until it runs.
-- **Only this computer is searched.** For another one the person gives the address. A search of the network would look like an attack.
+- **Only this computer is searched,** and each paired one searches itself (D84). For any other the person gives the address. A search of the network would look like an attack.
 
 **Turned down.** Setting the context for the server: it is the person's, and they chose what fits their card.
+
+## D84: A paired computer's model answers for the projects here
+
+**Decision.** (2026-12-31) A laptop can use the model of a paired desktop for its own projects. The agents, the code, git and the terminal stay on the laptop, and only the model's requests go to the desktop, over the line of D70. Until now a paired computer was used whole: its projects, its terminal and its models.
+
+**Why.** The graphics card is on the desktop, but the work often isn't. Without this the person had to open their model server to the whole network and type its address.
+
+- **It is found like a local one.** "Find it" also asks the paired computers, and each searches itself. The model server stays on 127.0.0.1 there, with no port to open.
+- **After pairing the person chooses:** use its model here, or work there. Pairing from "Your own hardware" uses the model at once, since that is what they were looking for.
+- **The laptop's app is in between.** opencode asks the app on its own computer, with a key made at each start, and the app passes the request on. opencode never gets the pairing's key.
+- **The desktop only passes requests to its own model servers:** those on itself, or the one its person chose. It never lends a model that it borrows, so two computers can't ask each other in a circle.
+- **When the desktop is off** the task says so by name. Nothing else answers in its place: the person chose where their code goes. Starting the app doesn't wait for the desktop.
+
+**Known limits.** Both computers need a Vramless with this. One model server is used at a time, as before.
+
+**Turned down.** Telling people to open their model server to the network: most servers have no key, so everyone on the network could use them. Sending the requests through the desktop's opencode: it would need the laptop's files.
 
 ---
 

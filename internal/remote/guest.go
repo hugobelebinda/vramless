@@ -36,7 +36,8 @@ type Guest struct {
 	life context.Context //nolint:containedctx // the app's: a link lives as long, and no request made it
 
 	mu   sync.Mutex
-	link *Link // to the host that the window shows
+	link *Link                // to the host that the window shows
+	lent map[string]*borrowed // by the host's id
 }
 
 // NewGuest uses the hosts paired in shelf until life ends.
@@ -540,12 +541,14 @@ func (g *Guest) Forget(id string) error {
 			return err
 		}
 	}
-	return g.shelf.Change(func(b *Book) {
+	err := g.shelf.Change(func(b *Book) {
 		b.Hosts = drop(b.Hosts, id)
 		if b.Active == id {
 			b.Active = ""
 		}
 	})
+	g.giveBack(id) // after the book: no new one opens
+	return err
 }
 
 // State is where the line is.

@@ -135,7 +135,7 @@ textarea.field { height: auto; padding: 8px 10px; resize: vertical; }
 .note { font-size: var(--sm); color: var(--faint); margin-top: 8px; }
 
 /* terminal */
-.term { height: 200px; flex: none; border-top: 1px solid var(--line); display: flex; flex-direction: column; }
+.term { height: 200px; flex: none; border-top: 1px solid var(--line); display: flex; flex-direction: column; background: var(--bg); }
 .term .bar-top { display: flex; align-items: center; height: 34px; padding: 0 8px 0 18px; font-size: var(--sm); color: var(--muted); flex: none; gap: 8px; }
 .term .out { flex: 1; overflow-y: auto; padding: 0 18px 10px; font: 12px/20px var(--mono); }
 .term pre { margin: 0; font: inherit; white-space: pre-wrap; }
