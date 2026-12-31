@@ -162,6 +162,9 @@ func (p *Pool) Chat(ctx context.Context, req *backend.Request) (backend.Stream, 
 			if ctx.Err() != nil {
 				return nil, ctx.Err()
 			}
+			if backend.NeedsSignIn(err) != nil {
+				return nil, err // every model needs it; none rests, so all answer once it is back
+			}
 			d, ok := p.refusal(err)
 			if !ok {
 				return nil, err

@@ -494,8 +494,10 @@ VR.branchAsk = (t, req) => {
   const here = !input.workdir || VR.sameFolder(input.workdir, VR.dirOf(t));
   return here && String(input.command || "").trim() === req.resources[0] ? req.resources[0] : null;
 };
+// Whether the agent waits for the person to sign in to AWS: its gateway says so.
+VR.awaitsAws = t => !!t.retry && !!t.model && t.model.providerID === "vramless" && /AWS sign-in|AWS refuses/.test(t.retry);
 // Why there is no answer yet. Vramless's own gateway may just be starting.
-VR.retryText = t => t.model && t.model.providerID === "vramless" && /ECONNREFUSED|unable to connect/i.test(t.retry) ? "Connecting to your models" : "Trying again: " + t.retry;
+VR.retryText = t => VR.awaitsAws(t) && /sign-in has ended/.test(t.retry) ? "Your AWS sign-in has ended. This goes on once you sign in" : t.model && t.model.providerID === "vramless" && /ECONNREFUSED|unable to connect/i.test(t.retry) ? "Connecting to your models" : "Trying again: " + t.retry;
 VR.statusOf = t => t.asks.length ? "needs-you" : t.running ? "running" : "idle";
 // The command that runs now, if any.
 VR.liveCommand = t => {

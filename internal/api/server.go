@@ -299,11 +299,27 @@ func (s *Server) listModels(w http.ResponseWriter, _ *http.Request) {
 // which build runs it. It needs no key, and says nothing about the GPU. A
 // gateway older than the version field simply leaves it out.
 func (s *Server) healthz(w http.ResponseWriter, _ *http.Request) {
+	writeHealth(w, "ok", s.stack, s.version)
+}
+
+// SignedOut is the gateway of a stack whose API key can't be read yet, since
+// the AWS sign-in has ended (D81). It checks no key, as it knows none, and
+// answers everything but /healthz with 503 and what to do.
+func SignedOut(why *backend.SignInError, stack, version string) http.Handler {
+	mux := http.NewServeMux()
+	mux.Handle("/healthz", allow(http.MethodGet, func(w http.ResponseWriter, _ *http.Request) {
+		writeHealth(w, codeSignIn, stack, version)
+	}))
+	mux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) { writeRouterError(w, why) })
+	return mux
+}
+
+func writeHealth(w http.ResponseWriter, status, stack, version string) {
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
-	body := map[string]string{"status": "ok", "stack": s.stack}
-	if s.version != "" {
-		body["version"] = s.version
+	body := map[string]string{"status": status, "stack": stack}
+	if version != "" {
+		body["version"] = version
 	}
 	// The client may have gone; nothing else to do.
 	_ = json.NewEncoder(w).Encode(body)

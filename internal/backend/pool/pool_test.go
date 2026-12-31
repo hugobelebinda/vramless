@@ -231,3 +231,17 @@ func TestEachMemberIsToldItsOwnName(t *testing.T) {
 		t.Errorf("first got %s\nsecond got %s\nthe request is now %s", first.body, second.body, req.Body)
 	}
 }
+
+// An AWS sign-in that has ended is no refusal: nothing waits or rests, and
+// the first model answers as soon as the person has signed in.
+func TestSignInEndedIsReturnedAtOnce(t *testing.T) {
+	c := &clock{t: time.Unix(0, 0)}
+	a, b := &member{script: []error{&backend.SignInError{Msg: "sign in"}}}, &member{}
+	p := newPool(t, c, a, b)
+	if _, err := ask(t, p, t.Context()); backend.NeedsSignIn(err) == nil || len(c.slept) != 0 {
+		t.Errorf("err = %v after waiting %v", err, c.slept)
+	}
+	if name, err := ask(t, p, t.Context()); name != "a" || err != nil {
+		t.Errorf("then %q, %v; want the first model", name, err)
+	}
+}

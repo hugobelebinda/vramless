@@ -29,6 +29,7 @@ const (
 	codeInvalidKey     = "invalid_api_key"
 	codeModelNotFound  = "model_not_found"
 	codeGPUUnavailable = "gpu_unavailable"
+	codeSignIn         = "aws_sign_in"
 )
 
 // apiError is the OpenAI error object.
@@ -96,6 +97,10 @@ func writeErrorBody(w http.ResponseWriter, status int, retry string, body []byte
 // writeRouterError answers a request the router couldn't open an answer
 // for.
 func writeRouterError(w http.ResponseWriter, err error) {
+	if out := backend.NeedsSignIn(err); out != nil {
+		writeError(w, http.StatusServiceUnavailable, codeSignIn, out.Msg)
+		return
+	}
 	var unavailable *router.UnavailableError
 	if errors.As(err, &unavailable) {
 		secs := int((unavailable.RetryAfter + time.Second - 1) / time.Second)
@@ -130,6 +135,8 @@ func routerErrorStatus(err error) (int, string) {
 	var broken *router.BrokenError
 	var refused *router.RefusedError
 	switch {
+	case backend.NeedsSignIn(err) != nil:
+		return http.StatusServiceUnavailable, codeSignIn
 	case errors.As(err, &refused):
 		return refused.HTTP.StatusCode, refused.Cause
 	case errors.As(err, &unavailable):

@@ -157,9 +157,18 @@ request.`,
 				if clients, err = env.aws(cmd.Context(), stack.Region); err != nil {
 					return err
 				}
+				signIn := &signInWatch{logger: logger, why: func() string { return signInFix(awsFiles(), awsProfile()) }}
+				clients = clients.Watch(signIn.see)
 				// A user service can't inherit the shell's environment.
 				if key == "" {
-					key, err = awsx.ReadAPIKey(cmd.Context(), clients.SSM, stackName)
+					waitCtx, stopWait := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
+					key, err = awaitSignIn(waitCtx, clients, stackName, func() (net.Listener, error) {
+						return listen(waitCtx, "tcp", stack.Gateway.Listen)
+					})
+					stopWait()
+					if errors.Is(err, context.Canceled) {
+						return nil // stopped while it waited
+					}
 					if errors.Is(err, awsx.ErrNotFound) {
 						return fmt.Errorf("stack %q isn't deployed in %s: run `vramless up` (%w)", stackName, stack.Region, err)
 					}
@@ -326,7 +335,7 @@ request.`,
 			if gpu != nil {
 				// Looked at once before serving, so that a running GPU is
 				// used from the first request. A failure is retried by Run.
-				if _, err := gpu.Poll(ctx); err != nil {
+				if _, err := gpu.Poll(ctx); err != nil && backend.NeedsSignIn(err) == nil {
 					logger.Warn("check the GPU", slog.String("error", err.Error()))
 				}
 				updater := &awsx.Updater{

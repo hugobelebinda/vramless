@@ -16,6 +16,8 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/ec2"
 	ec2types "github.com/aws/aws-sdk-go-v2/service/ec2/types"
+
+	"github.com/momoElbn/vramless/internal/backend"
 )
 
 // CheckIPURL answers with the caller's public IPv4.
@@ -258,6 +260,7 @@ func (u *Updater) Run(ctx context.Context) {
 		case ctx.Err() != nil:
 			return
 		case errors.Is(err, ErrNotFound): // not deployed: nothing to keep open
+		case backend.NeedsSignIn(err) != nil: // logged once for all of the gateway
 		case err.Error() != failure:
 			failure = err.Error()
 			u.Logger.Warn("update the security group", slog.String("error", failure))

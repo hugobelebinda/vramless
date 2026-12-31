@@ -951,6 +951,19 @@ Why Vramless is built the way it is: each decision, the reason, and what was tur
 - **AWS first,** as in D79: the settings go only once the deletion has ended well.
 - **A yes is asked once.** When AWS needs a sign-in first, the deletion goes on by itself afterwards. `vramless down` refuses a stack that is deployed in another account than the one signed in to. "Delete everything" does ask again: it takes in stacks that this computer has no record of in AWS, where nothing would notice another account.
 
+## D81: The gateway says when the AWS sign-in has ended, and goes on by itself
+
+**Decision.** (2026-12-30) When AWS refuses the gateway's credentials, or the SDK can't get any, the gateway logs it once as an error with the command that fixes it, and answers what needs AWS with 503, code `aws_sign_in` and the same words. It goes on after the sign-in, without a restart. `vramless up` doesn't warn that a sign-in will end soon.
+
+**Why.** Company and console sign-ins end after some hours (issue #11). The gateway then went on but couldn't wake the GPU, its log had only a 403, and a request waited for `wait_timeout` or was told that the GPU was being started.
+
+- **503, not 401.** opencode shows the message of a 503 and tries again until it works, so the task goes on once the person has signed in. A 401 ends the task.
+- **One place notices it.** Every AWS call of the gateway goes through one check (`awsx.Clients.Watch`), so the parts that ask AWS on their own don't each log it. A missing permission, a wrong clock, being offline and a failure on AWS's side are not an ended sign-in.
+- **Refused keys are renewed at once, and the call made once more.** The SDK alone keeps refused keys for a minute or more after it failed to renew them. That would delay the way back, and report an ended sign-in when a computer only woke before its network.
+- **A gateway that starts signed out listens anyway,** as after a restart of the computer. It can't read its API key from SSM then, so it checks none and answers only with why. The answer names the AWS profile, nothing else.
+- **No warning ahead of time.** How long a sign-in lasts is the company's choice, and what the computer stores doesn't always say when it ends. A warning at each `up` would soon be ignored, and the end now costs one sign-in and no work.
+- **No long-lived keys for the gateway,** as before. Access keys that are written in the profile by hand are read when the gateway starts, so new ones need it started again.
+
 ---
 
 ## Research behind the decisions

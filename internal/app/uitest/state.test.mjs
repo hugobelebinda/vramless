@@ -547,6 +547,16 @@ test("a gateway that is starting isn't shown as an error", () => {
   assert.equal(VR.retryText({ model: { providerID: "vramless", id: "x" }, retry: "Too many requests" }), "Trying again: Too many requests");
 });
 
+test("an AWS sign-in that ended asks for it, only from the person's own gateway", () => {
+  const retry = "the GPU can't be started: your AWS sign-in has ended: sign in again in the Vramless app, or run `aws sso login`";
+  const mine = { model: { providerID: "vramless", id: "x" }, retry }, other = { model: { providerID: "local", id: "x" }, retry };
+  assert.equal(VR.retryText(mine), "Your AWS sign-in has ended. This goes on once you sign in");
+  assert.equal(VR.awaitsAws(mine), true);
+  assert.equal(VR.awaitsAws(other), false);
+  assert.equal(VR.awaitsAws({ ...mine, retry: null }), false);
+  assert.equal(VR.awaitsAws({ ...mine, retry: "AWS refuses the credentials of your profile \"keys\": renew them" }), true);
+});
+
 test("the efforts are the model's own", () => {
   const same = (a, b) => assert.equal(JSON.stringify(a), JSON.stringify(b)); // the page has its own Array
   const models = [["vramless", "muse", ["high", "low", "medium", "xhigh"]], ["vramless", "qwen", ["high", "low", "none", "xhigh"]], ["amazon-bedrock", "ergo", []], ["local", "odd", ["turbo", "default", "low"]]]
