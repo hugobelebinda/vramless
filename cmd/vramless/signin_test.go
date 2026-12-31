@@ -68,11 +68,20 @@ func (a *ssoAWS) write(t *testing.T, name, content string) {
 }
 
 // signIn writes a session that ends at the given time, as `aws sso login` does.
+// AWS takes a new session only once its file is written, and refuses one that
+// has ended before: a call never works while the file still says the opposite.
 func (a *ssoAWS) signIn(t *testing.T, end time.Time) {
 	t.Helper()
-	a.mu.Lock()
-	a.ends = end
-	a.mu.Unlock()
+	ends := func() {
+		a.mu.Lock()
+		a.ends = end
+		a.mu.Unlock()
+	}
+	if time.Now().After(end) {
+		ends()
+	} else {
+		defer ends()
+	}
 	sum := sha1.Sum([]byte(ssoPortal)) //nolint:gosec // G401: see the import
 	a.write(t, "sso/cache/"+hex.EncodeToString(sum[:])+".json",
 		fmt.Sprintf(`{"startUrl":%q,"region":"ca-central-1","accessToken":"token","expiresAt":%q}`, ssoPortal, end.UTC().Format(time.RFC3339)))
@@ -221,12 +230,52 @@ func TestSignInWatchLeavesOtherErrorsAlone(t *testing.T) {
 	var out strings.Builder
 	w := &signInWatch{logger: slog.New(slog.NewTextHandler(&out, nil)), why: func() string { return "sign in" }}
 	denied := &smithy.GenericAPIError{Code: "AccessDenied", Message: "no"}
-	if err := w.see(denied); !errors.Is(err, denied) || backend.NeedsSignIn(err) != nil || out.Len() != 0 {
+	if err := w.begin()(denied); !errors.Is(err, denied) || backend.NeedsSignIn(err) != nil || out.Len() != 0 {
 		t.Errorf("see = %v, log %q", err, out.String())
 	}
-	if w.see(nil) != nil || out.Len() != 0 {
+	if w.begin()(nil) != nil || out.Len() != 0 {
 		t.Errorf("a call that worked was logged: %q", out.String())
 	}
+}
+
+// Calls overlap. One that began before the person signed in, and is refused
+// after another has worked, must not log that the sign-in ended again; nor the
+// other way around.
+func TestSignInWatchLeavesOutOldCalls(t *testing.T) {
+	var out strings.Builder
+	w := &signInWatch{logger: slog.New(slog.NewTextHandler(&out, nil)), why: func() string { return "sign in" }}
+	refused := &smithy.GenericAPIError{Code: "ExpiredToken"}
+	logged := func(want string) {
+		t.Helper()
+		got := ""
+		for line := range strings.Lines(out.String()) {
+			if strings.Contains(line, "works again") {
+				got += "+"
+			} else {
+				got += "-"
+			}
+		}
+		if got != want {
+			t.Errorf("logged %q, want %q:\n%s", got, want, out.String())
+		}
+	}
+
+	working, first := w.begin(), w.begin()
+	_ = first(refused)
+	logged("-")
+	_ = working(nil)
+	logged("-")
+
+	late := w.begin()
+	_ = w.begin()(nil)
+	logged("-+")
+	if err := late(refused); backend.NeedsSignIn(err) == nil {
+		t.Errorf("the caller of a refused call isn't told why: %v", err)
+	}
+	logged("-+")
+
+	_ = w.begin()(refused)
+	logged("-+-")
 }
 
 func TestSignInFixFollowsTheProfile(t *testing.T) {

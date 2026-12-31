@@ -76,7 +76,9 @@ func TestWatchRenewsRefusedKeys(t *testing.T) {
 			return aws.Credentials{AccessKeyID: key, SecretAccessKey: "s"}, nil
 		}))}
 	var seen []error
-	c := fromConfig(cfg).Watch(func(err error) error { seen = append(seen, err); return err })
+	c := fromConfig(cfg).Watch(func() func(error) error {
+		return func(err error) error { seen = append(seen, err); return err }
+	})
 	if key, err := ReadAPIKey(t.Context(), c.SSM, "dev"); key != "k" || err != nil {
 		t.Fatalf("ReadAPIKey = %q, %v", key, err)
 	}
