@@ -102,7 +102,9 @@ type server struct {
 	github     ghCache
 	ghLogin    ghConnect
 	accounts   accountConnect
-	pace       time.Duration // between two looks at a sign-in
+	pace       time.Duration            // between two looks at a sign-in
+	loading    time.Duration            // how long opencode may take to know its services
+	loaded     atomic.Pointer[ocTarget] // the opencode that has had that time
 	installs   installing
 	updates    updates
 	slow       patience
@@ -159,6 +161,7 @@ func newServer(c serverConfig) *server {
 		quit:       c.Quit,
 		life:       c.Life,
 		pace:       500 * time.Millisecond,
+		loading:    5 * time.Second,
 		guest:      c.Guest,
 		host:       c.Host,
 		hosting:    c.Hosting,

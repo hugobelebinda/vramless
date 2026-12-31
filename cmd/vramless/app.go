@@ -119,6 +119,7 @@ func runApp(ctx context.Context, out, errOut io.Writer, load catalogLoader, env 
 // runServer runs the app behind win, or without a window for `vramless host`.
 func runServer(ctx context.Context, out, errOut io.Writer, load catalogLoader, env cloudEnv, flag string,
 	run func(context.Context, app.Options) error, win *app.Window, host *hostRun) error {
+	env.isApp = true
 	home, err := env.home()
 	if err != nil {
 		return fmt.Errorf("home directory: %w", err)

@@ -73,6 +73,9 @@ type cloudEnv struct {
 	// agentPort and timing are changed by tests; zero means the defaults.
 	agentPort int
 	timing    timing
+
+	// isApp is the desktop app, which also works before there is a stack.
+	isApp bool
 	// notifyRun runs the platform's notification command; nil means
 	// notify.Exec. Tests replace it to observe the notification.
 	notifyRun notify.RunFunc
@@ -196,6 +199,10 @@ func (e cloudEnv) loadStack(flag string) (stackRef, error) {
 		return r, fmt.Errorf("find home directory: %w", err)
 	}
 	r.name = e.stackName(flag)
+	if _, ok := r.cfg.Stacks[r.name]; !ok && e.isApp && flag == "" && e.getenv(config.EnvStack) == "" {
+		// The person deleted their own GPU, and only a team's is left in the config.
+		r.cfg.Stacks[r.name] = config.Defaults()
+	}
 	if r.stack, err = e.current(r.cfg, r.name); err != nil {
 		return r, err
 	}

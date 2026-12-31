@@ -21,9 +21,9 @@
   function gpuRows(s) {
     if (!s) return [line(S.setupError || "Reading your setup…")];
     if (S.prefs.no_gpu) {
-      const now = VR.otherNow(S), saved = s.configured && (s.gpu || s.team);
-      return [line("No GPU", now.name === "No GPU" ? now.sub : `${now.name} answers new tasks`, !saved && h("button", { class: "btn", onclick: VR.openSetup }, "Add a GPU")),
-        saved && line(VR.placeName(s), s.team ? "Your team's GPU, which waits for you" : s.deployed ? "Still set up in AWS, which bills its storage" : "Saved, and not in AWS", h("button", { class: "btn", onclick: () => VR.backToGpu().then(() => VR.toast("Your GPU answers new tasks again"), e => VR.toast(e.message)) }, "Use it again")), drop(s)];
+      const now = VR.otherNow(S), waits = s.configured && (s.team || s.gpu && s.deployed);
+      return [line("No GPU", now.name === "No GPU" ? now.sub : `${now.name} answers new tasks`, !waits && h("button", { class: "btn", disabled: (S.gpu || {}).state === "stopping", onclick: () => VR.openSetup() }, "Set up a GPU")),
+        waits && line(VR.placeName(s), s.team ? "Your team's GPU, which waits for you" : "Still set up in AWS, which bills its storage", h("button", { class: "btn", onclick: () => VR.backToGpu().then(() => VR.toast("Your GPU answers new tasks again"), e => VR.toast(e.message)) }, "Use it again")), drop(s)];
     }
     const m = s.models.find(x => x.id === s.model), tier = m && s.tiers.find(t => t.id === m.tier), r = s.regions.find(x => x.id === s.region);
     if (s.team) {
@@ -79,12 +79,17 @@
       h("button", { class: "btn", disabled: S.busy === "copies", onclick: VR.freeCopies }, S.busy === "copies" ? "Removing…" : "Remove"));
   }
 
+  // What else goes with a GPU that is deleted from AWS. put changes the dialog d.
+  VR.alsoDelete = (d, put) => h("div", { class: "list" },
+    line("Delete the model's files too", d.weights ? "They are downloaded again next time" : "AWS bills their storage while they stay", VR.switch("Delete the model's files too", !!d.weights, () => put({ weights: !d.weights }))),
+    line("Save my GPU settings", d.save ? "The model, the region and the rest are chosen already next time" : "You choose a GPU from the start next time", VR.switch("Save my GPU settings", !!d.save, () => put({ save: !d.save }))));
+
   // ---- working without a GPU: who answers instead, and what happens to the one in AWS
   VR.dialogs.noGpu = d => {
     const s = S.setup, say = text => h("p", { class: "muted" }, text), cancel = h("button", { class: "btn plain", onclick: () => VR.closeDialog() }, "Cancel"), wrong = d.error && h("p", { class: "err" }, d.error);
     const put = more => VR.set({ dialog: S.dialog && { ...S.dialog, ...more } });
     const frontier = !s.team && !s.canada && h("p", { class: "or" }, h("button", { class: "link", disabled: d.busy, onclick: () => { VR.closeDialog(); VR.saveSetup({ gpu: false, hybrid: "off", fallback: s.fallback === "off" ? s.default_frontier : s.fallback }); } }, "Use only a frontier model in AWS, billed by use"));
-    if (!VR.hasOther(S)) return { title: "Choose what answers instead", body: [say("Your tasks need a model. Connect one that you have, and your GPU can go."),
+    if (!VR.hasOther(S) && !d.busy) return { title: "Choose what answers instead", body: [say("Your tasks need a model. Connect one that you have, and your GPU can go."),
       h("div", { class: "list" }, VR.localRow(), VR.accountRows()),
       frontier, wrong], actions: cancel };
     const on = ["ready", "starting"].includes((S.gpu || {}).state), then = VR.otherNow({ ...S, models: VR.withoutGpu(S.models), prefs: { ...S.prefs, no_gpu: true } });
@@ -92,9 +97,9 @@
     const go = async () => {
       put({ busy: true, error: null });
       try {
-        if (d.drop) await VR.api.removeSetup(!!d.weights);
+        if (d.drop) await VR.api.removeSetup(!!d.weights, !d.save);
         await VR.leaveGpu();
-      } catch (e) { if (!VR.connects(e, () => { VR.openSettings(); VR.openDialog("noGpu", { stays: true, drop: d.drop, weights: d.weights }); })) put({ busy: false, error: e.message }); return; }
+      } catch (e) { if (!VR.connects(e, () => { VR.openSettings(); VR.openDialog("noGpu", { ...d, under: null, busy: true }); go(); })) put({ busy: false, error: e.message }); return; } // signed in, it goes on: they have said yes
       VR.closeDialog("noGpu");
       VR.toast(d.drop ? "Deleting it from AWS" : "Your tasks work without a GPU now");
       if (on && !d.drop) await VR.gpuAction("stop"); else VR.refreshGpu();
@@ -103,7 +108,7 @@
       s.deployed && !s.team && h("div", { class: "ways", role: "radiogroup", "aria-label": "Your setup in AWS" },
         card(false, "Keep the setup in AWS", "You can go back to your GPU at any time. AWS bills the storage of the model's files."),
         card(true, "Delete it from AWS", "Everything Vramless made in your account. A GPU later starts from zero.")),
-      d.drop && h("div", { class: "list" }, line("Delete the model's files too", d.weights ? "They are downloaded again next time" : "AWS bills their storage while they stay", VR.switch("Delete the model's files too", !!d.weights, () => put({ weights: !d.weights })))),
+      d.drop && VR.alsoDelete(d, put),
       !d.drop && s.deployed && (S.gpu || {}).sign_in && h("p", { class: "note" }, `You're signed out of AWS, so Vramless can't turn your GPU off. If it's on, it turns itself off after ${s.idle} minutes without a request.`), !d.drop && frontier, wrong],
     actions: [cancel, h("button", { class: "btn " + (d.drop ? "danger" : "primary"), disabled: d.busy, onclick: go }, d.busy ? "One moment" : d.drop ? "Delete and use no GPU" : "Use no GPU")] };
   };

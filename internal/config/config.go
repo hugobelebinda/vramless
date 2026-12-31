@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -215,7 +216,7 @@ func DefaultPath() (string, error) {
 // stack with the defaults. Keys missing from a stack take their defaults;
 // unknown keys are errors.
 func Load(path string) (*Config, error) {
-	data, err := os.ReadFile(path)
+	data, err := readFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		data = nil
 	} else if err != nil {
@@ -228,11 +229,32 @@ func Load(path string) (*Config, error) {
 	return c, nil
 }
 
+func readFile(path string) (data []byte, err error) {
+	err = patiently(func() error {
+		data, err = os.ReadFile(path)
+		return err
+	})
+	return data, err
+}
+
+// patiently does something to the config again for a moment when Windows refuses
+// it: there a file can't be replaced while another reads it, nor read while it is
+// replaced, and the desktop app looks at the config all the time.
+func patiently(do func() error) error {
+	for tries := 0; ; tries++ {
+		err := do()
+		if err == nil || runtime.GOOS != "windows" || errors.Is(err, fs.ErrNotExist) || tries == 50 {
+			return err
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
 // Configured reports whether the file at path has a stack called name: one a
 // person set up (init, or an up that saved its flags). Load gives a missing
 // file a default "dev" stack, which this says isn't one.
 func Configured(path, name string) bool {
-	data, err := os.ReadFile(path)
+	data, err := readFile(path)
 	if err != nil {
 		return false
 	}
@@ -307,7 +329,7 @@ func Save(path string, c *Config) error {
 	if err := tmp.Close(); err != nil {
 		return fmt.Errorf("write config: %w", err)
 	}
-	if err := os.Rename(tmp.Name(), path); err != nil {
+	if err := patiently(func() error { return os.Rename(tmp.Name(), path) }); err != nil {
 		return fmt.Errorf("write config: %w", err)
 	}
 	return nil

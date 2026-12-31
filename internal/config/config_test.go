@@ -323,6 +323,42 @@ stacks:
 	}
 }
 
+// The desktop app reads the config while a command saves it, which Windows refuses
+// at that moment.
+func TestSaveWhileItIsRead(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.yaml")
+	cfg := &Config{Stacks: map[string]Stack{"dev": Defaults()}}
+	if err := Save(path, cfg); err != nil {
+		t.Fatal(err)
+	}
+	done, reads := make(chan struct{}), make(chan error, 1)
+	go func() {
+		for {
+			select {
+			case <-done:
+				reads <- nil
+				return
+			default:
+			}
+			if _, err := Load(path); err != nil {
+				reads <- err
+				return
+			}
+			time.Sleep(100 * time.Microsecond)
+		}
+	}()
+	for range 100 {
+		if err := Save(path, cfg); err != nil {
+			t.Error(err)
+			break
+		}
+	}
+	close(done)
+	if err := <-reads; err != nil {
+		t.Error(err)
+	}
+}
+
 func TestConfigured(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "config.yaml")
