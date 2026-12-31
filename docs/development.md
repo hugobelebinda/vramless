@@ -9,6 +9,7 @@ make build        # bin/vramless, bin/vramless-agent, and the agent that `up` up
 make agent        # the static linux/amd64 agent that runs on the GPU instance (bin/linux-amd64/)
 make lint         # golangci-lint (installed into bin/tools on first run), shellcheck, docs copies
 make test         # go test -race ./...
+VRAMLESS_SYSTEMD_TEST=1 go test -run Systemd ./internal/service   # Linux: the gateway's service on your real systemd session
 make tf-lint      # terraform fmt and validate, tflint, checkov (needs Terraform, tflint and checkov)
 make tf-test      # plans the Terraform module against a fake AWS; no account needed
 make cloud-leaks  # lists AWS resources tagged vramless:managed=true (read-only)

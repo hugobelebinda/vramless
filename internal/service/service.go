@@ -51,15 +51,21 @@ func Exec(ctx context.Context, name string, args ...string) ([]byte, error) {
 type Manager struct {
 	GOOS string // runtime.GOOS
 	Home string
-	// ConfigHome is $XDG_CONFIG_HOME; empty means ~/.config.
+	// ConfigHome is $XDG_CONFIG_HOME, where Vramless put the systemd unit up to
+	// v0.9.0; empty means ~/.config.
 	ConfigHome string
 	UID        int
 	// User is the Windows account, DOMAIN\name, that the task runs as.
 	User string
-	Run  RunFunc
 	// Host makes this the manager of `vramless host` instead of the gateways. It
 	// is one for the whole computer: stack is then "".
 	Host bool
+	// WSL says that this Linux runs inside Windows.
+	WSL bool
+	// SystemdDir exists while systemd runs the system; empty means
+	// /run/systemd/system.
+	SystemdDir string
+	Run        RunFunc
 }
 
 // ErrUnsupported is returned on systems without launchd, systemd or Task Scheduler.
@@ -93,11 +99,27 @@ func (m Manager) Path(stack string) string {
 	if m.GOOS == "darwin" {
 		return filepath.Join(m.Home, "Library", "LaunchAgents", m.Name(stack)+".plist")
 	}
-	base := m.ConfigHome
-	if base == "" {
-		base = filepath.Join(m.Home, ".config")
+	// Not in $XDG_CONFIG_HOME: systemd looks in its own, and a shell profile
+	// that sets the variable doesn't change that one. Where systemd doesn't
+	// look here, Install enables the unit by its path.
+	return filepath.Join(m.Home, ".config", "systemd", "user", m.Name(stack))
+}
+
+// earlierPath is the unit that Vramless up to v0.9.0 left in $XDG_CONFIG_HOME;
+// empty when there is none.
+func (m Manager) earlierPath(stack string) string {
+	if m.GOOS != "linux" || m.ConfigHome == "" {
+		return ""
 	}
-	return filepath.Join(base, "systemd", "user", m.Name(stack))
+	path := filepath.Join(m.ConfigHome, "systemd", "user", m.Name(stack))
+	info, err := os.Lstat(path)
+	if err != nil || !info.Mode().IsRegular() { // a link is systemd's, to the unit at Path
+		return ""
+	}
+	if now, err := os.Stat(m.Path(stack)); err == nil && os.SameFile(info, now) {
+		return ""
+	}
+	return path
 }
 
 // Installed reports whether the stack's service file exists.
@@ -106,7 +128,7 @@ func (m Manager) Installed(stack string) bool {
 		return false
 	}
 	_, err := os.Stat(m.Path(stack))
-	return err == nil
+	return err == nil || m.earlierPath(stack) != ""
 }
 
 // Running reports whether the service runs now.
@@ -215,8 +237,9 @@ func (m Manager) unit(s Spec) []byte {
 	by, removes := m.written()
 	fmt.Fprintf(&b, "# Written by `%s`; `%s` removes it.\n", by, removes)
 	fmt.Fprintf(&b, "[Unit]\nDescription=%s\n\n[Service]\n", m.describe(s.Stack))
-	// ExecStart also expands $VARIABLES.
-	fmt.Fprintf(&b, "ExecStart=%s", strings.ReplaceAll(quote(s.Executable), "$", "$$"))
+	// systemd expands $VARIABLES in a command's arguments, not in the program's
+	// path, where a doubled $ stays doubled.
+	fmt.Fprintf(&b, "ExecStart=%s", quote(s.Executable))
 	for _, a := range m.args(s) {
 		if strings.ContainsAny(a, " \t\"'\\$%") {
 			a = strings.ReplaceAll(quote(a), "$", "$$")
@@ -258,6 +281,7 @@ func (m Manager) Install(ctx context.Context, s Spec) error {
 	if m.GOOS == "windows" {
 		return m.installWindows(ctx, s, data)
 	}
+	earlier := m.Installed(s.Stack)
 	if err := os.WriteFile(path, data, 0o600); err != nil {
 		return fmt.Errorf("service: %w", err)
 	}
@@ -278,13 +302,42 @@ func (m Manager) Install(ctx context.Context, s Spec) error {
 		}
 		return err
 	}
-	name := m.Name(s.Stack)
-	for _, args := range [][]string{{"daemon-reload"}, {"enable", name}, {"restart", name}} {
-		if err := m.run(ctx, "systemctl", append([]string{"--user"}, args...)...); err != nil {
-			return fmt.Errorf("%w (on WSL, systemd needs `[boot] systemd=true` in /etc/wsl.conf)", err)
+	return m.installLinux(ctx, s.Stack, earlier)
+}
+
+// installLinux enables and (re)starts the unit at Path. earlier says that the
+// stack had a unit before this one was written.
+func (m Manager) installLinux(ctx context.Context, stack string, earlier bool) error {
+	path, name := m.Path(stack), m.Name(stack)
+	err := m.systemctl(ctx, "daemon-reload")
+	if !earlier && (errors.Is(err, errNoSystemd) || errors.Is(err, errNoSession)) {
+		// Nothing was installed. A unit file left here would make `vramless
+		// down` try to stop a service that never ran.
+		return errors.Join(err, os.Remove(path))
+	}
+	if err != nil {
+		return err
+	}
+	if old := m.earlierPath(stack); old != "" {
+		// Its links would be in the way of the new unit's.
+		if err := m.systemctl(ctx, "disable", name); err != nil && !errors.Is(err, errUnknownUnit) {
+			return err
+		}
+		if err := os.Remove(old); err != nil {
+			return fmt.Errorf("service: %w", err)
 		}
 	}
-	return nil
+	// By name where systemd finds the unit: by path, it refuses a file that it
+	// also sees under another path, as when ~/.config is a link. Elsewhere by
+	// path, which links the unit to where systemd looks.
+	err = m.systemctl(ctx, "enable", name)
+	if errors.Is(err, errUnknownUnit) {
+		err = m.systemctl(ctx, "enable", path)
+	}
+	if err != nil {
+		return err
+	}
+	return m.systemctl(ctx, "restart", name)
 }
 
 // Forget has the system start the service no more, and leaves the one that runs:
@@ -297,15 +350,13 @@ func (m Manager) Forget(ctx context.Context, stack string) error {
 	case "windows":
 		return m.deleteTask(ctx, stack)
 	case "linux":
-		if err := m.run(ctx, "systemctl", "--user", "disable", m.Name(stack)); err != nil {
+		// A unit that systemd doesn't know isn't started by it either.
+		if err := m.systemctl(ctx, "disable", m.Name(stack)); err != nil && !errors.Is(err, errUnknownUnit) {
 			return err
 		}
 	}
 	// launchd reads the folder at the next sign-in.
-	if err := os.Remove(m.Path(stack)); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return fmt.Errorf("service: %w", err)
-	}
-	return nil
+	return m.removeFile(stack)
 }
 
 // Remove stops the service and deletes its file, so that it doesn't start
@@ -317,18 +368,86 @@ func (m Manager) Remove(ctx context.Context, stack string) error {
 	if m.GOOS == "windows" {
 		return m.removeWindows(ctx, stack)
 	}
-	if m.GOOS == "darwin" {
-		_, _ = m.Run(ctx, "launchctl", "bootout", m.target(stack)) // not loaded is fine
-	} else if err := m.run(ctx, "systemctl", "--user", "disable", "--now", m.Name(stack)); err != nil {
+	if m.GOOS == "linux" {
+		return m.removeLinux(ctx, stack)
+	}
+	_, _ = m.Run(ctx, "launchctl", "bootout", m.target(stack)) // not loaded is fine
+	return m.removeFile(stack)
+}
+
+func (m Manager) removeLinux(ctx context.Context, stack string) error {
+	err := m.systemctl(ctx, "disable", "--now", m.Name(stack))
+	if errors.Is(err, errNoSystemd) {
+		return m.removeFile(stack) // nothing can be running
+	}
+	if errors.Is(err, errUnknownUnit) {
+		// systemd can't find the unit's file any more, and may still run it.
+		err = nil
+		if m.Running(ctx, stack) {
+			err = m.systemctl(ctx, "stop", m.Name(stack))
+		}
+	}
+	if err != nil {
 		return err
 	}
-	if err := os.Remove(m.Path(stack)); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return fmt.Errorf("service: %w", err)
+	if err := m.removeFile(stack); err != nil {
+		return err
 	}
-	if m.GOOS == "linux" {
-		return m.run(ctx, "systemctl", "--user", "daemon-reload")
+	return m.systemctl(ctx, "daemon-reload")
+}
+
+func (m Manager) removeFile(stack string) error {
+	paths := []string{m.Path(stack)}
+	if old := m.earlierPath(stack); old != "" {
+		paths = append(paths, old)
+	}
+	for _, path := range paths {
+		if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return fmt.Errorf("service: %w", err)
+		}
 	}
 	return nil
+}
+
+var (
+	errNoSystemd   = errors.New("the gateway runs as a systemd user service, and systemd isn't running on this system")
+	errNoSession   = errors.New("this shell has no systemd user session (su and sudo don't start one): log in on the desktop or over SSH and run it again")
+	errUnknownUnit = errors.New("systemd doesn't know the unit")
+)
+
+// systemctl runs `systemctl --user`, and says what is missing when there is no
+// systemd user session to talk to.
+func (m Manager) systemctl(ctx context.Context, args ...string) error {
+	err := m.run(ctx, "systemctl", append([]string{"--user"}, args...)...)
+	if err == nil {
+		return nil
+	}
+	text := err.Error()
+	// "Failed to connect to bus", or "to user scope bus" from a newer systemd.
+	noBus := strings.Contains(text, "Failed to connect to") && strings.Contains(text, "bus")
+	switch {
+	// systemctl fails the same way without a session and without systemd.
+	case (noBus || errors.Is(err, exec.ErrNotFound)) && !m.booted():
+		if m.WSL {
+			return fmt.Errorf("%w: put `systemd=true` under `[boot]` in /etc/wsl.conf, run `wsl --shutdown` in Windows and open this terminal again (%w)", errNoSystemd, err)
+		}
+		return fmt.Errorf("%w (%w)", errNoSystemd, err)
+	case noBus:
+		return fmt.Errorf("%w (%w)", errNoSession, err)
+	case strings.Contains(text, "does not exist"):
+		return fmt.Errorf("%w: %w", errUnknownUnit, err)
+	}
+	return err
+}
+
+// booted reports whether systemd runs this system, as sd_booted(3) does.
+func (m Manager) booted() bool {
+	dir := m.SystemdDir
+	if dir == "" {
+		dir = "/run/systemd/system"
+	}
+	_, err := os.Stat(dir)
+	return err == nil
 }
 
 func (m Manager) run(ctx context.Context, name string, args ...string) error {

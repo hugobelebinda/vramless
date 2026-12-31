@@ -3,7 +3,7 @@
 Description=Vramless for your other computers
 
 [Service]
-ExecStart="/home/a b/bin/vram$$less" host --log-file "/home/a b/.vramless/host.log"
+ExecStart="/home/a b/bin/vram$less" host --log-file "/home/a b/.vramless/host.log"
 Restart=on-failure
 RestartSec=5
 StandardOutput=append:/home/a b/.vramless/host.log
