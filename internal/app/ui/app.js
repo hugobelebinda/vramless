@@ -256,7 +256,7 @@
     if (S.view === "connect") { if (e.key === "Escape") VR.leaveConnect(); return; }
     if (S.view === "setup") { if (e.key === "Escape") VR.closeSetup(); return; }
     if (mod && k === "j") { e.preventDefault(); VR.toggleTerm(); }
-    if (e.key === "Escape" && !e.target.closest?.(".term")) { if (S.panel && innerWidth < 1000) VR.set({ panel: null }); else if (S.term) VR.set({ term: false }); }
+    if (e.key === "Escape" && !e.target.closest?.(".term")) { if (S.panel && innerWidth < 1000) VR.set({ panel: null, sub: null }); else if (S.term) VR.set({ term: false }); }
   });
 
   addEventListener("resize", () => { if (S.menu) VR.set({ menu: null }); });

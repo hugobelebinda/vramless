@@ -26,7 +26,7 @@ A new AWS account has no GPU quota. The setup says so and links to AWS's request
 
 - Each task works in its own copy of the repository (a git worktree), so your folder stays as it was and several tasks can run at once. It starts from the latest `main` on GitHub, whatever branch your folder is on. Work you haven't pushed isn't in it.
 - The agent makes a branch when it starts to change something, and the task shows its name.
-- The check button settles a task you're done with, and a merged pull request does too. Settled tasks are at the bottom of the sidebar. The arrow takes one up again, or just write to it.
+- The check button settles a task you're done with, and a merged pull request does too. Settled tasks are at the bottom of the sidebar. The arrow takes one up again, or just write to it. The bin next to the arrow deletes the conversation and the task's copy of the project, after asking. Its branch and its pull request stay, and you are told first if the copy has work that is nowhere else.
 - In the sidebar, each task shows its pull request (green is open, gray a draft, purple merged or closed) and the logo of the model that answered last.
 - Files that git ignores, such as `.env`, aren't in the copy. Settings can turn this off.
 - **Build** writes code, **Plan** only reads it and proposes. Each has its own model, and the message box shows the one that is on. With hybrid mode, the frontier model plans until you choose another one there. If you turn hybrid mode on or off later, the tasks that are in Plan follow.
@@ -34,7 +34,7 @@ A new AWS account has no GPU quota. The setup says so and links to AWS's request
 - The model menu has Vramless's models first, then your own computer's, then each [AI account you connected](own-models.md) under its own name, then the ones opencode brings. From Amazon Bedrock it shows only the models in Vramless's catalog.
 - Under the text box are the effort, with the levels that the chosen model has ("Fixed effort" when it has none), and the permissions. New tasks start with the effort you last chose on the New task page. The permissions are: ask for everything, ask before commands (the default), or full access.
 - While the agent works, a line next to a small brain says what it is thinking, one sentence at a time.
-- The box at the top right shows the task's branch, the branch's pull request, the changes and the subagents. Press one to open it. **Ready** marks a draft as ready for review.
+- The box at the top right shows the task's branch, the branch's pull request, the changes and the subagents. Press one to open it: a subagent opens with what it was given, its commands and its answer, as it works. A task you started from an issue shows the issue too. **Ready** marks a draft as ready for review.
 - The changes, the pull request and a terminal open next to the task. The terminal is in your project's folder, not in the task's copy. In the changes, press a line to write a comment on it for the agent.
 - Type `@` to name a file. Paste or drop a picture, such as a screenshot: Qwen4 and Muse Glimmer read them, and so do some frontier models. The app says so when the model you chose can't.
 - Type `#` to name a pull request, and pick it from the list: green is open, gray a draft, purple closed or merged. The agent gets its title, branch and address, and reads the rest with `gh`.

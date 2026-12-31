@@ -146,7 +146,7 @@ button.who { max-width: 420px; } button.who:hover, button.who[aria-expanded="tru
 .glance .line > svg { color: var(--faint); } .glance button.line:hover { background: rgba(255,255,255,.07); color: var(--ink); }
 .glance > .line { flex: none; max-width: 36%; } .glance .of-pr { display: flex; align-items: center; min-width: 0; } .of-pr .grow { display: flex; align-items: center; gap: 8px; min-width: 0; text-align: left; } .of-pr .title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .of-pr .num { display: inline-flex; align-items: center; gap: 7px; flex: none; } .btn.ready { height: 24px; padding: 0 9px; flex: none; font-size: var(--sm); }
-.glance.none, .glance .line.one { display: none; } .glance .agents .top { white-space: nowrap; }
+.glance.none, .glance .line.one { display: none; } .glance .agents .top { white-space: nowrap; text-align: left; }
 @container chat (min-width: 900px) {
   .glance { display: block; position: absolute; z-index: 5; top: 14px; right: 16px; width: 264px; padding: 5px; border: 1px solid #262626; border-radius: 10px; background: rgba(11,11,11,.9); box-shadow: 0 10px 30px -10px #000; }
   .glance.none { display: none; }
@@ -161,11 +161,24 @@ button.who { max-width: 420px; } button.who:hover, button.who[aria-expanded="tru
   .glance:not(.none) ~ .flow > div, .glance:not(.none) ~ .dock { margin-left: max(0px, min((100% - var(--col)) / 2, 100% - var(--col) - 272px)); margin-right: 0; width: calc(100% - 272px); }
 }
 
+/* the subagents in the panel: all of them, or what one was given and does */
+.agent-list { padding: 6px 8px; } .agent-row { display: flex; align-items: center; gap: 10px; width: 100%; height: 34px; padding: 0 10px; border-radius: var(--r); text-align: left; color: #c9c9c9; font-size: var(--md); }
+.agent-row:hover:not(:disabled) { color: var(--ink); background: var(--hover); } .agent-row > svg { color: var(--faint); } .agent-row .spin, .agent-top .spin { width: 11px; height: 11px; margin: 0 1px; }
+.agent-row .faint, .agent-top .faint { flex: none; font-size: var(--sm); }
+.agent-top { display: flex; align-items: center; gap: 8px; flex: none; height: 40px; padding: 0 16px 0 8px; border-bottom: 1px solid var(--line); font-size: var(--md); }
+.agent-asks { flex: none; padding: 0 12px 12px; } .agent-asks .ask { margin: 0; flex-wrap: wrap; }
+.panel .flow > div { padding: 16px 18px 24px; gap: 14px; } .panel .flow > div > * { margin-right: 0; }
+.given { padding: 10px 13px; border: 1px solid var(--line-2); border-radius: var(--r-lg); background: var(--raise); font-size: var(--md); color: var(--muted); }
+.its-work { display: flex; align-items: center; gap: 4px; width: 100%; padding: 7px 13px; border-top: 1px solid var(--line); font-size: var(--sm); color: var(--muted); } .its-work:hover { color: var(--ink); }
+
 /* Checking a task off, and the settled ones above the GPU. */
 .settle { position: absolute; top: 2px; right: 3px; width: 22px; height: 22px; display: inline-flex; align-items: center; justify-content: center; border-radius: var(--r); color: var(--muted); opacity: 0; }
 .settle:hover { color: var(--ink); }
 .task-row:hover .settle, .settle:focus-visible { opacity: 1; }
 .task-row.can:hover .mk, .task-row.can:has(.settle:focus-visible) .mk, .task-row.can:hover .done .when, .task-row.can:has(.settle:focus-visible) .done .when { visibility: hidden; }
+.settle.bin { right: 27px; } .settle.bin:hover { color: #ff7b72; }
+.task-row.can:has(.bin):hover .settle, .task-row:has(.bin:focus-visible) .settle, .task-row:has(.bin):has(.settle:focus-visible) .settle { opacity: 1; }
+.task-row.can:hover .done, .task-row.can:has(.settle:focus-visible) .done { padding-right: 56px; } .task-row.can:hover .done .when, .task-row.can:has(.settle:focus-visible) .done .when { display: none; }
 .settled { flex: none; display: flex; flex-direction: column; min-height: 0; max-height: 40%; padding: 4px 8px 6px; border-top: 1px solid var(--line); }
 .settled-row { display: flex; align-items: center; gap: 11px; flex: none; width: 100%; height: 28px; padding: 0 9px; border-radius: var(--r); font-size: var(--md); color: var(--faint); text-align: left; }
 .settled-row:hover { color: var(--ink); } .settled-row[aria-expanded="true"] .turn { transform: rotate(90deg); }

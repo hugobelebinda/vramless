@@ -9,7 +9,8 @@ VR.newState = () => ({
   copies: null,           // the tasks' copies on the disk [{dir, bytes}], for Settings
   settled: false,         // it is known whether this is a first run
   side: true,             // the sidebar is shown
-  panel: null,            // "changes" | "pr" | null
+  panel: null,            // "changes" | "pr" | "agents" | null
+  sub: null,              // the subagent whose work the panel shows, kept as a task is: {id, top, name, msgs, running}
   term: false,            // the terminal is shown
   menu: null,             // the key of the open menu, if any
   query: "",              // the sidebar search
@@ -179,7 +180,8 @@ VR.accessOf = permissions => {
 // ---- the conversation, as events build it
 // A task's msgs are user messages and assistant messages; an assistant message holds
 // content parts: reasoning and text (by ordinal) and tools (by id), in the order they arrived.
-const findTask = (state, id) => state.tasks[id];
+// The subagent on screen is one of them.
+const findTask = (state, id) => state.tasks[id] || (state.sub && state.sub.id === id ? state.sub : undefined);
 // An event older than the last fetch of this task is already in the fetched messages: skip it.
 const stale = (task, e) => task.syncedAt && e.created && e.created <= task.syncedAt;
 
@@ -203,7 +205,7 @@ const close = m => m.content.forEach(p => { p.open = false; });
 
 // The questions that wait for an answer, oldest first: tools and subagents can ask at the same time.
 function applyPermission(state, type, d) {
-  const t = findTask(state, d.sessionID) || findTask(state, state.children[d.sessionID]);
+  const t = state.tasks[d.sessionID] || state.tasks[state.children[d.sessionID]];
   if (!t) return state;
   if (type === "permission.asked" && !t.asks.some(r => r.id === d.id)) t.asks = [...t.asks, d];
   if (type === "permission.replied") t.asks = t.asks.filter(r => r.id !== d.requestID);
@@ -214,11 +216,16 @@ VR.applyEvent = (state, e) => {
   const d = e.data || {}, id = findTask(state, d.sessionID);
   if (id && (e.type === "session.archived" || e.type === "session.unarchived")) { id.archived = e.type === "session.archived" ? e.created || Date.now() : 0; return state; }
   if (e.type.startsWith("permission.")) return applyPermission(state, e.type, d);
-  if (!id && e.type === "session.created" && d.parentID) { // a subagent: its questions go to the task on top
+  if (!state.tasks[d.sessionID] && e.type === "session.created" && d.parentID) { // a subagent: its questions go to the task on top
     state.children[d.sessionID] = state.children[d.parentID] || d.parentID;
     return state;
   }
-  if (!id && e.type.startsWith("session.execution.")) state.working[d.sessionID] = e.type === "session.execution.started";
+  if (!state.tasks[d.sessionID] && e.type.startsWith("session.execution.")) state.working[d.sessionID] = e.type === "session.execution.started";
+  if (e.type === "session.deleted") {
+    for (const of of [state.tasks, state.children, state.working]) delete of[d.sessionID];
+    if (state.sub && [state.sub.id, state.sub.top].includes(d.sessionID)) state.sub = null;
+    return state;
+  }
   if (!id) return state; // a session we don't know: the session list will bring it
   switch (e.type) {
     case "session.created":
@@ -483,6 +490,11 @@ VR.against = (state, t) => { const g = state.gits[VR.dirOf(t)] || {}; return g.d
 // The agent did something with GitHub since the last message: a pull request may be new.
 VR.usedGitHub = t => t.msgs.slice(t.msgs.findLastIndex(m => m.kind === "user") + 1).some(m => (m.content || []).some(p =>
   p.type === "tool" && SHELL.includes(p.name) && /\bgh\s+(pr|api)\b|\bgit\b[^\n]*\bpush\b/.test((p.state.input && p.state.input.command) || "")));
+// The issue a task started from: {url, n, title}. The title is only known while the issue is open.
+VR.issueOf = (state, t) => {
+  const url = ours(t).issue, known = url && ((state.github || {}).issues || []).find(i => i.url === url);
+  return url ? { url, n: url.split("/").pop(), title: known ? known.title : "" } : null;
+};
 VR.taskOfIssue = (state, i) => Object.values(state.tasks).find(t => ours(t).issue === i.url) || null;
 // Done with: the person checked it off, or its pull request is merged and they didn't take it up again.
 VR.isSettled = (state, t) => VR.statusOf(t) === "idle" && (!!t.archived || (!ours(t).active && (VR.pullOf(state, t) || {}).state === "merged"));
@@ -543,11 +555,12 @@ VR.thoughtOf = t => {
   return "";
 };
 // The subagents a task started: those that work first, then the latest. One can go on in the
-// background after its call has ended.
+// background after its call has ended. child is its session: it isn't known at once. One that was given more
+// to do has several calls, and is there once.
 VR.agentsOf = (state, t) => t.msgs.flatMap(m => m.content || []).filter(p => p.type === "tool" && p.name === "subagent").map(p => {
   const input = p.state.input || {}, child = (p.state.metadata || {}).sessionID, called = ["streaming", "running"].includes(p.state.status);
-  return { id: p.id, name: input.description || input.agent || "Subagent", agent: input.agent || "", state: (called && t.running) || state.working[child] ? "running" : p.state.status === "completed" ? "done" : "failed" };
-}).reverse().sort((a, b) => (b.state === "running") - (a.state === "running"));
+  return { id: p.id, child: child || null, name: input.description || input.agent || "Subagent", agent: input.agent || "", asks: !!child && t.asks.some(r => r.sessionID === child), state: (called && t.running) || state.working[child] ? "running" : p.state.status === "completed" ? "done" : "failed" };
+}).reverse().filter((a, i, all) => !a.child || all.findIndex(x => x.child === a.child) === i).sort((a, b) => (b.state === "running") - (a.state === "running"));
 // The lines a task's edits changed, when its folder isn't its own.
 VR.editsOf = t => {
   let a = 0, d = 0;

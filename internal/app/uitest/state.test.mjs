@@ -408,6 +408,38 @@ test("the subagents of a task: at work first, and on in the background after the
   same(VR.toolResult("", asked), { out: ["Find them"] }, "the notes for the model aren't shown");
 });
 
+test("the subagent on screen is kept as a task is, and stays a subagent", () => {
+  const { state, sid, task } = replay(), before = task.msgs.length;
+  const call = (id, child) => ({ type: "tool", id, name: "subagent", state: { status: "completed", input: { description: "Look " + id }, content: [], metadata: { sessionID: child } } });
+  task.msgs.push({ kind: "assistant", id: "m", content: [call("a", "kid"), call("b", "other"), call("c", "kid")] });
+  same(VR.agentsOf(state, task).map(a => a.id), ["c", "b"], "one that was given more to do is there once");
+  state.sub = { id: "kid", top: sid, msgs: [], asks: [], syncedAt: 0, running: false };
+  const send = (type, d) => VR.applyEvent(state, { type, created: Date.now(), data: { sessionID: "kid", ...d } });
+  send("session.created", { parentID: sid });
+  send("session.execution.started");
+  send("session.inbox.enqueued", { inboxID: "u", item: { type: "user", payload: { text: "Look" } } });
+  send("session.text.delta", { assistantMessageID: "x", ordinal: 0, delta: "Found " });
+  send("session.text.delta", { assistantMessageID: "x", ordinal: 0, delta: "it" });
+  same(state.sub.msgs.map(m => m.text || m.content[0].text), ["Look", "Found it"]);
+  assert.ok(state.sub.running && state.working.kid, "the list says so too");
+  send("permission.asked", { id: "per_1", action: "shell" });
+  assert.equal(task.asks.length, 1, "its question is the task's");
+  assert.equal(state.sub.asks.length, 0);
+  assert.ok(VR.agentsOf(state, task).find(a => a.child === "kid").asks);
+  send("session.execution.succeeded");
+  assert.ok(!state.sub.running && !state.working.kid);
+  assert.equal(task.msgs.length, before + 1, "nothing of it is in the task's conversation");
+  VR.applyEvent(state, { type: "session.deleted", data: { sessionID: sid } });
+  assert.ok(!state.tasks[sid] && !state.sub, "a deleted task takes its subagent off the screen");
+});
+
+test("the issue a task started from", () => {
+  const url = "https://github.com/acme/shop/issues/42", t = { metadata: { vramless: { issue: url } } };
+  same(VR.issueOf({ github: { issues: [{ url, title: "Wrong total" }] } }, t), { url, n: "42", title: "Wrong total" });
+  same(VR.issueOf({ github: null }, t), { url, n: "42", title: "" }, "closed, or not read yet");
+  assert.equal(VR.issueOf({ github: null }, { metadata: {} }), null);
+});
+
 test("the first run: who gets it, its steps, and what each still needs", () => {
   const S = { setup: { configured: false, deployed: false }, projects: [], programs: [], account: null, github: null, accounts: null, prefs: { local: null }, guide: "hello" };
   assert.ok(VR.isNew(S));
