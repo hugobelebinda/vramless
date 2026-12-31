@@ -125,8 +125,10 @@
   };
   const loadAll = async () => {
     await known;
+    const ready = VR.ocReady();
     await Promise.all(S.projects.map(loadSessions));
     await loadActive();
+    if (ready) S.read = true;
     VR.set({});
     const working = Object.values(S.tasks).filter(t => t.running).map(dirOf);
     await Promise.all([loadGits(), ...[...new Set([...S.projects, ...working])].map(loadAsks)]);
@@ -284,8 +286,10 @@
     }
     return true;
   };
+  VR.starting = 0; // the messages on their way: the page isn't left before they are out
+  const outFirst = send => async (...a) => { VR.starting++; try { return await send(...a); } finally { VR.starting--; } };
   // The task is on the screen at once, and says what it waits for.
-  VR.sendNewTask = async (text, folder, issue, more = {}) => {
+  VR.sendNewTask = outFirst(async (text, folder, issue, more = {}) => {
     const mine = { id: "sending", folder, step: "Working", msgs: [{ kind: "user", id: "sending", text, pics: more.pics }], asks: [], running: true, location: { directory: folder } };
     const say = step => { if (mine.step !== step) { mine.step = step; VR.set({}); } };
     VR.set({ sending: mine, newError: null });
@@ -336,7 +340,7 @@
       else VR.toast(e.message);
       throw e;
     }
-  };
+  });
   VR.fromIssue = async i => {
     if (S.busy) return;
     VR.set({ busy: "issue", project: i.folder });
@@ -368,7 +372,7 @@
       throw e;
     }
   };
-  VR.sendPrompt = async (t, text, more) => {
+  VR.sendPrompt = outFirst(async (t, text, more) => {
     if (S.prefs.no_gpu && !VR.byAgy(t) && t.model && t.model.providerID === "vramless" && !VR.replan(S, t)) { const e = new Error("This task's model needs your GPU. Start a new task to go on with another."); fail(e); throw e; }
     within(VR.replan(S, t) || t.model || S.defaultModel);
     t.error = null;
@@ -382,7 +386,7 @@
       await prompt(t.id, dirOf(t), text, more);
     } catch (e) { fail(e); refreshTask(t); throw e; }
     wake(t.model || S.defaultModel);
-  };
+  });
   // The plan is good: Build takes over.
   VR.startBuilding = async t => {
     await VR.setAgent(t, "build");
@@ -762,15 +766,35 @@
     loadInfo().then(() => VR.set({})); connect(); VR.loadAccounts();
   };
 
+  // What the person chose in the sidebar, on the computer that has it.
+  VR.arrive = async what => {
+    const { task, project, add, carry } = what;
+    if (carry && (carry.text || carry.pics.length)) { S.drafts.new = carry.text; S.pics.new = carry.pics; }
+    if (!task) { VR.set({ going: null }); VR.openNew(S.projects.includes(project) ? project : null); if (add) VR.pickProject(); return; }
+    if (!S.tasks[task]) {
+      VR.set({ going: what });
+      try {
+        if (!await ocThere(() => {})) { VR.set({ going: null }); return VR.openNew(); } // the page says what is wrong
+        takeSession((await api.oc("/session/" + task)).data);
+        await loadGits([project]); // where its copies are
+      } catch (e) { VR.set({ going: null }); if (!e.away) VR.toast(e.status === 404 ? "That task isn't there any more." : e.message); return VR.openNew(); }
+    }
+    VR.set({ going: null });
+    return VR.openTask(task);
+  };
+
   (async () => {
+    const what = S.going;
     VR.mount();
     await VR.awaitHost();
+    VR.unpack();
     VR.sayOlder();
     known = Promise.all([loadInfo(), loadPrefs()]);
     VR.pollPrograms();
+    if (what) known.then(() => VR.arrive(what));
     await Promise.all([known, VR.loadSetup()]);
-    if (S.view === "new") VR.openNew(); // or the person was faster
-    if (S.view === "new" && VR.isNew(S) && !VR.hostNow(S)) { VR.guide("hello"); loadAccount().then(VR.lookAhead); }
+    if (S.view === "new" && !what) VR.openNew(); // or the person was faster
+    if (S.view === "new" && !what && VR.isNew(S) && !VR.hostNow(S)) { VR.guide("hello"); loadAccount().then(VR.lookAhead); }
     S.settled = true;
     VR.startGpu();
     loadUsage();

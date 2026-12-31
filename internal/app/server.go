@@ -308,10 +308,10 @@ func (s *server) timed(serve http.HandlerFunc) http.HandlerFunc {
 	}
 }
 
-// tooLong leaves out the folder dialog, which waits for the person, and the
-// calls that stay open.
+// tooLong leaves out the folder dialog, which waits for the person, a computer
+// that may be off, and the calls that stay open.
 func tooLong(r *http.Request, d time.Duration) bool {
-	return d >= noticeable && r.URL.Path != "/api/app/folder" && r.URL.Path != "/api/oc/event" && r.Header.Get("Upgrade") == ""
+	return d >= noticeable && r.URL.Path != "/api/app/folder" && r.URL.Path != othersPath && r.URL.Path != "/api/oc/event" && r.Header.Get("Upgrade") == ""
 }
 
 type appRoute struct {
@@ -372,6 +372,8 @@ func (s *server) appRoutes() map[string]appRoute {
 		"/api/app/hosts/use":           {s.useHandler, post},
 		"/api/app/host":                {s.hostHandler, []string{http.MethodGet, http.MethodPut}},
 		"/api/app/skills":              {s.skillsHandler, post},
+		overviewPath:                   {s.overviewHandler, get},
+		othersPath:                     {s.othersHandler, get},
 	}
 }
 

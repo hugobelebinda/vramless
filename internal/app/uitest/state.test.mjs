@@ -785,6 +785,32 @@ test("the computer the window shows, and whether it is there", () => {
   assert.equal(VR.when("0001-01-01T00:00:00Z"), "never");
 });
 
+test("the sidebar has every computer, and says what happens on the others", () => {
+  const S = VR.newState();
+  assert.equal(VR.machines(S).length, 0);
+  S.hosts = { name: "laptop", active: "", hosts: [] };
+  assert.equal(VR.machines(S).length, 0, "alone, there is nothing to tell apart");
+  S.hosts.hosts = [{ id: "a", name: "desktop" }, { id: "b", name: "server" }];
+  S.others = { a: { state: "connected", projects: [], tasks: [] }, b: { state: "older", projects: [], tasks: [] } };
+  const seen = () => VR.machines(S).map(c => [c.name, c.shown, VR.machineSays(c)].join());
+  assert.deepEqual([...seen()], ["laptop,true,", "desktop,false,", "server,false,Update Vramless there"]);
+  S.hosts.active = "b"; S.others.a.state = "connecting";
+  assert.deepEqual([...seen()], ["laptop,false,", "desktop,false,Not there now", "server,true,"], "their places stay");
+
+  const at = (...tasks) => ({ state: "connected", projects: ["/shop"], tasks: tasks.map(([id, state]) => ({ id, state })) });
+  const news = (was, now) => VR.newsFrom(was, now).map(n => n.task.id + ": " + n.what).join("; ");
+  assert.equal(news(undefined, at(["1", "needs-you"])), "", "the first look is no news");
+  assert.equal(news(at(["1", "running"], ["2", "running"], ["3", "idle"]), at(["1", "idle"], ["2", "needs-you"], ["3", "idle"])), "1: Finished; 2: Needs your approval");
+  assert.equal(news(at(["1", "needs-you"]), at(["1", "needs-you"])), "", "said once");
+  assert.equal(news(at(["1", "running"]), { state: "connecting", projects: [], tasks: [] }), "", "a computer that went off finished nothing");
+
+  // What the page keeps of its own tasks has the form of the others'.
+  S.projects = ["/shop"];
+  const t = (id, updated, more) => ({ id, updated, title: id, msgs: [], asks: [], location: { directory: "/shop" }, ...more });
+  S.tasks = { 1: t("1", 1), 2: t("2", 2, { running: true, model: { providerID: "p", id: "m" } }), 3: t("3", 3, { archived: 5 }), 4: t("4", 4, { location: { directory: "/other" } }) };
+  assert.deepEqual(JSON.parse(JSON.stringify(VR.glimpses(S).tasks)), [{ id: "2", title: "2", project: "/shop", state: "running", updated: 2, model: { providerID: "p", id: "m" } }, { id: "1", title: "1", project: "/shop", state: "idle", updated: 1, model: null }]);
+});
+
 test("an id from another computer can't lead a call elsewhere", async () => {
   const asked = [];
   const page = { URL, VR: { shown: "0a1b" }, location: { origin: "http://127.0.0.1:1", reload() { asked.push("reload"); } },

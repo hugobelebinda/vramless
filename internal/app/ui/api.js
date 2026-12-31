@@ -19,7 +19,7 @@ VR.api = (() => {
       const err = new Error((out && (out.error || out.message)) || res.statusText || ("HTTP " + res.status));
       err.status = res.status;
       if (out && (out.away || out.unpaired)) { err.away = true; VR.lineDown(); } // the line to the other computer is down
-      if (out && out.moved) location.reload(); // another window chose another computer
+      if (out && out.moved && !VR.state.going) location.reload(); // another window chose another computer
       err.needs = out && out.needs; // "aws" or "openrouter": connecting it fixes this
       throw err;
     }
@@ -88,6 +88,7 @@ VR.api = (() => {
     pickFolder: () => send("/api/app/folder", "POST"),
     folders: dir => send("/api/app/folders?dir=" + encodeURIComponent(dir)),
     hosts: look => send("/api/app/hosts" + (look ? "?look" : "")),
+    others: id => send("/api/app/others" + (id ? "?id=" + encodeURIComponent(id) : "")),
     pairHost: (address, code) => send("/api/app/hosts/pair", "POST", { address, code }),
     useHost: id => send("/api/app/hosts/use", "POST", { id }),
     dropHost: id => send("/api/app/hosts", "DELETE", { id }),

@@ -73,6 +73,9 @@ VR.newState = () => ({
   table: false,           // its table instead of its chart
   ocDown: false,          // opencode doesn't answer
   hosts: null,            // the computers used from here: {name, active, state, older, hosts: [{id, name, state, version}]}
+  others: {},             // the computers the window doesn't show: id -> {state, home, projects, tasks: [{id, title, project, state, updated, model}]}
+  read: false,            // the tasks of the one it shows were read
+  going: null,            // on the way to another one: {name, title, project, task, add, carry}
   host: null              // this computer, as the others use it: {on, name, addresses, code, until, paired, problem}
 });
 
@@ -80,6 +83,20 @@ VR.newState = () => ({
 VR.hostNow = S => (S.hosts && S.hosts.active && S.hosts.hosts.find(c => c.id === S.hosts.active)) || null;
 VR.isAway = S => { const c = VR.hostNow(S); return !!c && c.state !== "connected"; };
 VR.lineSays = c => ({ connected: "Connected", connecting: "Not there now", unpaired: "It removed this computer" })[c.state] || "";
+// The computers in the sidebar, this one first: {id, name, shown, state}. None without a paired one.
+VR.machines = S => !S.hosts || !S.hosts.hosts.length ? [] : [{ id: "", name: S.hosts.name }, ...S.hosts.hosts].map(c => {
+  const shown = c.id === S.hosts.active, o = S.others[c.id];
+  return { id: c.id, name: c.name, shown, state: shown ? "connected" : (o && o.state) || "" };
+});
+VR.machineSays = c => c.state === "older" ? "Update Vramless there" : c.state === "connected" ? "" : VR.lineSays(c);
+// What the one on screen has, as the others say theirs: the sidebar shows it until the tasks are read again.
+VR.glimpses = S => ({ state: "connected", home: S.info && S.info.home, projects: S.projects, tasks: Object.values(S.tasks).filter(t => VR.projectOf(S, t) && !VR.isSettled(S, t))
+  .map(t => ({ id: t.id, title: t.title || "", project: VR.projectOf(S, t), state: VR.statusOf(t), updated: t.updated || 0, model: t.model || null })).sort((a, b) => b.updated - a.updated) });
+// What happened on another computer between two looks: a task that finished, or one that asks now.
+VR.newsFrom = (was, now) => !was || was.state !== "connected" || now.state !== "connected" ? [] : now.tasks.flatMap(t => {
+  const old = was.tasks.find(x => x.id === t.id), before = old && old.state;
+  return t.state === "needs-you" && before !== "needs-you" ? [{ task: t, what: "Needs your approval" }] : t.state === "idle" && before === "running" ? [{ task: t, what: "Finished" }] : [];
+});
 // "2 hours ago" for a time as the server writes it.
 VR.when = time => {
   const min = Math.floor((Date.now() - Date.parse(time)) / 60000);

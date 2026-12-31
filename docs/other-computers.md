@@ -7,7 +7,7 @@ The [desktop app](desktop.md) can use another of your computers in two ways:
 | | On your laptop | On the desktop at home |
 |---|---|---|
 | **Use only its model** | Your projects, the agents, git and the terminal | The model |
-| **Work there** | The window | Everything else: its projects, the agents, the terminal, git and the models |
+| **Work there** | The window, with the projects of both in its sidebar | Everything else: its projects, the agents, the terminal, git and the models |
 
 Install Vramless on both, in the same version.
 
@@ -18,7 +18,7 @@ Install Vramless on both, in the same version.
 
 The code works once, for ten minutes. The two computers then know each other, and you don't need a code again.
 
-The app then asks what you want: **Use its model** or **Open**. To change your mind later, open **Settings**, find the computer under **Other computers** and press **Use**.
+Its projects are now in your sidebar. The app also asks what you want: **Use its model** or **Open**. To change your mind later, open **Settings**, find the computer under **Other computers** and press **Use**.
 
 ## Use only its model
 
@@ -30,7 +30,13 @@ Start your model server on the desktop. Its Vramless finds it, and your laptop's
 
 ## Work there
 
-The name at the top of the sidebar switches between your computers. Each has its own projects, tasks, accounts and settings.
+The sidebar lists the projects of all your paired computers, each computer under its own name. Open a task there, or start one with **+**, and it runs on that computer: its agents, its terminal, its files and its models. The top of the page names the computer when it isn't the one in front of you.
+
+- **Going back and forth** loses nothing: what you were typing and the terminals wait where you left them, and the agents go on.
+- **A new task** can go to any of them. Choose the project under the message box, and what you wrote goes along.
+- **When a task on another computer finishes** or needs your approval, the sidebar shows it. A notification says so when you're in another program.
+- **Pull requests, issues, skills, the GPU and the settings** are those of the computer you're on. Each has its own accounts.
+- **Your files stay where they are.** Nothing is copied from one computer to the other. For the same project on both, use git as usual.
 
 > [!WARNING]
 > A paired computer can run any command on this one, as with SSH. Only pair your own, and remove one you lose: **Settings**, **Other computers**, **Remove**.

@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -77,6 +78,15 @@ type ghCache struct {
 	view ghView
 	at   time.Time
 	key  string // the projects it was read for
+
+	last    atomic.Pointer[readPulls] // what was read last, for who can't wait for a read
+	looking sync.Mutex
+}
+
+// readPulls are the pull requests as they were read at one time.
+type readPulls struct {
+	pulls []ghPull
+	at    time.Time
 }
 
 // ghPullJSON and ghIssueJSON are what gh prints.
@@ -233,21 +243,31 @@ func (s *server) readGitHub(ctx context.Context, folders []string) ghView {
 }
 
 func (s *server) githubHandler(w http.ResponseWriter, r *http.Request) {
-	p, err := s.prefs.load()
+	v, err := s.gitHubNow(r.Context(), r.URL.Query().Has("fresh"))
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err)
 		return
 	}
+	writeJSON(w, http.StatusOK, v)
+}
+
+// gitHubNow is what GitHub has of the person's projects, not older than a minute.
+func (s *server) gitHubNow(ctx context.Context, fresh bool) (ghView, error) {
+	p, err := s.prefs.load()
+	if err != nil {
+		return ghView{}, err
+	}
 	key := strings.Join(p.Projects, "\n")
 	s.github.mu.Lock() // one read at a time: the others wait for its answer
 	defer s.github.mu.Unlock()
-	if s.github.key != key || time.Since(s.github.at) > ghCacheTTL || r.URL.Query().Has("fresh") {
-		ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 45*time.Second)
+	if s.github.key != key || time.Since(s.github.at) > ghCacheTTL || fresh {
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 45*time.Second)
 		defer cancel()
 		s.github.view, s.github.key = s.readGitHub(ctx, p.Projects), key
 		s.github.at = time.Now()
+		s.github.last.Store(&readPulls{s.github.view.Pulls, s.github.at})
 	}
-	writeJSON(w, http.StatusOK, s.github.view)
+	return s.github.view, nil
 }
 
 // maxPulls is how many pull requests "#" offers, the newest first.

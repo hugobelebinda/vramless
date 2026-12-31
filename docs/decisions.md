@@ -1007,6 +1007,21 @@ Why Vramless is built the way it is: each decision, the reason, and what was tur
 
 **Turned down.** Telling people to open their model server to the network: most servers have no key, so everyone on the network could use them. Sending the requests through the desktop's opencode: it would need the laptop's files.
 
+## D85: One sidebar for all paired computers, and no accounts
+
+**Decision.** (2026-12-31) The sidebar lists the projects and tasks of every paired computer, each under the computer's name. Opening one shows it where it is: the agents, the files and the terminal stay on the computer that has them. This replaces the menu that switched the whole window from one computer to another. There is no Vramless account and no sign-in with Google for this.
+
+**Why.** Someone with a laptop and a desktop thinks of a project, not of the computer it is on. Pairing (D70) already says which computers are the person's, and the line between them is encrypted. An account would need a server of the maker's that knows who has which projects, which is what Vramless promises not to have.
+
+- **Nothing is copied.** A project belongs to the computer it is on. Code goes from one to the other with git, as it does without Vramless.
+- **The page still shows one computer at a time,** and is loaded again for another one. Everything on it, from the model menu to the settings, is then that computer's, with no call that could reach the wrong one. What was being typed, the terminals and the sidebar are kept over that, in the window itself.
+- **Each computer sums itself up** in one answer: its projects, and its tasks with their title, state and model. The window asks each one on its own, so a computer that is off holds up no other.
+- **A message goes out first.** The window changes to another computer only once a message that was sent has reached its agent.
+
+**Known limits.** The settled tasks, the pull requests and the changed lines are only those of the computer on the page. A computer with an older Vramless has its name in the sidebar and no projects. A task that makes its first branch asks for it while its computer isn't on the page.
+
+**Turned down.** An account with a server: it costs money, holds people's data and adds a sign-in, for something that pairing does already. It is worth another look for teams, or for reaching a computer without a private network. Copying the projects between computers: two agents would change two copies, and someone has to merge them, which is git's work. One page that talks to several computers at once: every call would need the right computer, and one mistake runs a command on the wrong one.
+
 ---
 
 ## Research behind the decisions

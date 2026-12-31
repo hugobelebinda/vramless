@@ -235,8 +235,12 @@ button.who { max-width: 420px; } button.who:hover, button.who[aria-expanded="tru
 .kv .named .mlogo { flex: none; }
 .dialog .or { margin-top: 14px; } .dialog .list.models { max-height: 260px; overflow-y: auto; }
 
-/* Another computer (D70) */
-.computer { padding: 2px 8px 6px; } .computer .pick-menu { width: 100%; justify-content: flex-start; } .computer .pick-menu .cut { flex: 1; text-align: left; }
+/* Several computers (D70, D85): each has its projects under its name */
+.machine + .machine { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); }
+.machine > .proj:first-child { margin-top: 0; } .machine > .proj:first-child > button:first-child { gap: 10px; } .machine.on > .proj:first-child > button:first-child { color: #e6e6e6; }
+.machine > .proj:first-child .cut { flex: 1; text-align: left; }
+.crumb.far { display: inline-flex; align-items: center; gap: 7px; }
+.slow { opacity: 0; animation: come .2s .5s forwards; } @keyframes come { to { opacity: 1; } }
 .row.middle { justify-content: center; gap: 14px; margin-top: 20px; } .start .center { text-align: center; }
 .code.small { font-size: 16px; padding: 9px; margin: 6px 0 0; }
 .dialog .path { width: 100%; margin-top: 4px; font-family: var(--mono); font-size: var(--sm); } .drives { margin-top: 8px; }
