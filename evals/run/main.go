@@ -133,14 +133,15 @@ func run(ctx context.Context, args []string, key string, out, progress io.Writer
 		fillBuild(&result, build)
 	}
 	if *resume != "" {
-		result, err = evals.Read(*resume)
+		scored, err := evals.Read(*resume)
 		if err != nil {
 			return err
 		}
-		if result.Model != name || result.SuiteVersion != version {
-			return fmt.Errorf("evals: %s is of %s, suite %s, not of %s, suite %s", *resume, result.Model, result.SuiteVersion, name, version)
+		if err := sameRun(scored, result); err != nil {
+			return fmt.Errorf("-resume %s: %w", *resume, err)
 		}
-		result.Limits, result.MaxOutputTokens = suite.Limits, tokens
+		scored.Limits = suite.Limits
+		result = scored
 	}
 
 	client := &chat.Client{BaseURL: strings.TrimSuffix(*baseURL, "/"), Key: key, Model: *model, HTTP: &http.Client{}}

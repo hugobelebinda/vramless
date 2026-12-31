@@ -42,6 +42,20 @@ func TestStableNeedsAPassingResult(t *testing.T) {
 			t.Errorf("Validate with an old suite: err = %v, want one naming the suite", err)
 		}
 	})
+	// The file is of one build: another image or other arguments serve the
+	// same weights differently (review of PR #127).
+	t.Run("another image", func(t *testing.T) {
+		err := c.Validate(resultFS(t, own, "testdata/evals/other-image.json"), testSuite)
+		if err == nil || !strings.Contains(err.Error(), "image") {
+			t.Errorf("Validate with another image: err = %v, want one naming the image", err)
+		}
+	})
+	t.Run("other args", func(t *testing.T) {
+		err := c.Validate(resultFS(t, own, "testdata/evals/other-args.json"), testSuite)
+		if err == nil || !strings.Contains(err.Error(), "args") {
+			t.Errorf("Validate with other args: err = %v, want one naming the args", err)
+		}
+	})
 	t.Run("passing file", func(t *testing.T) {
 		if err := c.Validate(resultFS(t, own, "testdata/evals/pass.json"), testSuite); err != nil {
 			t.Errorf("Validate with a passing file: %v", err)
@@ -57,6 +71,25 @@ func TestCoversASiblingOfTheSameBuild(t *testing.T) {
 	files := resultFS(t, "run-0123456789abcdef0123456789abcdef01234567-2026-12-13.json", "testdata/evals/covers-sibling.json")
 	if err := c.Validate(files, testSuite); err != nil {
 		t.Errorf("Validate with covers of the same build: %v", err)
+	}
+}
+
+// A covers result stands for its sibling only while the entry that was run is
+// still the build that was scored.
+func TestCoversARunThatChangedSince(t *testing.T) {
+	c, err := load(t, "testdata/promotion/same-build.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range c.Models {
+		if c.Models[i].ID == "run" {
+			c.Models[i].Args = []string{"CONTEXT=262144", "MODEL=Q4"}
+		}
+	}
+	files := resultFS(t, "run-0123456789abcdef0123456789abcdef01234567-2026-12-13.json", "testdata/evals/covers-sibling.json")
+	err = c.Validate(files, testSuite)
+	if err == nil || !strings.Contains(err.Error(), "args") {
+		t.Errorf("Validate with covers of a run whose args changed: err = %v, want one naming the args", err)
 	}
 }
 

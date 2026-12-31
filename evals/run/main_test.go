@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -121,6 +122,64 @@ func TestRunRefuses(t *testing.T) {
 	} {
 		if err := run(t.Context(), args, "", io.Discard, io.Discard); err == nil || errors.Is(err, errMissed) {
 			t.Errorf("%s: err = %v", name, err)
+		}
+	}
+}
+
+// A file of another build, or of another output limit, isn't resumed: the
+// scores would mix, under the old build's name (review of PR #127).
+func TestRunResumeRefusesAnotherRun(t *testing.T) {
+	url := talker(t)
+	for name, change := range map[string]func(*evals.Result){
+		"another build": func(r *evals.Result) {
+			r.HFRepo, r.Revision, r.Engine, r.Image = "org/talker", "abc", "vllm", "vllm/vllm-openai:v1"
+		},
+		"another output limit": func(r *evals.Result) { r.MaxOutputTokens = 16 },
+	} {
+		t.Run(name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "result.json")
+			args := []string{"-base-url", url, "-model", "talker", "-suites", "conformance", "-max-tokens", "8", "-out", path}
+			if err := run(t.Context(), args, "secret-key", io.Discard, io.Discard); !errors.Is(err, errMissed) {
+				t.Fatalf("first run: %v", err)
+			}
+			r, err := evals.Read(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			r.Conformance = nil // what is left to run would be scored on top
+			change(&r)
+			if err := r.Write(path); err != nil {
+				t.Fatal(err)
+			}
+			if err := run(t.Context(), append(args, "-resume", path), "secret-key", io.Discard, io.Discard); err == nil || errors.Is(err, errMissed) {
+				t.Errorf("resume: err = %v, want a refusal", err)
+			}
+		})
+	}
+}
+
+func TestSameRun(t *testing.T) {
+	scored := evals.Result{Model: "qwen4-35b", SuiteVersion: "848f646d397f", MaxOutputTokens: 32768,
+		HFRepo: "org/qwen", Revision: "abc", Engine: "vllm", Image: "vllm/vllm-openai:v1", Args: []string{"--max-model-len", "524288"}}
+	if err := sameRun(scored, scored); err != nil {
+		t.Errorf("the same run: %v", err)
+	}
+	for name, change := range map[string]func(*evals.Result){
+		"model":        func(r *evals.Result) { r.Model = "muse-glimmer-1.5" },
+		"suite":        func(r *evals.Result) { r.SuiteVersion = "000000000000" },
+		"hf_repo":      func(r *evals.Result) { r.HFRepo = "org/other" },
+		"revision":     func(r *evals.Result) { r.Revision = "def" },
+		"engine":       func(r *evals.Result) { r.Engine = "llamacpp" },
+		"image":        func(r *evals.Result) { r.Image = "vllm/vllm-openai:v2" },
+		"args":         func(r *evals.Result) { r.Args = []string{"--max-model-len", "1048576"} },
+		"no build":     func(r *evals.Result) { r.HFRepo, r.Revision, r.Engine, r.Image, r.Args = "", "", "", "", nil },
+		"output limit": func(r *evals.Result) { r.MaxOutputTokens = 4096 },
+	} {
+		now := scored
+		now.Args = slices.Clone(scored.Args)
+		change(&now)
+		if err := sameRun(scored, now); err == nil {
+			t.Errorf("%s changed: resumed", name)
 		}
 	}
 }

@@ -201,7 +201,7 @@ func (m Model) validate(c *Catalog, evalResults fs.FS, suiteVersion string) []er
 	case StatusStable:
 		if m.Revision == "" {
 			add("status stable needs a pinned revision")
-		} else if evalResults != nil && revisionRE.MatchString(m.Revision) { // an unpinned revision is reported above
+		} else if evalResults != nil && revisionRE.MatchString(m.Revision) && (m.Image == "" || imageRE.MatchString(m.Image)) { // an unpinned revision or image is reported above
 			errs = append(errs, m.stableEvidence(c, evalResults, suiteVersion)...)
 		}
 	default:
@@ -214,14 +214,40 @@ func (m Model) validate(c *Catalog, evalResults fs.FS, suiteVersion string) []er
 type evalResult struct {
 	Model        string   `json:"model"`
 	Covers       []string `json:"covers"`
+	HFRepo       string   `json:"hf_repo"`
 	Revision     string   `json:"revision"`
+	Engine       string   `json:"engine"`
+	Image        string   `json:"image"`
+	Args         []string `json:"args"`
 	SuiteVersion string   `json:"suite_version"`
 	Pass         bool     `json:"pass"`
 }
 
+// otherBuild names what of the build the result was run on differs from the
+// catalog entry ran: its weights, engine, image or arguments. The revision
+// has its own message.
+func (r evalResult) otherBuild(ran Model) []string {
+	var out []string
+	if r.HFRepo != ran.HFRepo {
+		out = append(out, fmt.Sprintf("hf_repo %q, not %q", r.HFRepo, ran.HFRepo))
+	}
+	if r.Engine != string(ran.EngineName()) {
+		out = append(out, fmt.Sprintf("engine %q, not %q", r.Engine, ran.EngineName()))
+	}
+	if r.Image != ran.Image {
+		out = append(out, fmt.Sprintf("image %q, not %q", r.Image, ran.Image))
+	}
+	if !slices.Equal(r.Args, ran.Args) {
+		out = append(out, fmt.Sprintf("args %q, not %q", r.Args, ran.Args))
+	}
+	return out
+}
+
 // stableEvidence accepts status stable only with a passing result for this
 // revision and the current suite: the model's own file, or a result whose
-// covers names it and whose catalog entry is the same build.
+// covers names it and whose catalog entry is the same build. Either way the
+// result's build (hf_repo, engine, image, args) is still the catalog entry's
+// that was run: an image or arguments changed since aren't what was scored.
 func (m Model) stableEvidence(c *Catalog, evalResults fs.FS, suiteVersion string) []error {
 	add := func(format string, args ...any) error {
 		return fmt.Errorf("model %q: "+format, append([]any{m.ID}, args...)...)
@@ -254,6 +280,7 @@ func (m Model) stableEvidence(c *Catalog, evalResults fs.FS, suiteVersion string
 		if !isOwn && !isCover {
 			continue
 		}
+		ran := m // the entry the result was run on
 		if isOwn {
 			sawOwn = true
 		}
@@ -268,12 +295,15 @@ func (m Model) stableEvidence(c *Catalog, evalResults fs.FS, suiteVersion string
 				why = append(why, add("covers: %s is not the same build as %s", r.Model, m.ID))
 				continue
 			}
+			ran = run
 		}
-		switch {
+		switch other := r.otherBuild(ran); {
 		case !r.Pass:
 			why = append(why, add("status stable needs a passing eval result, and %s has pass: false", name))
 		case r.Revision != m.Revision:
 			why = append(why, add("status stable needs a result of revision %s, and %s has %s", m.Revision, name, r.Revision))
+		case len(other) > 0:
+			why = append(why, add("status stable needs a result of the build %s has now, and %s has %s", ran.ID, name, strings.Join(other, ", ")))
 		case r.SuiteVersion != suiteVersion:
 			why = append(why, add("status stable needs suite version %s, and %s has %s", suiteVersion, name, r.SuiteVersion))
 		default:

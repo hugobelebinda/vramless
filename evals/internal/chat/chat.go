@@ -129,17 +129,47 @@ func (c *Client) Complete(ctx context.Context, r Request) (Answer, error) {
 		return Answer{}, fmt.Errorf("chat: %w", err)
 	}
 	defer resp.Body.Close()
-	if b := resp.Header.Get("X-Vramless-Backend"); b != "" && b != "gpu" && b != "none" { // none: the gateway's own error
+	if b := resp.Header.Get(headerBackend); fromAnother(b) {
 		return Answer{}, fmt.Errorf("chat: %w: it came from %q", ErrBackend, b)
 	}
 	if resp.StatusCode != http.StatusOK {
 		b, _ := io.ReadAll(io.LimitReader(resp.Body, 2048))
 		return Answer{}, &StatusError{Code: resp.StatusCode, Body: strings.TrimSpace(string(b))}
 	}
+	var a Answer
 	if r.Stream {
-		return readStream(resp.Body, start, time.Now)
+		a, err = readStream(resp.Body, start, time.Now)
+	} else {
+		a, err = readWhole(resp.Body)
 	}
-	return readWhole(resp.Body)
+	if err != nil && ctx.Err() != nil {
+		// The time ran out while the answer came: the build's, or the run's
+		// (Retryable), not a broken answer.
+		return a, fmt.Errorf("chat: the answer wasn't over in time: %w", ctx.Err())
+	}
+	// A gateway that sent its headers while it waited for the GPU names the
+	// backend in a trailer, which is read at the end of the body. The gateway
+	// ends the body right after [DONE]; a server that keeps it open is cut off.
+	cut := time.AfterFunc(drainLimit, func() { resp.Body.Close() })
+	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 16<<20)) // what is left is of no use; its error is the answer's
+	cut.Stop()
+	if b := resp.Trailer.Get(headerBackend); fromAnother(b) {
+		return Answer{}, fmt.Errorf("chat: %w: it came from %q", ErrBackend, b)
+	}
+	return a, err
+}
+
+// drainLimit bounds the read of what follows an answer, for its trailers.
+const drainLimit = 5 * time.Second
+
+// headerBackend is Vramless's gateway naming the backend that answered
+// (PLAN.md, Contracts: Gateway HTTP API), in a header or a trailer.
+const headerBackend = "X-Vramless-Backend"
+
+// fromAnother reports whether the gateway named a backend other than the GPU.
+// none is the gateway's own error.
+func fromAnother(backend string) bool {
+	return backend != "" && backend != "gpu" && backend != "none"
 }
 
 type usage struct {
@@ -150,7 +180,7 @@ type usage struct {
 func readWhole(r io.Reader) (Answer, error) {
 	data, err := io.ReadAll(io.LimitReader(r, 16<<20))
 	if err != nil {
-		return Answer{}, fmt.Errorf("chat: %w", err)
+		return Answer{}, fmt.Errorf("chat: %w: %w", ErrBroken, err)
 	}
 	var body struct {
 		Choices []struct {

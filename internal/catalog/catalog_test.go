@@ -18,7 +18,11 @@ var evalFiles = fstest.MapFS{
 	"big-0123456789abcdef0123456789abcdef01234567-2026-12-13.json": {Data: []byte(`{
   "date": "2026-12-13",
   "model": "big",
+  "hf_repo": "Example/Big-FP8",
   "revision": "0123456789abcdef0123456789abcdef01234567",
+  "engine": "vllm",
+  "image": "vllm/vllm-openai:v1@sha256:abababababababababababababababababababababababababababababababab",
+  "args": ["--enable-prefix-caching", "--max-model-len", "auto"],
   "suite_version": "suitefixture",
   "pass": true
 }`)},

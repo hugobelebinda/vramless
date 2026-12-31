@@ -224,6 +224,14 @@ func TestRunServerErrors(t *testing.T) {
 			_, _ = io.Copy(io.Discard, r.Body) // the server only sees the client leave once the body is read
 			<-r.Context().Done()
 		}, reasonTimeout},
+		// A model that is still answering when the time is up is the build's
+		// doing too, not a broken answer (review of PR #127).
+		"still answering": {func(w http.ResponseWriter, r *http.Request) {
+			_, _ = io.Copy(io.Discard, r.Body)
+			fmt.Fprint(w, `data: {"choices":[{"delta":{"content":"Let me think"}}]}`+"\n\n")
+			w.(http.Flusher).Flush()
+			<-r.Context().Done()
+		}, reasonTimeout},
 	} {
 		t.Run(name, func(t *testing.T) {
 			got := run(t, s, server(t, tc.h))

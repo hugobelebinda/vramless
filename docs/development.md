@@ -92,6 +92,6 @@ make eval-smoke                                                          # the C
 
 `make eval-smoke` starts `deploy/dev/docker-compose.yml`, puts the gateway in front, and runs the cases in `evals/conformance/smoke`. It then starts `deploy/dev/docker-compose.broken.yml` and passes only when that run fails. The smoke cases ask for a tool call and run at temperature 0, so a small CPU model can pass them twice. They are not part of the suite hash.
 
-A run waits for a server in trouble (a 5xx, a 429, an answer that breaks off) for about twenty minutes in all, then stops; `-resume <file>` goes on where it stopped. Such trouble is never counted against the model (`docs/decisions.md`, D90).
+A run waits for a server in trouble (a 5xx, a 429, an answer that breaks off) for about twenty minutes in all, then stops; `-resume <file>` goes on where it stopped, and refuses a file of another build, suite or output limit. Such trouble is never counted against the model; a request whose time runs out is (`docs/decisions.md`, D90).
 
 A coding task is a folder of `evals/coding/testdata/tasks`: `task.json`, `repo/` (what the model gets), `hidden/` (the tests the check adds), `solution/`, and scripts in `right/` and `wrong/` that change the repository as a model might. `go test ./evals/coding` needs Docker: the untouched repository and every `wrong/` script have to fail the check, and the solution and every `right/` script have to pass it.

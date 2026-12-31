@@ -87,6 +87,9 @@ printf 'stacks:\n  dev:\n    model: dev-tiny\n    gateway: { listen: "127.0.0.1:
 key=$(openssl rand -hex 32)
 
 make build >/dev/null
+# Built, not `go run`: go run exits 1 for any failure, and the check below
+# needs the runner's own 2 (it broke) apart from 1 (a case missed).
+go build -o "$home/eval-run" ./evals/run
 
 run_smoke() {
   local file=$1
@@ -100,7 +103,7 @@ run_smoke() {
   wait_http "http://127.0.0.1:${port}/healthz" || return 2
 
   status=0
-  VRAMLESS_API_KEY="$key" go run ./evals/run -base-url "http://127.0.0.1:${port}/v1" -model dev-tiny -suites conformance -smoke || status=$?
+  VRAMLESS_API_KEY="$key" "$home/eval-run" -base-url "http://127.0.0.1:${port}/v1" -model dev-tiny -suites conformance -smoke || status=$?
 
   kill "$gw_pid" 2>/dev/null || true
   wait "$gw_pid" 2>/dev/null || true

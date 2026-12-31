@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -134,4 +135,32 @@ func ready(ctx context.Context, client *chat.Client) error {
 		Messages: []chat.Message{{Role: "user", Content: "Reply with the word ready."}}, MaxTokens: 8,
 	})
 	return err
+}
+
+// sameRun reports, as an error, what keeps a run from going on from the file
+// scored: another model, suite, build or output limit. Its scores and the new
+// ones would be put together under the build the file names.
+func sameRun(scored, now evals.Result) error {
+	var diff []string
+	add := func(field, was, is string) {
+		if was != is {
+			diff = append(diff, fmt.Sprintf("%s %q, not %q", field, was, is))
+		}
+	}
+	add("model", scored.Model, now.Model)
+	add("suite", scored.SuiteVersion, now.SuiteVersion)
+	add("hf_repo", scored.HFRepo, now.HFRepo)
+	add("revision", scored.Revision, now.Revision)
+	add("engine", scored.Engine, now.Engine)
+	add("image", scored.Image, now.Image)
+	if !slices.Equal(scored.Args, now.Args) {
+		diff = append(diff, fmt.Sprintf("args %q, not %q", scored.Args, now.Args))
+	}
+	if scored.MaxOutputTokens != now.MaxOutputTokens {
+		diff = append(diff, fmt.Sprintf("max_output_tokens %d, not %d", scored.MaxOutputTokens, now.MaxOutputTokens))
+	}
+	if len(diff) > 0 {
+		return fmt.Errorf("evals: the file is of another run: %s", strings.Join(diff, ", "))
+	}
+	return nil
 }

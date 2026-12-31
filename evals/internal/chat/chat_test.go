@@ -240,3 +240,106 @@ func TestPatienceStopsWithTheRun(t *testing.T) {
 		t.Errorf("err = %v after %v, want the run's end at once", err, time.Since(start))
 	}
 }
+
+// After a wait for the GPU, the gateway has sent its headers already and names
+// the backend in a trailer (internal/api: committed). The fallback's answer is
+// still another model's (review of PR #127).
+func TestCompleteReadsTheBackendTrailer(t *testing.T) {
+	backend := ""
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req struct{ Stream bool }
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		// As the gateway's keepalive does, which only a streamed request gets;
+		// a whole answer is read the same way.
+		w.WriteHeader(http.StatusOK)
+		if req.Stream {
+			_, _ = w.Write([]byte(": waiting for the GPU\n\n"))
+		}
+		w.(http.Flusher).Flush()
+		w.Header().Set(http.TrailerPrefix+"X-Vramless-Backend", backend)
+		if req.Stream {
+			_, _ = w.Write([]byte(sse(`{"choices":[{"delta":{"content":"Hi."},"finish_reason":"stop"}]}`, `[DONE]`)))
+			return
+		}
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"content":"Hi."}}]}`))
+	}))
+	defer srv.Close()
+	c := Client{BaseURL: srv.URL, HTTP: srv.Client()}
+	for _, stream := range []bool{true, false} {
+		for b, ok := range map[string]bool{"gpu": true, "bedrock": false, "openrouter": false} {
+			backend = b
+			if _, err := c.Complete(t.Context(), Request{Stream: stream}); errors.Is(err, ErrBackend) == ok {
+				t.Errorf("stream %v, answered by %q: err = %v", stream, b, err)
+			}
+		}
+	}
+}
+
+// A model still answering when the request's time is up is the build's doing,
+// as a timeout before the answer is: it isn't tried again (review of PR #127).
+func TestCompleteTimeoutWhileStreaming(t *testing.T) {
+	stop := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(sse(`{"choices":[{"delta":{"content":"Let me think"}}]}`)))
+		w.(http.Flusher).Flush()
+		select { // a model that goes on and on
+		case <-r.Context().Done():
+		case <-stop:
+		}
+	}))
+	defer srv.Close()
+	defer close(stop)
+	c := Client{BaseURL: srv.URL, HTTP: srv.Client()}
+	ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
+	defer cancel()
+	_, err := c.Complete(ctx, Request{Stream: true})
+	if !errors.Is(err, context.DeadlineExceeded) || Retryable(err) {
+		t.Errorf("err = %v: want the timeout, not retryable", err)
+	}
+}
+
+// A whole answer cut off on the way, as the gateway cuts one when the GPU's
+// answer breaks (internal/api/relay.go), is the server's trouble (review of
+// PR #127).
+func TestCompleteDroppedWholeAnswer(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"content":"Hel`))
+		w.(http.Flusher).Flush()
+		panic(http.ErrAbortHandler)
+	}))
+	defer srv.Close()
+	c := Client{BaseURL: srv.URL, HTTP: srv.Client()}
+	_, err := c.Complete(t.Context(), Request{})
+	if !errors.Is(err, ErrBroken) || !Retryable(err) {
+		t.Errorf("err = %v: want ErrBroken, retryable", err)
+	}
+}
+
+// A server that keeps the body open after [DONE] doesn't hold the answer up
+// for the whole request time.
+func TestCompleteDoesNotWaitAfterTheEnd(t *testing.T) {
+	stop := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(sse(`{"choices":[{"delta":{"content":"Hi."},"finish_reason":"stop"}]}`, `[DONE]`)))
+		w.(http.Flusher).Flush()
+		select {
+		case <-r.Context().Done():
+		case <-stop:
+		}
+	}))
+	defer srv.Close()
+	defer close(stop)
+	c := Client{BaseURL: srv.URL, HTTP: srv.Client()}
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	defer cancel()
+	start := time.Now()
+	a, err := c.Complete(ctx, Request{Stream: true})
+	if err != nil || a.Text != "Hi." {
+		t.Errorf("got %+v, %v", a, err)
+	}
+	if took := time.Since(start); took > drainLimit+2*time.Second {
+		t.Errorf("took %s, want about %s at most", took, drainLimit)
+	}
+}
