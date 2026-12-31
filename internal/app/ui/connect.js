@@ -80,7 +80,7 @@
     const back = () => { VR.closeDialog("helper"); VR.set({ newError: null }); VR.focusBox(d.box); };
     const pick = VR.pickModel(async m => { await VR.setPref({ helper: m }); if (S.prefs.helper) back(); });
     return { title: "Choose a model for your helpers", body: [say("Your task's model plans the work and reviews it. Helpers write the code, on the model you choose here. It can be one on your own hardware."),
-      h("div", { class: "list models", "data-scroll": "helper" }, VR.modelOptions(null, false).map(o => h("button", { class: "pick", onclick: () => pick(o.id) }, VR.modelLogo(o.logo || "", 18), h("span", { class: "grow" }, o.name, o.sub && h("small", {}, o.sub))))),
+      h("div", { class: "list models grouped", "data-scroll": "helper" }, VR.modelOptions(null, false).map((o, i, all) => [VR.groupHead(o, all[i - 1]), h("button", { class: "pick", onclick: () => pick(o.id) }, h("span", { class: "grow" }, o.name, o.sub && h("small", {}, o.sub)), VR.modelLogo(o.logo || "", 16))])),
       h("p", { class: "note" }, "You can change it in Settings, under Agents.")],
     actions: button("Not now", back) };
   };

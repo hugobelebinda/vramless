@@ -78,13 +78,15 @@
       !m.iconOnly && [h("span", { class: "cut" }, m.text || (now ? now.name : "…")), m.aside && h("span", { class: "aside cut" }, m.aside), m.who ? VR.modelLogo(m.logo, 17) : I("chevron-down", 12)]);
   };
   const closeMenu = () => { const key = S.menu; VR.set({ menu: null }); app.querySelector(`[data-key="menu-${key}"]`)?.focus(); };
+  // Where a list of models comes to another place: this computer, an account, opencode.
+  const groupHead = VR.groupHead = (o, before) => o.group && o.group !== (before || {}).group && h("div", { class: "group", role: "presentation" }, o.group === "Vramless" ? h("img", { src: "logo.svg", width: 14, height: 14, alt: "" }) : VR.modelLogo(o.groupLogo || "", 14), o.group, o.groupNote && h("span", { class: "goes" }, o.groupNote));
   function drawMenu() {
     const m = shown, opening = !layer.firstChild;
     if (!m) { S.menu = null; return layer.replaceChildren(); }
     const el = h("div", { class: "layer", role: "menu", "aria-label": m.label, onkeydown: e => {
       const all = [...layer.firstChild.querySelectorAll("button:not(:disabled)")], d = { ArrowDown: 1, ArrowUp: -1 }[e.key];
       if (d && all.length) { e.preventDefault(); all[(all.indexOf(document.activeElement) + d + all.length) % all.length].focus(); }
-    } }, m.options.map((o, i) => [o.group && o.group !== (m.options[i - 1] || {}).group && h("div", { class: "group", role: "presentation" }, o.group === "Vramless" ? h("img", { src: "logo.svg", width: 14, height: 14, alt: "" }) : VR.modelLogo(o.groupLogo || "", 14), o.group, o.groupNote && h("span", { class: "goes" }, o.groupNote)), h("button", { role: "menuitemradio", "aria-checked": String(o.id === m.value), disabled: o.disabled, onclick: () => { if (!o.stay) closeMenu(); m.pick(o.id); } },
+    } }, m.options.map((o, i) => [groupHead(o, m.options[i - 1]), h("button", { role: "menuitemradio", "aria-checked": String(o.id === m.value), disabled: o.disabled, onclick: () => { if (!o.stay) closeMenu(); m.pick(o.id); } },
       I("check", 14), h("span", { class: "grow" }, o.name, o.sub && h("small", {}, o.sub)), VR.modelLogo(o.logo || "", 16))]),
       !m.options.length && !m.note && h("p", { class: "note" }, "Nothing to choose from."), m.note && h("p", { class: "note" }, m.note));
     const rows = el.querySelectorAll("button");
